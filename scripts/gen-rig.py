@@ -38,7 +38,7 @@ def load():
     character_drag = rig['characterDrag']
     desktop = [
         (part + key[0].upper() + key[1:], value)
-        for part in ('keyboardGrip', 'doraemon', 'pikachu')
+        for part in ('keyboardGrip', 'doraemon', 'pikachu', 'gengar')
         for key, value in character_drag[part].items()
     ]
     return consts, desktop

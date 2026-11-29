@@ -544,6 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .orangeWhite: coatTitle = "Orange & White Cat"
                 case .doraemon: coatTitle = "Doraemon"
                 case .pikachu: coatTitle = "Pikachu"
+                case .gengar: coatTitle = "Gengar"
                 }
             } else {
                 coatTitle = coat.rawValue
@@ -1071,7 +1072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CatSettings.shared.eyeTheme = .warmAmber
         case .doraemon:
             CatSettings.shared.eyeTheme = .iceCyan
-        case .pikachu:
+        case .pikachu, .gengar:
             CatSettings.shared.eyeTheme = .warmAmber
         }
         purgeSkinCachesIfNeeded()

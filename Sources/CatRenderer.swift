@@ -40,13 +40,13 @@ struct CharacterDragPose {
         interpolate(seated, CGPoint(x: hanging.x - swing * 4, y: hanging.y + verticalSwing * 4))
     }
 
-    static func keyboardGrip(isPikachu: Bool) -> CGPoint {
-        let u = isPikachu ? KuroRig.pikachuKeyboardGripU : KuroRig.doraemonKeyboardGripU
+    static func keyboardGrip(isPikachu: Bool, isGengar: Bool = false) -> CGPoint {
+        let u = isGengar ? KuroRig.gengarKeyboardGripU : (isPikachu ? KuroRig.pikachuKeyboardGripU : KuroRig.doraemonKeyboardGripU)
         return KeyboardLayout.screenQuadPoint(su: u, sv: KuroRig.keyboardGripV)
     }
 
-    func keyboardTransform(to hand: CGPoint, isPikachu: Bool) -> CGAffineTransform {
-        device(from: Self.keyboardGrip(isPikachu: isPikachu), to: hand, angle: 0.26)
+    func keyboardTransform(to hand: CGPoint, isPikachu: Bool, isGengar: Bool = false) -> CGAffineTransform {
+        device(from: Self.keyboardGrip(isPikachu: isPikachu, isGengar: isGengar), to: hand, angle: 0.26)
     }
 
     func pointerTransform(physics: CatPhysics, to hand: CGPoint) -> CGAffineTransform {
@@ -206,6 +206,7 @@ enum CatRenderer {
         switch skin.id {
         case "builtin:doraemon" where skin.builtIn && DoraemonRenderer.bundled != nil: grip = DoraemonRenderer.scruffGrip
         case "builtin:pikachu" where skin.builtIn: grip = PikachuRenderer.scruffGrip
+        case "builtin:gengar" where skin.builtIn: grip = GengarRenderer.scruffGrip
         case _ where skin.renderStyle == .beagle: grip = CGPoint(x: 180, y: 58)
         default:
             let hs = skin.shape.headScale
@@ -282,6 +283,9 @@ enum CatRenderer {
 
         let settings = CatSettings.shared
         let keyboardRect = CGRect(x: 58, y: 232, width: 236, height: 64)
+        if settings.characterCoat == .gengar {
+            return GengarRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
+        }
         if settings.characterCoat == .pikachu {
             return PikachuRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
         }
@@ -462,6 +466,7 @@ enum CatRenderer {
         }
         let skin = settings.activeSkin
         let isPikachu = settings.characterCoat == .pikachu
+        let isGengar = settings.characterCoat == .gengar
         let doraemon = settings.characterCoat == .doraemon ? DoraemonRenderer.bundled : nil
         let scruff = max(0, min(1, physics.scruffDrag.value))
         let lie = max(0, min(1, physics.lieIntensity.value))
@@ -517,7 +522,7 @@ enum CatRenderer {
 
         // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
         // carrying their keyboard & mouse/tablet+stylus cleanly with 2D pendulum inertia!)
-        if scruff > 0.005, !isPikachu, doraemon == nil {
+        if scruff > 0.005, !isPikachu, !isGengar, doraemon == nil {
             drawNativeScruffDragCat(in: ctx, physics: physics, skin: skin, eyeTheme: settings.eyeTheme, lift: scruff,
                                     kbSkin: kbSkin, keyboardTheme: settings.keyboardTheme,
                                     showKeyLegends: settings.showKeyLegends, flipped: flipped,
@@ -539,9 +544,9 @@ enum CatRenderer {
 
         let characterDrag = CharacterDragPose(physics)
         let hands = characterDrag.lift > 0
-            ? (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) })
+            ? (isGengar ? GengarRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) }))
             : nil
-        let pointerInFrontOfFeet = doraemon != nil && hands != nil
+        let pointerInFrontOfFeet = (doraemon != nil || isGengar) && hands != nil
         // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
         func drawPointer() {
             if let hands {
@@ -561,7 +566,7 @@ enum CatRenderer {
         if !pointerInFrontOfFeet { drawPointer() }
 
         // 2. Mini Angled 65% Mechanical Keyboard + Dynamic Keycap Glow
-        var keyboardTransform = hands.map { characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu) } ?? .identity
+        var keyboardTransform = hands.map { characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
         if hands != nil {
             ctx.saveGState()
             ctx.concatenate(keyboardTransform)
@@ -571,7 +576,10 @@ enum CatRenderer {
                                         flipped: flipped, marquee: settings.keyboardMarquee)
         if hands != nil { ctx.restoreGState() }
         let keyboardDeck = keyboardTransform.isIdentity ? deck : (deck.copy(using: &keyboardTransform) ?? deck)
-        if isPikachu {
+        if isGengar {
+            GengarRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
+                                keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+        } else if isPikachu {
             PikachuRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                  keyboardDeck: keyboardDeck)
         } else if let doraemon {
@@ -583,7 +591,7 @@ enum CatRenderer {
                                       whiteOutline: settings.whiteOutline, flipped: flipped,
                                       overrideSkinIris: settings.overrideSkinIris)
         }
-        if isPikachu || doraemon != nil {
+        if isGengar || isPikachu || doraemon != nil {
             drawSceneEffects(in: ctx, physics: physics, eyeTheme: settings.eyeTheme, flipped: flipped)
         }
 

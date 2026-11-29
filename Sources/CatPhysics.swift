@@ -32,8 +32,9 @@ enum CatCoatTheme: String, CaseIterable {
     case orangeWhite = "橘白猫"
     case doraemon = "哆啦A梦"
     case pikachu = "皮卡丘"
+    case gengar = "耿鬼"
 
-    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu }
+    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar }
 }
 
 enum EyeColorTheme: String, CaseIterable {
@@ -1778,8 +1779,12 @@ struct SkinSpec {
         var pikachu = k
         pikachu.id = "builtin:pikachu"
         pikachu.name = CatCoatTheme.pikachu.rawValue
+        var gengar = k
+        gengar.id = "builtin:gengar"
+        gengar.name = CatCoatTheme.gengar.rawValue
+        gengar.palette.body = .hex(0x817197)
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
-                .doraemon: doraemon, .pikachu: pikachu]
+                .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar]
     }()
 
     private static func skinMark(_ m: CoatMark) -> SkinMark {
@@ -2498,5 +2503,45 @@ enum KuroRig {
     static let pikachuKeyboardGripU: CGFloat = 0.54
     static let pikachuKeyboardWristY: CGFloat = 200.0
     static let pikachuTailLiftScale: CGFloat = 1.0
+    static let gengarScale: CGFloat = 1.13
+    static let gengarArtCenterX: CGFloat = 100.0
+    static let gengarArtSeatY: CGFloat = 190.0
+    static let gengarSeatOffsetY: CGFloat = 16.0
+    static let gengarArtGripY: CGFloat = 48.0
+    static let gengarCanvasGripY: CGFloat = 68.0
+    static let gengarShoulderY: CGFloat = 81.0
+    static let gengarShoulderSpread: CGFloat = 53.0
+    static let gengarIdleWristY: CGFloat = 139.0
+    static let gengarWristSpread: CGFloat = 39.0
+    static let gengarWristY: CGFloat = 196.0
+    static let gengarKeyboardWristY: CGFloat = 191.0
+    static let gengarKeyboardGripU: CGFloat = 0.67
+    static let gengarIdleWristSpread: CGFloat = 77.0
+    static let gengarFootY: CGFloat = 176.0
+    static let gengarFootSpread: CGFloat = 36.0
+    static let gengarFootDrop: CGFloat = 5.0
+    static let gengarFootTilt: CGFloat = -0.08
+    static let gengarFootLiftTilt: CGFloat = 0.18
+    static let gengarFootLiftNarrow: CGFloat = 0.1
+    static let gengarFootSeatTurn: CGFloat = -2.4
+    static let gengarFootSeatRise: CGFloat = 8.0
+    static let gengarFootSeatSpread: CGFloat = 12.0
+    static let gengarFootSeatEdgeWidth: CGFloat = 0.3315
+    static let gengarLeftEyeX: CGFloat = 77.0
+    static let gengarRightEyeX: CGFloat = 123.0
+    static let gengarEyeY: CGFloat = 66.0
+    static let gengarArmHalfWidth: CGFloat = 12.0
+    static let gengarArmShoulderBend: CGFloat = 19.0
+    static let gengarArmControlHeight: CGFloat = 0.34
+    static let gengarArmStraightReach: CGFloat = 0.42
+    static let gengarArmClawJoinY: CGFloat = -5.0
+    static let gengarKeyboardApproachX: CGFloat = 96.0
+    static let gengarKeyboardApproachY: CGFloat = 235.0
+    static let gengarKeyboardApproachWidth: CGFloat = 8.0
+    static let gengarKeyboardApproachDepth: CGFloat = 5.0
+    static let gengarFaceCenterY: CGFloat = 86.0
+    static let gengarHeadHitY: CGFloat = 120.0
+    static let gengarArmLeftLightWidth: CGFloat = 3.0
+    static let gengarArmRightShadowWidth: CGFloat = 8.0
 }
 // </rig:generated>

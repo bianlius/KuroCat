@@ -18,10 +18,11 @@ enum class CatCoatTheme : int {
     Doraemon = 4, // Preserve the skin ID saved by this fork.
     Tabby = 5,
     Dazed = 6,
-    Pikachu = 7
+    Pikachu = 7,
+    Gengar = 8
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Pikachu) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Gengar) + 1;
 
 enum class CatHitZone {
     None,
@@ -86,7 +87,7 @@ struct CatSettings {
     bool usesBuiltInCoat(CatCoatTheme coat) const { return coatTheme == coat && customSkin.empty(); }
 
     bool supportsFootEasterEgg() const {
-        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu);
+        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) && !usesBuiltInCoat(CatCoatTheme::Gengar);
     }
 
     void loadFromRegistry() {

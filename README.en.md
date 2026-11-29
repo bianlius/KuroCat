@@ -61,7 +61,7 @@
   - **Petting & Sleep**: Stroke the cat's head for cozy closed eyes `— —` and shimmer particles; leave it idle to fall asleep with floating `z`s.
   - **Click-Through & Launch at Login**: Transparent areas pass clicks through automatically. You can enable **Full Click-Through** for competitive gaming and **Launch at Login**.
 - **🎨 Skins, Themes & Stats**
-  - Built-in skins include Classic Black, Siamese, American Shorthair, Orange & White, and Brown Mackerel Tabby. Doraemon and Pikachu are available on macOS and Windows. You can also import community `.kurocat` skins and `.kurokb` keyboards.
+  - Built-in skins include Classic Black, Siamese, American Shorthair, Orange & White, Brown Mackerel Tabby, and Gengar. Doraemon and Pikachu are available on macOS and Windows. You can also import community `.kurocat` skins and `.kurokb` keyboards.
   - 3 keyboard themes, 6+ eye colors, 5 scale levels, daily keystroke counter, and live KPM stats.
 
 <details>
@@ -85,6 +85,12 @@
 <img src="assets/preview_pikachu.png" width="840" alt="Pikachu: seated, looking left/right, keyboard and mouse, petting, and sleep"/>
 
 Native vector artwork based on the selected [front-facing seated reference](https://toppng.com/show_download/96833/pikachu-cara-5), with black ear tips, red cheeks, a lightning-bolt tail, and splayed feet. Supports pointer tracking, blinking, petting, keyboard/mouse arms, and tail typing. Select **Cat Skin → Pikachu** in the context menu.
+
+### Gengar (macOS / Windows / Linux)
+
+<img src="assets/preview_gengar.png" width="840" alt="Gengar: full body, pointer tracking, keyboard and mouse, petting, carrying devices and tablet"/>
+
+The native vector skin has pointed ears and crown spikes, lowered claws, slanted red eyes, and a six-tooth grin. Cel shading adds highlights along the ears and left side and shadows along the right side, belly, and inner legs. Supports gaze tracking, blinking, petting, keyboard and mouse actions, and scruff lifting with carried devices. All three desktop ports share the artwork, palette, and pose parameters. Select **Cat Skin → Gengar**.
 
 </details>
 

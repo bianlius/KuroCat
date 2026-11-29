@@ -18,8 +18,11 @@ enum class CatCoatTheme : int {
     ClassicBlack = 0,
     Siamese = 1,
     Shorthair = 2,
-    OrangeWhite = 3
+    OrangeWhite = 3,
+    Gengar = 4
 };
+
+inline constexpr int BuiltInCoatCount = 5;
 
 enum class KeyboardTheme : int {
     ClassicMilk = 0,
@@ -121,7 +124,7 @@ struct CatSettings {
                 else if (k == "alwaysOnTop") alwaysOnTop = (std::stoi(v) != 0);
                 else if (k == "highFrameRate") highFrameRate = (std::stoi(v) != 0);
                 else if (k == "scale") scale = std::clamp(std::stof(v), 0.45f, 2.50f);
-                else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 0, 3);
+                else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 0, BuiltInCoatCount - 1);
                 else if (k == "keyboardTheme") keyboardTheme = (KeyboardTheme)std::clamp(std::stoi(v), 0, 2);
                 else if (k == "eyeTheme") eyeTheme = (EyeColorTheme)std::clamp(std::stoi(v), 0, 5);
                 else if (k == "overrideSkinIris") overrideSkinIris = (std::stoi(v) != 0);
@@ -905,7 +908,7 @@ public:
             rightKey = sorted.back();
         }
 
-        if (settings.footEasterEgg) {
+        if (settings.footEasterEgg && !(settings.coatTheme == CatCoatTheme::Gengar && settings.customSkin.empty())) {
             if (orderedKeys.size() >= 3) {
                 for (PhysicalKey k : orderedKeys) {
                     if (k != leftKey && k != rightKey) { footKey = k; break; }

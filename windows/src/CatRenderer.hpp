@@ -20,6 +20,7 @@
 #include "../../shared/Rig.hpp"
 #include "../../shared/KeyboardSkinSpec.hpp"
 #include "../../shared/BeagleAtlas.hpp"
+#include "GengarPainter.hpp"
 
 // Built-in skin metadata and palettes. Character renderers draw their own artwork.
 inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
@@ -106,6 +107,8 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         t.palette.tail = c8(163, 143, 117);
         t.palette.whiskers = c8(104, 85, 65, 174); t.palette.crease = c8(104, 85, 65, 255);
 
+        SkinSpec& gengar = v[static_cast<size_t>(CatCoatTheme::Gengar)];
+        gengar = v[0]; gengar.id = "builtin:gengar"; gengar.name = "耿鬼";
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
@@ -115,6 +118,38 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
 class CatRenderer {
 public:
     static constexpr float RadToDeg = 57.2957795f;
+
+    static void drawGengarScene(Gdiplus::Graphics& g, const CatPhysics& physics,
+                                const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        using namespace Gdiplus;
+        const kurogengar::Pose pose(kurogengar::State::from(physics));
+        const auto scene = kurogengar::scene(pose);
+        const bool carrying = pose.state.lift > 0;
+        const auto pointer = [&] {
+            const auto state = g.Save();
+            const Pt offset = physics.mouseOffset.point();
+            const Pt desk = physics.isTabletActive ? CatPhysics::tabletQuadPoint(0.62f,0.12f)
+                : Pt{CatPhysics::MouseBaseCenter.x+offset.x,CatPhysics::MouseBaseCenter.y+offset.y-10};
+            const auto matrix = GengarPainter::matrix(pose.device({desk.x,desk.y},pose.body.map(pose.left),0.54f));
+            g.MultiplyTransform(&matrix);
+            if (physics.isTabletActive) {
+                drawTablet(g,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(g,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(g,physics,kbSkin);
+            g.Restore(state);
+        };
+        if (!carrying) pointer();
+        const Pt desk = KeyboardLayout::screenQuadPoint(kurorig::GengarKeyboardGripU,kurorig::KeyboardGripV);
+        const auto matrix = GengarPainter::matrix(pose.device({desk.x,desk.y},pose.body.map(pose.right),0.26f));
+        GraphicsPath deck;
+        const auto keyboardState = g.Save();g.MultiplyTransform(&matrix);
+        drawKeyboard(g,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal,&deck);
+        g.Restore(keyboardState);deck.Transform(&matrix);
+        const auto backState = g.Save();g.SetClip(&deck,CombineModeExclude);
+        GengarPainter::draw(g,scene.back);g.Restore(backState);
+        if (carrying) pointer();
+        GengarPainter::draw(g,scene.front);
+    }
 
     struct GdiplusCachePool {
         std::unordered_map<uint32_t, std::unique_ptr<Gdiplus::SolidBrush>> brushes;
@@ -235,6 +270,11 @@ public:
 
     static CatHitZone hitTest(Pt p, const CatPhysics& physics, const SkinSpec& skin,
                               const DoraemonRenderer* doraemon = nullptr, const PikachuRenderer* pikachu = nullptr) {
+        if (skin.builtIn && skin.id == "builtin:gengar") {
+            const int zone = kurogengar::hitZone({p.x,p.y}, kurogengar::Pose(kurogengar::State::from(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
+            return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
+        }
         if (doraemon || pikachu) {
             const CatHitZone zone = pikachu ? pikachu->hitTest(p, physics) : DoraemonRenderer::hitTest(p, physics);
             if (zone != CatHitZone::None) return zone;
@@ -318,6 +358,8 @@ public:
             pt = DoraemonRenderer::ScruffGrip;
         } else if (skin.builtIn && skin.id == "builtin:pikachu") {
             pt = PikachuRenderer::ScruffGrip;
+        } else if (skin.builtIn && skin.id == "builtin:gengar") {
+            pt = {kurorig::SeatX, kurorig::GengarCanvasGripY};
         } else if (skin.renderStyle != SkinRenderStyle::Beagle) {
             float hs = skin.shape.headScale;
             const auto& bd = buildOf(skin);
@@ -419,6 +461,14 @@ public:
             if (settings.isEditMode) {
                 drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             }
+            return;
+        }
+
+        if (skin.builtIn && skin.id == "builtin:gengar") {
+            drawGengarScene(g, physics, settings, kbSkin);
+            drawSceneEffects(g, physics, settings);
+            g.Restore(flipState);
+            if (settings.isEditMode) drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             return;
         }
 

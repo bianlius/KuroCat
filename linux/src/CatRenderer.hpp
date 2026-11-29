@@ -11,6 +11,7 @@
 #include "../../shared/Rig.hpp"
 #include "../../shared/KeyboardSkinSpec.hpp"
 #include "../../shared/BeagleAtlas.hpp"
+#include "GengarPainter.hpp"
 
 enum class CatHitZone {
     None,
@@ -175,7 +176,7 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
             }
             return rings;
         };
-        std::vector<SkinSpec> v(4);
+        std::vector<SkinSpec> v(BuiltInCoatCount);
         SkinSpec& k = v[0];
         k.id = "builtin:0"; k.name = "经典小黑猫"; k.builtIn = true;
         k.palette.body = k.palette.legs = k.palette.paws = k.palette.earOuter = k.palette.tail = black;
@@ -215,16 +216,59 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         o.headSurface = SkinHeadSurface::Dome; o.shape.pawStagger = 0;
         o.marks = skinMarksFromCoat(orangeWhiteMarks());
         for (auto& m : tailRings(0xA57543)) o.marks.push_back(m);
+        SkinSpec& gengar = v[static_cast<size_t>(CatCoatTheme::Gengar)];
+        gengar = v[0]; gengar.id = "builtin:gengar"; gengar.name = "耿鬼";
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
-    int i = std::clamp((int)coat, 0, 3);
+    int i = std::clamp((int)coat, 0, BuiltInCoatCount - 1);
     return skins[(size_t)i];
 }
 
 class CatRenderer {
 public:
+    static void drawGengarScene(cairo_t* cr, const CatPhysics& physics,
+                                const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        const kurogengar::Pose pose(kurogengar::State::from(physics));
+        const auto scene = kurogengar::scene(pose);
+        const bool carrying = pose.state.lift > 0;
+        const auto pointer = [&] {
+            cairo_save(cr);
+            const Pt offset = physics.mouseOffset.point();
+            const Pt desk = physics.isTabletActive ? CatPhysics::tabletQuadPoint(0.62f,0.12f)
+                : Pt{CatPhysics::MouseBaseCenter.x+offset.x,CatPhysics::MouseBaseCenter.y+offset.y-10};
+            GengarPainter::transform(cr,pose.device({desk.x,desk.y},pose.body.map(pose.left),0.54f));
+            if (physics.isTabletActive) {
+                drawTablet(cr,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(cr,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(cr,physics,kbSkin);
+            cairo_restore(cr);
+        };
+        if (!carrying) pointer();
+        const Pt grip = KeyboardLayout::screenQuadPoint(kurorig::GengarKeyboardGripU,kurorig::KeyboardGripV);
+        const auto matrix = pose.device({grip.x,grip.y},pose.body.map(pose.right),0.26f);
+        cairo_save(cr);GengarPainter::transform(cr,matrix);
+        drawKeyboard(cr,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal);
+        cairo_restore(cr);
+        cairo_save(cr);cairo_new_path(cr);cairo_rectangle(cr,0,0,CatPhysics::CanvasWidth,CatPhysics::CanvasHeight);
+        const Pt corners[] = {KeyboardLayout::screenQuadPoint(-0.012f,-0.04f),KeyboardLayout::screenQuadPoint(1.012f,-0.04f),
+                              KeyboardLayout::screenQuadPoint(1.016f,1.04f),KeyboardLayout::screenQuadPoint(-0.016f,1.04f)};
+        for (int i=0;i<4;++i) {
+            const auto point=matrix.map({corners[i].x,corners[i].y});
+            if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+        }
+        cairo_close_path(cr);cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);cairo_clip(cr);
+        GengarPainter::draw(cr,scene.back);cairo_restore(cr);
+        if (carrying) pointer();
+        GengarPainter::draw(cr,scene.front);
+    }
+
     static CatHitZone hitTest(Pt p, const CatPhysics& physics, const SkinSpec& skin) {
+        if (skin.builtIn && skin.id == "builtin:gengar") {
+            const int zone = kurogengar::hitZone({p.x,p.y}, kurogengar::Pose(kurogengar::State::from(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
+            return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
+        }
         if (skin.renderStyle == SkinRenderStyle::Douni || skin.renderStyle == SkinRenderStyle::Beagle) {
             float loaf = std::clamp(physics.douniLoafBlend.value, 0.0f, 1.0f);
             float loafS = loaf * loaf * (3.0f - 2.0f * loaf);
@@ -297,7 +341,9 @@ public:
 
     static Pt scruffPinchCanvasPoint(const SkinSpec& skin, bool flipped, float rotationDeg) {
         Pt pt = { 180.0f, 58.0f };
-        if (skin.renderStyle != SkinRenderStyle::Beagle) {
+        if (skin.builtIn && skin.id == "builtin:gengar") {
+            pt = {kurorig::SeatX, kurorig::GengarCanvasGripY};
+        } else if (skin.renderStyle != SkinRenderStyle::Beagle) {
             float hs = skin.shape.headScale;
             const auto& bd = buildOf(skin);
             pt.y = 82.0f + (hs - 1.0f) * 6.0f + bd.crownBaseY * hs - 6.2f * hs;
@@ -396,6 +442,15 @@ public:
             if (settings.isEditMode) {
                 drawEditOverlay(cr, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             }
+            return;
+        }
+
+        if (skin.builtIn && skin.id == "builtin:gengar") {
+            drawGengarScene(cr, physics, settings, kbSkin);
+            drawSparkles(cr, physics, settings.eyeTheme, settings.flipHorizontal);
+            if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(cr, physics, settings.flipHorizontal);
+            cairo_restore(cr);
+            if (settings.isEditMode) drawEditOverlay(cr, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             return;
         }
 

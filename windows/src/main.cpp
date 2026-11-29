@@ -123,6 +123,7 @@ enum MenuCmd : UINT {
     CMD_COAT_TABBY,
     CMD_COAT_DORAEMON,
     CMD_COAT_PIKACHU,
+    CMD_COAT_GENGAR,
     CMD_EYE_OLIVE_GOLD,
     CMD_TABLET_AUTO,
     CMD_TABLET_ON,
@@ -1945,7 +1946,8 @@ void rebuildCombosAndSync(AppState& app) {
             tr(L"\u54C6\u5566A\u68A6", L"Doraemon"),
             tr(L"\u72F8\u82B1\u732B", L"Tabby Cat"),
             tr(L"\u5446\u732B", L"Dazed Cat"),
-            tr(L"\u76AE\u5361\u4E18", L"Pikachu")
+            tr(L"\u76AE\u5361\u4E18", L"Pikachu"),
+            tr(L"\u803F\u9B3C", L"Gengar")
         };
         for (const wchar_t* coat : builtins) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)coat);
         int sel = (int)app.settings.coatTheme;
@@ -2457,6 +2459,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                             case CatCoatTheme::Shorthair:    app->settings.eyeTheme = EyeColorTheme::ReferenceHazel; break;
                             case CatCoatTheme::OrangeWhite:  app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Doraemon:     app->settings.eyeTheme = EyeColorTheme::IceCyan; break;
+                            case CatCoatTheme::Gengar:
                             case CatCoatTheme::Pikachu:      app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Dazed:        app->settings.eyeTheme = EyeColorTheme::SoftAmber; break;
                             case CatCoatTheme::Tabby:        app->settings.eyeTheme = EyeColorTheme::OliveGold; break;
@@ -2938,6 +2941,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     }
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Pikachu),
                 CMD_COAT_PIKACHU, tr(L"\u76AE\u5361\u4E18", L"Pikachu"));
+    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Gengar), CMD_COAT_GENGAR, tr(L"\u803F\u9B3C", L"Gengar"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Dazed), CMD_COAT_DAZED, tr(L"\u5446\u732B", L"Dazed Cat"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Tabby), CMD_COAT_TABBY, tr(L"\u72F8\u82B1\u732B", L"Tabby Cat"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -3176,6 +3180,13 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.customSkin.clear();
             app.settings.coatTheme = CatCoatTheme::Doraemon;
             app.settings.eyeTheme = EyeColorTheme::IceCyan;
+            app.settings.saveToRegistry();
+            break;
+        case CMD_COAT_GENGAR:
+            app.settings.overrideSkinIris = false;
+            app.settings.customSkin.clear();
+            app.settings.coatTheme = CatCoatTheme::Gengar;
+            app.settings.eyeTheme = EyeColorTheme::WarmAmber;
             app.settings.saveToRegistry();
             break;
         case CMD_COAT_PIKACHU:

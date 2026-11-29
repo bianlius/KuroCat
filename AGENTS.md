@@ -16,3 +16,4 @@
    - `c++ -std=c++17 -O2 -I shared tests/skin-format/parse_test.cpp -o /tmp/parse_test && /tmp/parse_test`
    - `./build.sh`（macOS）
 5. **改后必更新文档**：每次完成 Bug 修复、功能变更或发版后，必须同步更新 `docs/PRODUCT_PROGRESS.md` 中的待办状态与版本履历。
+6. **新增皮肤的手臂宽度固定**：以皮肤设定的手臂宽度为准。待机、操作键鼠或数位板、触摸、拎起及过渡过程都保持同一宽度。关节可以弯曲、长度可以变化，禁止因伸手、摆动或动作插值把手臂画细。交付前检查动作中段和极限姿势。
