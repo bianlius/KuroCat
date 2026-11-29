@@ -143,6 +143,16 @@ enum GengarArt {
         p.closeSubpath()
         return p
     }()
+    static func posedGrin(_ closed: CGFloat) -> CGPath {
+        if closed == 0 { return grin }
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 58.35, y: 86.0))
+        p.addCurve(to: CGPoint(x: 141.65, y: 84.0), control1: CGPoint(x: 80.45, y: 96.0), control2: CGPoint(x: 119.55, y: 96.0))
+        p.addCurve(to: CGPoint(x: 103.4 + closed * (-3.4), y: 116.0 + closed * (-22.75)), control1: CGPoint(x: 139.1 + closed * (-8.5), y: 105.0 + closed * (-15.0)), control2: CGPoint(x: 128.05 + closed * (-12.75), y: 116.0 + closed * (-23.0)))
+        p.addCurve(to: CGPoint(x: 58.35, y: 86.0), control1: CGPoint(x: 78.75 + closed * (5.95), y: 117.0 + closed * (-23.5)), control2: CGPoint(x: 62.6 + closed * (6.8), y: 110.0 + closed * (-19.0)))
+        p.closeSubpath()
+        return p
+    }
     static let teeth: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 70.25, y: 90.0))

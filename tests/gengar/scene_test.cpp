@@ -3,6 +3,37 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+
+static void checkStraightArm(const kurogengar::Arm& arm, kurogengar::Point wrist) {
+    const auto start = arm.sections.front().center;
+    assert(start.x == kurorig::GengarArtCenterX + arm.side * kurorig::GengarShoulderSpread);
+    assert(start.y == kurorig::GengarShoulderY);
+    const float length = std::hypot(wrist.x - start.x, wrist.y - start.y);
+    const float dx = (wrist.x - start.x) / length, dy = (wrist.y - start.y) / length;
+    const float halfWidth = kurorig::GengarArmHalfWidth;
+    for (const auto& section : arm.sections) {
+        const float x = section.center.x - start.x, y = section.center.y - start.y;
+        assert(std::abs(x * dy - y * dx) < 0.001f);
+        assert(std::abs(section.normal.x * dx + section.normal.y * dy) < 0.001f);
+        const auto a = section.at(-halfWidth), b = section.at(halfWidth);
+        assert(std::abs(std::hypot(b.x - a.x, b.y - a.y) - 2 * halfWidth) < 0.001f);
+    }
+    const auto& join = arm.sections.back();
+    const float offset = kurorig::GengarArmClawJoinY;
+    assert(std::hypot(join.center.x - wrist.x - dx * offset, join.center.y - wrist.y - dy * offset) < 0.001f);
+}
+
+static void checkRelaxedArm(const kurogengar::Arm& arm, kurogengar::Point wrist) {
+    assert(arm.typing == 0);
+    const kurogengar::Arm relaxed(wrist, arm.side);
+    for (int step = 0; step <= kurogengar::Arm::Steps; ++step) {
+        const auto& a = arm.sections[step];
+        const auto& b = relaxed.sections[step];
+        assert(a.center.x == b.center.x && a.center.y == b.center.y);
+        assert(a.normal.x == b.normal.x && a.normal.y == b.normal.y);
+    }
+}
+
 int main(int argc,char** argv) {
     assert(argc==2);std::ofstream out(argv[1]);out<<std::setprecision(9);int count=0;
     for(float raw:{0.0f,0.25f,0.5f,0.75f,1.0f}) for(float swing:{-1.0f,0.0f,1.0f})
@@ -42,34 +73,27 @@ int main(int argc,char** argv) {
         assert(std::hypot(target.x-expected.x,target.y-expected.y)<0.001f);
         out<<raw<<' '<<swing<<' '<<vertical<<' '<<action;
         for(auto m:{pose.body,pose.face,leftFoot,rightFoot})for(float v:{m.a,m.b,m.c,m.d,m.tx,m.ty})out<<' '<<v;
-        out<<' '<<left.x<<' '<<left.y<<' '<<right.x<<' '<<right.y<<'\n';++count;
+        out<<' '<<left.x<<' '<<left.y<<' '<<right.x<<' '<<right.y;
+        const kurogengar::Point gaze{swing * 0.7f, vertical * 0.7f};
+        for (float x : {kurorig::GengarLeftEyeX, kurorig::GengarRightEyeX}) {
+            const auto pupil = kurogengar::pupilCenter(x, gaze);
+            const auto& eye = x == kurorig::GengarLeftEyeX ? kurogengar::art::leftEye : kurogengar::art::rightEye;
+            assert(kurogengar::contains(eye, {pupil.x, pupil.y + 4.5f}));
+            out << ' ' << pupil.x << ' ' << pupil.y;
+        }
+        out << '\n';
+        ++count;
     }
     for (float tilt : {-0.12f, 0.12f}) {
         for (float x : {110.0f, 170.0f, 230.0f, 280.0f}) {
             for (float y : {243.0f, 265.0f, 285.0f}) {
-                kurogengar::State state;
-                state.left = state.right = {x, y};
-                state.bodyTilt = tilt;
-                const kurogengar::Pose pose(state);
-                for (float side : {-1.0f, 1.0f}) {
-                    const auto arm = pose.arm(side);
-                    const auto hand = arm.sections.back();
-                    const auto a = pose.body.map(hand.at(-kurorig::GengarArmHalfWidth));
-                    const auto b = pose.body.map(hand.at(kurorig::GengarArmHalfWidth));
-                    assert(std::abs(a.y - b.y) < 0.001f);
-                    assert(std::abs(std::abs(b.x - a.x) - 2 * kurorig::GengarArmHalfWidth * kurorig::GengarScale) < 0.001f);
-                    const float targetX = pose.body.map(side < 0 ? pose.left : pose.right).x;
-                    for (int step = kurogengar::Arm::Steps - 8; step <= kurogengar::Arm::Steps; ++step) {
-                        const auto& section = arm.sections[step];
-                        assert(std::abs(pose.body.map(section.center).x - targetX) < 0.001f);
-                    }
-                    float distance = std::abs(pose.body.map(arm.sections.front().center).x - targetX);
-                    for (const auto& section : arm.sections) {
-                        const float next = std::abs(pose.body.map(section.center).x - targetX);
-                        assert(next <= distance + 0.001f);
-                        distance = next;
-                    }
-                    assert(distance < 0.001f);
+                for (bool left : {true, false}) {
+                    kurogengar::State state;
+                    (left ? state.left : state.right) = {x, y};
+                    state.bodyTilt = tilt;
+                    const kurogengar::Pose pose(state);
+                    checkStraightArm(pose.arm(left ? -1 : 1), left ? pose.left : pose.right);
+                    checkRelaxedArm(pose.arm(left ? 1 : -1), left ? pose.right : pose.left);
                 }
             }
         }
@@ -78,8 +102,28 @@ int main(int argc,char** argv) {
     approach.left = {167.4f, 236.2f};
     approach.leftTarget = {197.97f, 264.5f};
     const kurogengar::Pose approachPose(approach);
-    const auto earlyArm = approachPose.arm(-1);
-    assert(std::abs(earlyArm.sections.back().center.x - earlyArm.sections[kurogengar::Arm::Steps - 8].center.x) < 0.001f);
+    checkStraightArm(approachPose.arm(-1), approachPose.left);
+    checkRelaxedArm(approachPose.arm(1), approachPose.right);
+    kurogengar::State mixed;
+    mixed.left = {78, 252};
+    mixed.right = {222, 265};
+    const kurogengar::Pose mixedPose(mixed);
+    checkRelaxedArm(mixedPose.arm(-1), mixedPose.left);
+    checkStraightArm(mixedPose.arm(1), mixedPose.right);
+    const auto halfClosedGrin = kurogengar::art::posedGrin(0.5f);
+    assert(kurogengar::contains(halfClosedGrin, {95, 100}));
+    assert(!kurogengar::contains(halfClosedGrin, {95, 105}));
+    for (float closure : {0.0f, kurorig::GengarEyeClosedAt / 2, kurorig::GengarEyeClosedAt, 1.0f}) {
+        kurogengar::State expression;
+        expression.closure = closure;
+        const auto layers = kurogengar::scene(kurogengar::Pose(expression)).front;
+        const bool hasTeeth = std::any_of(layers.begin(), layers.end(), [](const auto& layer) {
+            return layer.color == kurogengar::art::toothLineColor && layer.stroke > 0;
+        });
+        assert(hasTeeth == (closure < kurorig::GengarEyeClosedAt));
+        assert(layers.back().path.front().v == kurogengar::art::smile.front().v);
+    }
     std::cout<<"PASS: "<<count<<" shared Gengar poses, hits, finite artwork and unchanged device sizes\n";
-    std::cout<<"PASS: Both hands stay straight for inner and outer keys with body tilt\n";
+    std::cout<<"PASS: Pressing arms stay straight while idle and mouse arms keep their own poses\n";
+    std::cout<<"PASS: The Gengar mouth narrows and hides teeth at the same closure as its eyes\n";
 }

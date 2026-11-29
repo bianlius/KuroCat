@@ -19,12 +19,45 @@ struct GengarPainter {
     }
     static void transform(cairo_t* cr,kurogengar::Matrix m) { cairo_matrix_t t{m.a,m.b,m.c,m.d,m.tx,m.ty};cairo_transform(cr,&t); }
     static void color(cairo_t* cr,uint32_t rgb) { cairo_set_source_rgb(cr,((rgb>>16)&255)/255.0,((rgb>>8)&255)/255.0,(rgb&255)/255.0); }
+    static void fillFade(cairo_t* cr, const kurogengar::Layer& layer, const kurogengar::FillFade& fade) {
+        if (!fade.overlap.empty()) {
+            double left, top, right, bottom;
+            const auto antialias = cairo_get_antialias(cr);
+            cairo_path_extents(cr, &left, &top, &right, &bottom);
+            cairo_save(cr);
+            path(cr, fade.overlap);
+            cairo_rectangle(cr, left - 1, top - 1, right - left + 2, bottom - top + 2);
+            cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+            cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
+            cairo_clip(cr);
+            cairo_set_antialias(cr, antialias);
+            path(cr, layer.path);
+            cairo_fill(cr);
+            cairo_restore(cr);
+            path(cr, fade.overlap);
+            cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
+            cairo_clip(cr);
+            cairo_set_antialias(cr, antialias);
+            path(cr, layer.path);
+        }
+        const double r = ((layer.color >> 16) & 255) / 255.0;
+        const double g = ((layer.color >> 8) & 255) / 255.0;
+        const double b = (layer.color & 255) / 255.0;
+        auto* gradient = cairo_pattern_create_linear(0, fade.startY, 0, fade.endY);
+        cairo_pattern_add_color_stop_rgba(gradient, 0, r, g, b, fade.startOpacity);
+        cairo_pattern_add_color_stop_rgba(gradient, 1, r, g, b, 1);
+        cairo_pattern_set_extend(gradient, CAIRO_EXTEND_PAD);
+        cairo_set_source(cr, gradient);
+        cairo_pattern_destroy(gradient);
+        cairo_fill(cr);
+    }
     static void draw(cairo_t* cr,const std::vector<kurogengar::Layer>& layers) {
         for(const auto& layer:layers) {
             cairo_save(cr);transform(cr,layer.transform);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
             if(!layer.clip.empty()) { path(cr,layer.clip);cairo_clip(cr); }
             color(cr,layer.color);path(cr,layer.path);
             if(layer.stroke>0) { cairo_set_line_width(cr,layer.stroke);cairo_stroke(cr); }
+            else if (layer.fade) fillFade(cr, layer, *layer.fade);
             else if(layer.outline>0) cairo_fill_preserve(cr);else cairo_fill(cr);
             if(layer.outline>0) { color(cr,kurogengar::art::inkColor);cairo_set_line_width(cr,layer.outline);cairo_stroke(cr); }
             cairo_restore(cr);

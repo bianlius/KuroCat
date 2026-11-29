@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
+#include <utility>
 
 namespace kurogengar {
 struct Point { float x = 0, y = 0; };
@@ -49,8 +51,15 @@ struct Pose {
     Matrix body,torso,face;
     Point left,right;
     State state;
+    float leftKeyReach, rightKeyReach;
     explicit Pose(State s):state(s) {
         using namespace kurorig;
+        const auto overKeys = [](Point point) {
+            return ease((point.x - GengarKeyboardApproachX) / GengarKeyboardApproachWidth)
+                * ease((point.y - GengarKeyboardApproachY) / GengarKeyboardApproachDepth);
+        };
+        leftKeyReach = s.leftHoldingPen ? 0 : std::max(overKeys(s.leftTarget), overKeys(s.left));
+        rightKeyReach = std::max(overKeys(s.rightTarget), overKeys(s.right));
         const auto seated=Matrix::translate(SeatX+s.bodyShift,SeatY+GengarSeatOffsetY)
             *Matrix::rotate((s.bodyTilt*0.4f-s.dizzy*0.15f)*(1-s.lift))
             *Matrix::scale(GengarScale,GengarScale)*Matrix::translate(-GengarArtCenterX,-GengarArtSeatY);
@@ -84,12 +93,24 @@ struct Pose {
     }
     Arm arm(float side) const;
 };
+inline Point pupilCenter(float eyeX, Point gaze) {
+    using namespace kurorig;
+    const float dx = gaze.x * GengarPupilTravelX;
+    const float inward = eyeX == GengarLeftEyeX ? dx : -dx;
+    const float browLimit = GengarPupilMinY + inward * GengarPupilBrowSlope;
+    return {eyeX + dx, std::max(browLimit, GengarEyeY + gaze.y * GengarPupilTravelY)};
+}
+struct FillFade {
+    float startY, endY, startOpacity;
+    Path overlap;
+};
 struct Layer {
     Path path;
     Matrix transform;
     uint32_t color=0;
     float outline=0,stroke=0;
     Path clip;
+    std::optional<FillFade> fade;
 };
 struct Scene { std::vector<Layer> back,front; };
 inline Path ellipse(float x,float y,float w,float h) {
@@ -99,12 +120,19 @@ inline Path ellipse(float x,float y,float w,float h) {
             {'C',{cx-rx,cy-k*ry,cx-k*rx,cy-ry,cx,cy-ry}},
             {'C',{cx+k*rx,cy-ry,cx+rx,cy-k*ry,cx+rx,cy}},{'Z',{}}};
 }
-inline Path translated(Path path,float x,float y) {
+inline Path transformed(Path path, Matrix matrix) {
     for(auto& command:path) {
         const int count=command.op=='C'?6:command.op=='Q'?4:command.op=='M'||command.op=='L'?2:0;
-        for(int i=0;i<count;i+=2) { command.v[i]+=x;command.v[i+1]+=y; }
+        for (int i = 0; i < count; i += 2) {
+            const auto point = matrix.map({command.v[i], command.v[i + 1]});
+            command.v[i] = point.x;
+            command.v[i + 1] = point.y;
+        }
     }
     return path;
+}
+inline Path translated(Path path, float x, float y) {
+    return transformed(std::move(path), Matrix::translate(x, y));
 }
 struct Arm {
     struct Section {
@@ -115,44 +143,36 @@ struct Arm {
     static constexpr int Steps = 20;
     std::array<Section, Steps + 1> sections;
     float side;
+    float typing, shadeStartY;
 
-    Arm(Point wrist, float side, float typing = 0, float bodyAngle = 0) : side(side) {
+    Arm(Point wrist, float side, float typing = 0)
+        : side(side), typing(typing) {
         using namespace kurorig;
+        shadeStartY = GengarShoulderY + (GengarKeyboardArmShadeY - GengarShoulderY) * typing;
         const Point start{GengarArtCenterX + side * GengarShoulderSpread, GengarShoulderY};
-        const float angle = bodyAngle * typing;
+        // The whole arm points along the line from the fixed shoulder to the wrist.
+        const float angle = std::atan2(wrist.x - start.x, wrist.y - start.y) * typing;
         const Point down{std::sin(angle), std::cos(angle)};
         const Point end{wrist.x + down.x * GengarArmClawJoinY, wrist.y + down.y * GengarArmClawJoinY};
-        const float height = std::max(1.0f, end.y - start.y);
-        const float lead = height * GengarArmControlHeight;
-        const float bendFraction = 1 - typing * GengarArmStraightReach;
-        const float straight = height * (1 - bendFraction);
-        const Point bendEnd{end.x - down.x * straight, end.y - down.y * straight};
+        const float lead = std::max(1.0f, end.y - start.y) * GengarArmControlHeight;
         const Point relaxed{start.x + side * GengarArmShoulderBend, start.y + lead};
-        const float bendLead = lead * bendFraction;
-        const Point forearm{bendEnd.x - down.x * bendLead, bendEnd.y - down.y * bendLead};
-        const Point aligned{forearm.x - down.x * bendLead, forearm.y - down.y * bendLead};
+        const Point aligned{start.x + down.x * lead, start.y + down.y * lead};
         const Point shoulder = mix(relaxed, aligned, typing);
+        const Point forearm{end.x - down.x * lead, end.y - down.y * lead};
         // Both silhouettes are fixed offsets from the same centerline.
         for (int step = 0; step <= Steps; ++step) {
-            const float progress = float(step) / Steps;
-            if (progress > bendFraction) {
-                const float remaining = height * (1 - progress);
-                sections[step] = {{end.x - down.x * remaining, end.y - down.y * remaining},
-                                  {side * down.y, -side * down.x}};
-                continue;
-            }
-            const float t = progress / bendFraction, u = 1 - t;
+            const float t = float(step) / Steps, u = 1 - t;
             const auto cubic = [=](float a, float b, float c, float d) {
                 return u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
             };
             const auto tangent = [=](float a, float b, float c, float d) {
                 return u*u*(b-a) + 2*u*t*(c-b) + t*t*(d-c);
             };
-            const float dx = tangent(start.x, shoulder.x, forearm.x, bendEnd.x);
-            const float dy = tangent(start.y, shoulder.y, forearm.y, bendEnd.y);
+            const float dx = tangent(start.x, shoulder.x, forearm.x, end.x);
+            const float dy = tangent(start.y, shoulder.y, forearm.y, end.y);
             const float length = std::hypot(dx, dy);
-            sections[step] = {{cubic(start.x, shoulder.x, forearm.x, bendEnd.x),
-                               cubic(start.y, shoulder.y, forearm.y, bendEnd.y)},
+            sections[step] = {{cubic(start.x, shoulder.x, forearm.x, end.x),
+                               cubic(start.y, shoulder.y, forearm.y, end.y)},
                               {side * dy / length, -side * dx / length}};
         }
     }
@@ -206,16 +226,9 @@ private:
     }
 };
 inline Arm Pose::arm(float side) const {
-    using namespace kurorig;
-    const Point paw = side < 0 ? state.left : state.right;
-    const Point target = side < 0 ? state.leftTarget : state.rightTarget;
-    const auto overKeys = [](Point point) {
-        return ease((point.x - GengarKeyboardApproachX) / GengarKeyboardApproachWidth)
-            * ease((point.y - GengarKeyboardApproachY) / GengarKeyboardApproachDepth);
-    };
-    // Align on the approach as well as while leaving a targeted key.
-    const float typing = side < 0 && state.leftHoldingPen ? 0 : std::max(overKeys(target), overKeys(paw)) * (1 - state.lift);
-    return {side < 0 ? left : right, side, typing, std::atan2(body.b, body.a)};
+    const float seated = 1 - state.lift;
+    const float keyReach = side < 0 ? leftKeyReach : rightKeyReach;
+    return {side < 0 ? left : right, side, keyReach * seated};
 }
 inline uint32_t mixRGB(uint32_t start, uint32_t end, float amount) {
     uint32_t rgb = 0;
@@ -233,7 +246,7 @@ inline Scene scene(const Pose& p) {
     const auto& s=p.state;
     auto add=[](std::vector<Layer>& out,const Path& path,Matrix m,uint32_t color,
                 float outline=0,float stroke=0,const Path* clip=nullptr) {
-        out.push_back({path,m,color,outline,stroke,clip ? *clip : Path{}});
+        out.push_back({path,m,color,outline,stroke,clip ? *clip : Path{},std::nullopt});
     };
     const Matrix torso=p.body*p.torso;
     const float seated = 1 - s.lift;
@@ -264,29 +277,42 @@ inline Scene scene(const Pose& p) {
     for(float side:{-1.0f,1.0f}) {
         const Arm arm = p.arm(side);
         add(result.front,arm.outline(),p.body,art::bodyColor);
+        if (arm.typing > 0) {
+            const float shoulderY = kurorig::GengarTypingShoulderFadeY;
+            result.front.back().fade = FillFade{shoulderY, shoulderY + kurorig::GengarTypingShoulderFadeDepth,
+                                                1 - arm.typing, transformed(body, p.torso)};
+        }
         const float width=side<0?kurorig::GengarArmLeftLightWidth:kurorig::GengarArmRightShadowWidth;
         add(result.front,arm.edge(width),p.body,side<0?art::highlightColor:art::shadowColor);
+        if (arm.typing > 0) {
+            result.front.back().fade = FillFade{arm.shadeStartY, arm.shadeStartY + kurorig::GengarKeyboardArmShadeDepth,
+                                                1 - arm.typing, {}};
+        }
     }
+    const Matrix face = p.body * p.face;
     for(int index=0;index<2;++index) {
         float x=index?kurorig::GengarRightEyeX:kurorig::GengarLeftEyeX;
         const float y=kurorig::GengarEyeY;
         const Path& eye=index?art::rightEye:art::leftEye;
-        if(s.closure>=0.72f) {
-            add(result.front,index?art::rightLid:art::leftLid,p.body*p.face,ink,0,1.7f);
+        if(s.closure>=kurorig::GengarEyeClosedAt) {
+            add(result.front,index?art::rightLid:art::leftLid,face,ink,0,1.7f);
             continue;
         }
-        Matrix m=p.body*p.face*Matrix::translate(x,y)*Matrix::scale(1,std::max(0.15f,1-s.closure))*Matrix::translate(-x,-y);
+        Matrix m=face*Matrix::translate(x,y)*Matrix::scale(1,std::max(0.15f,1-s.closure))*Matrix::translate(-x,-y);
         add(result.front,eye,m,art::eyeColor,1.05f);
         add(result.front,index?art::rightEyeShadow:art::leftEyeShadow,m,art::eyeShadowColor,0,0,&eye);
         if(index==0) add(result.front,art::eyeGlint,m,art::toothColor,0,0,&eye);
-        float pupilX=x+s.gaze.x*3,pupilY=y+s.gaze.y*2;
-        add(result.front,translated(art::pupil,pupilX,pupilY),m,art::pupilColor,0,0,&eye);
-        add(result.front,ellipse(pupilX-0.5f,pupilY-1.8f,1.3f,4),m,art::toothColor,0,0,&eye);
+        const Point pupil = pupilCenter(x, s.gaze);
+        add(result.front,translated(art::pupil,pupil.x,pupil.y),m,art::pupilColor,0,0,&eye);
+        add(result.front,ellipse(pupil.x-0.5f,pupil.y-1.8f,1.3f,4),m,art::toothColor,0,0,&eye);
     }
-    add(result.front,art::grin,p.body*p.face,art::toothColor,0.55f);
-    add(result.front,art::toothShadow,p.body*p.face,art::toothShadeColor,0,0,&art::grin);
-    add(result.front,art::teeth,p.body*p.face,art::toothLineColor,0,1,&art::grin);
-    add(result.front,art::smile,p.body*p.face,ink,0,1.05f);
+    if (s.closure < kurorig::GengarEyeClosedAt) {
+        const Path grin = art::posedGrin(ease(s.closure / kurorig::GengarEyeClosedAt));
+        add(result.front,grin,face,art::toothColor,0.55f);
+        add(result.front,art::toothShadow,face,art::toothShadeColor,0,0,&grin);
+        add(result.front,art::teeth,face,art::toothLineColor,0,1,&grin);
+    }
+    add(result.front,art::smile,face,ink,0,1.05f);
     return result;
 }
 inline bool contains(const Path& path,Point p) {

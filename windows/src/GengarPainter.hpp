@@ -18,6 +18,30 @@ struct GengarPainter {
     }
     static Gdiplus::Matrix matrix(kurogengar::Matrix m) { return {m.a,m.b,m.c,m.d,m.tx,m.ty}; }
     static Gdiplus::Color color(uint32_t rgb,float alpha=1) { return {static_cast<BYTE>(alpha*255),static_cast<BYTE>(rgb>>16),static_cast<BYTE>(rgb>>8),static_cast<BYTE>(rgb)}; }
+    static void fillFade(Gdiplus::Graphics& g, Gdiplus::GraphicsPath& shape, uint32_t rgb,
+                         const kurogengar::FillFade& fade) {
+        using namespace Gdiplus;
+        if (!fade.overlap.empty()) {
+            GraphicsPath torso;
+            path(torso, fade.overlap);
+            const auto state = g.Save();
+            g.SetClip(&torso, CombineModeExclude);
+            SolidBrush opaque(color(rgb));
+            g.FillPath(&opaque, &shape);
+            g.Restore(state);
+            g.SetClip(&torso, CombineModeIntersect);
+        }
+        RectF bounds;
+        shape.GetBounds(&bounds);
+        const float top = std::min(bounds.Y, fade.startY) - 1;
+        const float bottom = std::max(bounds.GetBottom(), fade.endY) + 1;
+        const auto start = color(rgb, fade.startOpacity), end = color(rgb);
+        Color colors[] = {start, start, end, end};
+        REAL stops[] = {0, (fade.startY - top) / (bottom - top), (fade.endY - top) / (bottom - top), 1};
+        LinearGradientBrush brush(PointF(0, top), PointF(0, bottom), start, end);
+        brush.SetInterpolationColors(colors, stops, 4);
+        g.FillPath(&brush, &shape);
+    }
     static void draw(Gdiplus::Graphics& g,const std::vector<kurogengar::Layer>& layers) {
         using namespace Gdiplus;
         for(const auto& layer:layers) {
@@ -27,7 +51,8 @@ struct GengarPainter {
             SolidBrush brush(color(layer.color));
             if(layer.stroke>0) {
                 Pen pen(&brush,layer.stroke);pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);pen.SetLineJoin(LineJoinRound);g.DrawPath(&pen,&shape);
-            } else g.FillPath(&brush,&shape);
+            } else if (layer.fade) fillFade(g, shape, layer.color, *layer.fade);
+            else g.FillPath(&brush,&shape);
             if(layer.outline>0) { Pen edge(color(kurogengar::art::inkColor),layer.outline);edge.SetLineJoin(LineJoinRound);g.DrawPath(&edge,&shape); }
             g.Restore(state);
         }

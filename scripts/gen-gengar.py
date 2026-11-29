@@ -35,29 +35,37 @@ def subdivide_curve(start, command, fraction):
     return ['C', *left, *inner_left, *midpoint], ['C', *inner_right, *right, ex, ey]
 
 
-def match_seated_commands(lifted, seated, splits):
-    """Split and promote lifted segments without altering their geometry."""
+def match_morph_commands(source, target, splits):
+    """Split and promote source segments without altering their geometry."""
     segments = []
-    for index, command in enumerate(lifted):
+    for index, command in enumerate(source):
         if str(index) in splits:
-            segments.extend(subdivide_curve(lifted[index - 1][-2:], command, splits[str(index)]))
+            segments.extend(subdivide_curve(source[index - 1][-2:], command, splits[str(index)]))
         else:
             segments.append(command)
-    lifted = segments
-    if len(lifted) != len(seated):
-        raise ValueError('Seated and lifted outlines must have the same segment count')
+    if len(segments) != len(target):
+        raise ValueError('Morphed outlines must have the same segment count')
     matched = []
-    for index, (base, target) in enumerate(zip(lifted, seated)):
-        if base[0] in ('L', 'Q') and target[0] == 'C':
-            base = as_cubic(lifted[index - 1][-2:], base)
-        elif base[0] == 'L' and target[0] == 'Q':
-            start_x, start_y = lifted[index - 1][-2:]
+    for index, (base, goal) in enumerate(zip(segments, target)):
+        if base[0] in ('L', 'Q') and goal[0] == 'C':
+            base = as_cubic(segments[index - 1][-2:], base)
+        elif base[0] == 'L' and goal[0] == 'Q':
+            start_x, start_y = segments[index - 1][-2:]
             end_x, end_y = base[1:]
             base = ['Q', (start_x + end_x) / 2, (start_y + end_y) / 2, end_x, end_y]
-        if (base[0], len(base)) != (target[0], len(target)):
-            raise ValueError(f'Cannot interpolate path segment {index}: {base[0]} to {target[0]}')
+        if (base[0], len(base)) != (goal[0], len(goal)):
+            raise ValueError(f'Cannot interpolate path segment {index}: {base[0]} to {goal[0]}')
         matched.append(base)
     return matched
+
+
+def close_grin(grin):
+    """Retrace the top edge in two segments so the mouth closes along the smile."""
+    start, top, *_ = grin
+    left, right = subdivide_curve(start[1:], top, 0.5)
+    return [start, top,
+            ['C', *right[3:5], *right[1:3], *left[-2:]],
+            ['C', *left[3:5], *left[1:3], *start[1:]], ['Z']]
 
 
 def generate():
@@ -76,18 +84,18 @@ def generate():
         value = int(rgb.removeprefix('#'), 16)
         swift.append(f'    static let {name} = 0x{value:06X}')
         cpp.append(f'inline constexpr uint32_t {name} = 0x{value:06X};')
-    def emit_path(commands, seated=None, splits=None):
+    def emit_path(commands, target=None, splits=None, amount='seated'):
         swift.append('        let p = CGMutablePath()')
-        if seated is not None:
-            commands = match_seated_commands(commands, seated, splits or {})
+        if target is not None:
+            commands = match_morph_commands(commands, target, splits or {})
         for index, (op, *values) in enumerate(commands):
-            target = seated[index][1:] if seated is not None else values
+            goals = target[index][1:] if target is not None else values
 
             def coordinate(i, suffix=''):
-                value, delta = n(values[i]), n(round(target[i] - values[i], 6))
-                if target[i] == values[i]:
+                value, delta = n(values[i]), n(round(goals[i] - values[i], 6))
+                if goals[i] == values[i]:
                     return value + suffix
-                return f'{value}{suffix} + seated * ({delta}{suffix})'
+                return f'{value}{suffix} + {amount} * ({delta}{suffix})'
 
             point = lambda i: f'CGPoint(x: {coordinate(i)}, y: {coordinate(i+1)})'
             if op == 'M': line = f'p.move(to: {point(0)})'
@@ -105,12 +113,15 @@ def generate():
         emit_path(commands)
         swift.append('    }()')
         cpp.append('};')
-        if name in seated_paths:
+        target = close_grin(commands) if name == 'grin' else seated_paths.get(name)
+        if target is not None:
             posed = 'posed' + name[0].upper() + name[1:]
-            swift += [f'    static func {posed}(_ seated: CGFloat) -> CGPath {{',
-                      f'        if seated == 0 {{ return {name} }}']
-            cpp += [f'inline Path {posed}(float seated) {{', f'    if (seated == 0) return {name};', '    return {']
-            emit_path(commands, seated_paths[name], seated_splits.get(name))
+            amount = 'closed' if name == 'grin' else 'seated'
+            swift += [f'    static func {posed}(_ {amount}: CGFloat) -> CGPath {{',
+                      f'        if {amount} == 0 {{ return {name} }}']
+            cpp += [f'inline Path {posed}(float {amount}) {{',
+                    f'    if ({amount} == 0) return {name};', '    return {']
+            emit_path(commands, target, seated_splits.get(name), amount)
             swift.append('    }')
             cpp += ['    };', '}']
     swift.append('}')

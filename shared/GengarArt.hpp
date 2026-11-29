@@ -136,6 +136,16 @@ inline const Path grin = {
     {'C', {78.75f, 117.0f, 62.6f, 110.0f, 58.35f, 86.0f}} ,
     {'Z', {}} ,
 };
+inline Path posedGrin(float closed) {
+    if (closed == 0) return grin;
+    return {
+    {'M', {58.35f, 86.0f}} ,
+    {'C', {80.45f, 96.0f, 119.55f, 96.0f, 141.65f, 84.0f}} ,
+    {'C', {139.1f + closed * (-8.5f), 105.0f + closed * (-15.0f), 128.05f + closed * (-12.75f), 116.0f + closed * (-23.0f), 103.4f + closed * (-3.4f), 116.0f + closed * (-22.75f)}} ,
+    {'C', {78.75f + closed * (5.95f), 117.0f + closed * (-23.5f), 62.6f + closed * (6.8f), 110.0f + closed * (-19.0f), 58.35f, 86.0f}} ,
+    {'Z', {}} ,
+    };
+}
 inline const Path teeth = {
     {'M', {70.25f, 90.0f}} ,
     {'L', {70.25f, 114.0f}} ,

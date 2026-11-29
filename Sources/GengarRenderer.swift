@@ -9,10 +9,22 @@ enum GengarRenderer {
     struct Pose {
         let body, torso, face: CGAffineTransform
         let drag: CharacterDragPose
+        private let leftKeyReach, rightKeyReach: CGFloat
         var seated: CGFloat { 1 - drag.lift }
 
         init(_ p: CatPhysics) {
             drag = CharacterDragPose(p)
+            func overKeys(_ point: CGPoint) -> CGFloat {
+                func approach(_ distance: CGFloat, over range: CGFloat) -> CGFloat {
+                    let t = max(0, min(1, distance / range))
+                    return t * t * (3 - 2 * t)
+                }
+                return approach(point.x - KuroRig.gengarKeyboardApproachX, over: KuroRig.gengarKeyboardApproachWidth)
+                    * approach(point.y - KuroRig.gengarKeyboardApproachY, over: KuroRig.gengarKeyboardApproachDepth)
+            }
+            let holdingPen = p.leftPawOnMouse && p.isTabletActive
+            leftKeyReach = holdingPen ? 0 : max(overKeys(p.leftPaw.target), overKeys(p.leftPaw.point))
+            rightKeyReach = max(overKeys(p.rightPaw.target), overKeys(p.rightPaw.point))
             let seated = CGAffineTransform(translationX: CatPhysics.seatAnchor.x + p.bodyShiftX.value,
                                             y: CatPhysics.seatAnchor.y + KuroRig.gengarSeatOffsetY)
                 .rotated(by: (p.bodyTilt.value * 0.4 - p.dizzyIntensity.value * 0.15) * (1 - drag.lift))
@@ -53,20 +65,9 @@ enum GengarRenderer {
                 .scaledBy(x: side * (1 - drag.lift * KuroRig.gengarFootLiftNarrow), y: 1)
         }
 
-        func arm(wrist: CGPoint, side: CGFloat, physics p: CatPhysics) -> Arm {
-            let paw = side < 0 ? p.leftPaw : p.rightPaw
-            func overKeys(_ point: CGPoint) -> CGFloat {
-                func approach(_ distance: CGFloat, over range: CGFloat) -> CGFloat {
-                    let t = max(0, min(1, distance / range))
-                    return t * t * (3 - 2 * t)
-                }
-                return approach(point.x - KuroRig.gengarKeyboardApproachX, over: KuroRig.gengarKeyboardApproachWidth)
-                    * approach(point.y - KuroRig.gengarKeyboardApproachY, over: KuroRig.gengarKeyboardApproachDepth)
-            }
-            // Align as soon as a key is targeted, then follow the paw back off the keyboard.
-            let holdingPen = side < 0 && p.leftPawOnMouse && p.isTabletActive
-            let typing = holdingPen ? 0 : max(overKeys(paw.target), overKeys(paw.point)) * seated
-            return Arm(wrist: wrist, side: side, typing: typing, bodyAngle: atan2(body.b, body.a))
+        func arm(wrist: CGPoint, side: CGFloat) -> Arm {
+            let keyReach = side < 0 ? leftKeyReach : rightKeyReach
+            return Arm(wrist: wrist, side: side, typing: keyReach * seated)
         }
     }
 
@@ -84,8 +85,8 @@ enum GengarRenderer {
             if foot.contains(local.applying(pose.footTransform(side: side).inverted())) { return .body }
         }
         let hands = pose.wrists(physics), armPoint = point.applying(pose.body.inverted())
-        if pose.arm(wrist: hands.left, side: -1, physics: physics).outline.contains(armPoint) ||
-            pose.arm(wrist: hands.right, side: 1, physics: physics).outline.contains(armPoint) { return .body }
+        if pose.arm(wrist: hands.left, side: -1).outline.contains(armPoint) ||
+            pose.arm(wrist: hands.right, side: 1).outline.contains(armPoint) { return .body }
         return nil
     }
 
@@ -134,17 +135,16 @@ enum GengarRenderer {
         drawHeldPointer?()
         ctx.concatenate(pose.body)
         let hands = pose.wrists(p)
-        drawArm(in: ctx, arm: pose.arm(wrist: hands.left, side: -1, physics: p))
-        drawArm(in: ctx, arm: pose.arm(wrist: hands.right, side: 1, physics: p))
+        let leftArm = pose.arm(wrist: hands.left, side: -1)
+        let rightArm = pose.arm(wrist: hands.right, side: 1)
+        let torsoPath = CGMutablePath()
+        if leftArm.typing > 0 || rightArm.typing > 0 { torsoPath.addPath(body, transform: pose.torso) }
+        drawArm(in: ctx, arm: leftArm, torso: torsoPath)
+        drawArm(in: ctx, arm: rightArm, torso: torsoPath)
         ctx.concatenate(pose.face)
-        drawEyes(in: ctx, physics: p)
-        paint(GengarArt.grin, in: ctx, rgb: GengarArt.toothColor, outline: 0.55)
-        ctx.saveGState()
-        ctx.addPath(GengarArt.grin); ctx.clip()
-        paint(GengarArt.toothShadow, in: ctx, rgb: GengarArt.toothShadeColor)
-        ctx.addPath(GengarArt.teeth); ctx.setStrokeColor(color(GengarArt.toothLineColor)); ctx.setLineWidth(1); ctx.strokePath()
-        ctx.restoreGState()
-        ctx.addPath(GengarArt.smile); ctx.setStrokeColor(ink); ctx.setLineWidth(1.05); ctx.strokePath()
+        let closure = max(0, min(1, p.effectiveEyeClosure))
+        drawEyes(in: ctx, gaze: p.eyeGaze.point, closure: closure)
+        drawMouth(in: ctx, closure: closure)
         ctx.restoreGState()
     }
 
@@ -160,46 +160,42 @@ enum GengarRenderer {
 
         let sections: [Section]
         let side: CGFloat
+        let typing: CGFloat
+        let shadeStartY: CGFloat
 
-        init(wrist: CGPoint, side: CGFloat, typing: CGFloat = 0, bodyAngle: CGFloat = 0) {
+        init(wrist: CGPoint, side: CGFloat, typing: CGFloat = 0) {
             self.side = side
-            let start = CGPoint(x: KuroRig.gengarArtCenterX + side * KuroRig.gengarShoulderSpread,
-                                y: KuroRig.gengarShoulderY)
-            let angle = bodyAngle * typing
+            self.typing = typing
+            let center = KuroRig.gengarArtCenterX
+            let spread = KuroRig.gengarShoulderSpread
+            let shoulderY = KuroRig.gengarShoulderY
+            shadeStartY = shoulderY + (KuroRig.gengarKeyboardArmShadeY - shoulderY) * typing
+            let start = CGPoint(x: center + side * spread, y: shoulderY)
+            // The whole arm points along the line from the fixed shoulder to the wrist.
+            let angle = atan2(wrist.x - start.x, wrist.y - start.y) * typing
             let down = CGVector(dx: sin(angle), dy: cos(angle))
             let end = CGPoint(x: wrist.x + down.dx * KuroRig.gengarArmClawJoinY,
                               y: wrist.y + down.dy * KuroRig.gengarArmClawJoinY)
-            let height = max(1, end.y - start.y)
-            let lead = height * KuroRig.gengarArmControlHeight
-            let bendFraction = 1 - typing * KuroRig.gengarArmStraightReach
-            let straight = height * (1 - bendFraction)
-            let bendEnd = CGPoint(x: end.x - down.dx * straight, y: end.y - down.dy * straight)
+            let lead = max(1, end.y - start.y) * KuroRig.gengarArmControlHeight
             let relaxed = CGPoint(x: start.x + side * KuroRig.gengarArmShoulderBend, y: start.y + lead)
-            let bendLead = lead * bendFraction
-            let forearm = CGPoint(x: bendEnd.x - down.dx * bendLead, y: bendEnd.y - down.dy * bendLead)
-            let aligned = CGPoint(x: forearm.x - down.dx * bendLead, y: forearm.y - down.dy * bendLead)
+            let aligned = CGPoint(x: start.x + down.dx * lead, y: start.y + down.dy * lead)
             let shoulder = CGPoint(x: relaxed.x + (aligned.x - relaxed.x) * typing,
                                    y: relaxed.y + (aligned.y - relaxed.y) * typing)
+            let forearm = CGPoint(x: end.x - down.dx * lead, y: end.y - down.dy * lead)
             // Offset both sides from one centerline so reaching and lifting cannot thin the arm.
             sections = (0...20).map { step in
-                let progress = CGFloat(step) / 20
-                if progress > bendFraction {
-                    let remaining = height * (1 - progress)
-                    return Section(center: CGPoint(x: end.x - down.dx * remaining, y: end.y - down.dy * remaining),
-                                   normal: CGVector(dx: side * down.dy, dy: -side * down.dx))
-                }
-                let t = progress / bendFraction, u = 1 - t
+                let t = CGFloat(step) / 20, u = 1 - t
                 func cubic(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
                     u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d
                 }
                 func tangent(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
                     u*u*(b-a) + 2*u*t*(c-b) + t*t*(d-c)
                 }
-                let dx = tangent(start.x, shoulder.x, forearm.x, bendEnd.x)
-                let dy = tangent(start.y, shoulder.y, forearm.y, bendEnd.y)
+                let dx = tangent(start.x, shoulder.x, forearm.x, end.x)
+                let dy = tangent(start.y, shoulder.y, forearm.y, end.y)
                 let length = hypot(dx, dy)
-                return Section(center: CGPoint(x: cubic(start.x, shoulder.x, forearm.x, bendEnd.x),
-                                               y: cubic(start.y, shoulder.y, forearm.y, bendEnd.y)),
+                return Section(center: CGPoint(x: cubic(start.x, shoulder.x, forearm.x, end.x),
+                                               y: cubic(start.y, shoulder.y, forearm.y, end.y)),
                                normal: CGVector(dx: side * dy / length, dy: -side * dx / length))
             }
         }
@@ -246,18 +242,67 @@ enum GengarRenderer {
         }
     }
 
-    private static func drawArm(in ctx: CGContext, arm: Arm) {
-        paint(arm.outline, in: ctx, rgb: GengarArt.bodyColor)
+    private static func drawArm(in ctx: CGContext, arm: Arm, torso: CGPath) {
+        let outline = arm.outline
         let width = arm.side < 0 ? KuroRig.gengarArmLeftLightWidth : KuroRig.gengarArmRightShadowWidth
-        paint(arm.edge(width: width), in: ctx, rgb: arm.side < 0 ? GengarArt.highlightColor : GengarArt.shadowColor)
+        let edge = arm.edge(width: width)
+        let edgeColor = arm.side < 0 ? GengarArt.highlightColor : GengarArt.shadowColor
+        guard arm.typing > 0 else {
+            paint(outline, in: ctx, rgb: GengarArt.bodyColor)
+            paint(edge, in: ctx, rgb: edgeColor)
+            return
+        }
+
+        // Preserve the opaque outer silhouette. Only the part over the torso blends into it.
+        ctx.saveGState()
+        // Use complementary masks so their shared edge cannot introduce a translucent seam.
+        ctx.setShouldAntialias(false)
+        ctx.addRect(outline.boundingBoxOfPath.insetBy(dx: -1, dy: -1))
+        ctx.addPath(torso)
+        ctx.clip(using: .evenOdd)
+        ctx.setShouldAntialias(true)
+        paint(outline, in: ctx, rgb: GengarArt.bodyColor)
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.setShouldAntialias(false)
+        ctx.addPath(torso); ctx.clip()
+        ctx.setShouldAntialias(true)
+        paintFade(outline, in: ctx, rgb: GengarArt.bodyColor, start: KuroRig.gengarTypingShoulderFadeY,
+                  depth: KuroRig.gengarTypingShoulderFadeDepth, strength: arm.typing)
+        ctx.restoreGState()
+        paintFade(edge, in: ctx, rgb: edgeColor, start: arm.shadeStartY,
+                  depth: KuroRig.gengarKeyboardArmShadeDepth, strength: arm.typing)
     }
 
-    private static func drawEyes(in ctx: CGContext, physics p: CatPhysics) {
-        let closure = max(0, min(1, p.effectiveEyeClosure))
+    private static func paintFade(_ path: CGPath, in ctx: CGContext, rgb: Int,
+                                  start: CGFloat, depth: CGFloat, strength: CGFloat) {
+        let base = color(rgb)
+        let colors = [color(rgb, alpha: 1 - strength), base]
+        guard let gradient = CGGradient(colorsSpace: base.colorSpace, colors: colors as CFArray, locations: nil) else {
+            paint(path, in: ctx, rgb: rgb)
+            return
+        }
+        ctx.saveGState()
+        ctx.addPath(path); ctx.clip()
+        ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: start), end: CGPoint(x: 0, y: start + depth),
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    static func pupilCenter(eyeX: CGFloat, gaze: CGPoint) -> CGPoint {
+        let dx = gaze.x * KuroRig.gengarPupilTravelX
+        let inward = eyeX == KuroRig.gengarLeftEyeX ? dx : -dx
+        // The inner corners sit lower. Leave enough of the pupil visible as it passes under the brow.
+        let browLimit = KuroRig.gengarPupilMinY + inward * KuroRig.gengarPupilBrowSlope
+        return CGPoint(x: eyeX + dx, y: max(browLimit, KuroRig.gengarEyeY + gaze.y * KuroRig.gengarPupilTravelY))
+    }
+
+    private static func drawEyes(in ctx: CGContext, gaze: CGPoint, closure: CGFloat) {
         let eyeY = KuroRig.gengarEyeY
         for (path, lid, shade, x) in [(GengarArt.leftEye, GengarArt.leftLid, GengarArt.leftEyeShadow, KuroRig.gengarLeftEyeX),
                                       (GengarArt.rightEye, GengarArt.rightLid, GengarArt.rightEyeShadow, KuroRig.gengarRightEyeX)] {
-            if closure >= 0.72 {
+            if closure >= KuroRig.gengarEyeClosedAt {
                 ctx.addPath(lid); ctx.setStrokeColor(ink); ctx.setLineWidth(1.7); ctx.strokePath()
                 continue
             }
@@ -269,8 +314,7 @@ enum GengarRenderer {
             paint(shade, in: ctx, rgb: GengarArt.eyeShadowColor)
             if x == KuroRig.gengarLeftEyeX { paint(GengarArt.eyeGlint, in: ctx, rgb: GengarArt.toothColor) }
             ctx.setFillColor(color(GengarArt.pupilColor))
-            let gaze = p.eyeGaze.point
-            let pupil = CGPoint(x: x + gaze.x * 3, y: eyeY + gaze.y * 2)
+            let pupil = pupilCenter(eyeX: x, gaze: gaze)
             ctx.saveGState()
             ctx.translateBy(x: pupil.x, y: pupil.y)
             ctx.addPath(GengarArt.pupil)
@@ -280,6 +324,20 @@ enum GengarRenderer {
             ctx.fillEllipse(in: CGRect(x: pupil.x - 0.5, y: pupil.y - 1.8, width: 1.3, height: 4))
             ctx.restoreGState()
         }
+    }
+
+    private static func drawMouth(in ctx: CGContext, closure: CGFloat) {
+        if closure < KuroRig.gengarEyeClosedAt {
+            let closing = closure / KuroRig.gengarEyeClosedAt
+            let grin = GengarArt.posedGrin(closing * closing * (3 - 2 * closing))
+            paint(grin, in: ctx, rgb: GengarArt.toothColor, outline: 0.55)
+            ctx.saveGState()
+            ctx.addPath(grin); ctx.clip()
+            paint(GengarArt.toothShadow, in: ctx, rgb: GengarArt.toothShadeColor)
+            ctx.addPath(GengarArt.teeth); ctx.setStrokeColor(color(GengarArt.toothLineColor)); ctx.setLineWidth(1); ctx.strokePath()
+            ctx.restoreGState()
+        }
+        ctx.addPath(GengarArt.smile); ctx.setStrokeColor(ink); ctx.setLineWidth(1.05); ctx.strokePath()
     }
 
     private static func color(_ rgb: Int, alpha: CGFloat = 1) -> CGColor {
