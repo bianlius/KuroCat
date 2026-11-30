@@ -4,12 +4,15 @@
 #include <vector>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <atomic>
 #include <functional>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
+#include "../../shared/UiLanguage.hpp"
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -56,7 +59,7 @@ public:
     std::atomic<bool> isXI2Active{false};
     std::atomic<bool> isEvdevActive{false};
 
-    std::function<void(PhysicalKey)> onKeyDown;
+    std::function<void(PhysicalKey, uint16_t)> onKeyDown;
     std::function<void(PhysicalKey)> onKeyUp;
     std::function<void(int, bool)> onMouseClick;
 
@@ -75,18 +78,32 @@ public:
     }
 
     std::string statusText() const {
-        if (isEvdevActive && isXI2Active) return "🟢 硬件全状态监听中 (evdev + XInput2)";
-        if (isEvdevActive) return "🟢 内核硬件监听中 (evdev Wayland/X11)";
-        if (isXI2Active) return "🟢 全局原始监听中 (XInput2 打字/游戏)";
-        return "⚠️ Wayland 需加入 input 组以全局监听";
+        if (isEvdevActive && isXI2Active) return kuro_i18n::tr("🟢 硬件全状态监听中 (evdev + XInput2)", "🟢 Hardware input active (evdev + XInput2)", "🟢 Аппаратный ввод активен (evdev + XInput2)");
+        if (isEvdevActive) return kuro_i18n::tr("🟢 内核硬件监听中 (evdev Wayland/X11)", "🟢 Kernel input active (evdev Wayland/X11)", "🟢 Ввод через ядро активен (evdev Wayland/X11)");
+        if (isXI2Active) return kuro_i18n::tr("🟢 全局原始监听中 (XInput2 打字/游戏)", "🟢 Global raw input active (XInput2 typing/games)", "🟢 Глобальный raw-ввод активен (XInput2: набор и игры)");
+        return kuro_i18n::tr("⚠️ Wayland 需加入 input 组以全局监听", "⚠️ On Wayland, join the input group for global monitoring", "⚠️ В Wayland добавьте пользователя в группу input для глобального отслеживания");
+    }
+
+    bool hasExactCursorPosition() const { return !waylandSession_ || cursorPositionExact_; }
+
+    bool cursorUsesX11RootPixels() const { return cursorInX11RootPixels_; }
+
+    void noteLocalPointerMotion(float x, float y) {
+        if (!waylandSession_) return;
+        std::lock_guard<std::mutex> lk(mu_);
+        localCursor_ = Pt{x, y};
+        evdevRelX_ = evdevRelY_ = 0.0f;
     }
 
     /// Drains queued events from background input threads and updates mouse velocity on main 60Hz loop.
     void pollAndDrain(float dt, float fallbackCursorX, float fallbackCursorY, bool hasFallbackCursor) {
         std::vector<RawEvt> batch;
         float relDx = 0.0f, relDy = 0.0f;
-        bool hasXCursor = false;
+        float evdevDx = 0.0f, evdevDy = 0.0f;
+        bool hasXCursor = false, newXCursor = false, xCursorOnWindow = false;
         float xCursorX = 0.0f, xCursorY = 0.0f;
+        int rootWidth = 0, rootHeight = 0;
+        std::optional<Pt> localCursor;
         bool evHwOk = false, xiHwOk = false;
         std::unordered_set<PhysicalKey> evHw, xiHw;
         int evMouseMask = 0, xiMouseMask = 0;
@@ -96,9 +113,16 @@ public:
             batch.swap(queue_);
             relDx = rawRelX_; rawRelX_ = 0.0f;
             relDy = rawRelY_; rawRelY_ = 0.0f;
+            evdevDx = evdevRelX_; evdevRelX_ = 0.0f;
+            evdevDy = evdevRelY_; evdevRelY_ = 0.0f;
             hasXCursor = hasXCursor_;
+            newXCursor = newXCursor_; newXCursor_ = false;
+            xCursorOnWindow = xCursorWindow_ != 0;
             xCursorX = xCursorX_;
             xCursorY = xCursorY_;
+            rootWidth = rootWidth_;
+            rootHeight = rootHeight_;
+            localCursor.swap(localCursor_);
             evHwOk = hasEvdevHwSnapshot_;
             xiHwOk = hasXi2HwSnapshot_;
             evHw = evdevHwKeys_;
@@ -126,7 +150,7 @@ public:
             } else if (e.isMouseBtn) {
                 updateMouseButton(e.mouseButton, e.isDown);
             } else {
-                setKeyState(e.key, e.isDown, e.fromEvdev);
+                setKeyState(e.key, e.isDown, e.fromEvdev, e.keycode);
             }
         }
 
@@ -166,10 +190,37 @@ public:
         }
 
         Pt cur = lastCursorPos;
-        if (hasXCursor) {
-            cur = { xCursorX, xCursorY };
-        } else if (hasFallbackCursor) {
-            cur = { fallbackCursorX, fallbackCursorY };
+        if (!waylandSession_) {
+            // Keep the existing X11 cursor path and velocity fallback.
+            relDx += evdevDx;
+            relDy += evdevDy;
+            if (hasXCursor) {
+                cur = { xCursorX, xCursorY };
+                cursorInX11RootPixels_ = true;
+            } else if (hasFallbackCursor) {
+                cur = { fallbackCursorX, fallbackCursorY };
+                cursorInX11RootPixels_ = false;
+            }
+        } else if (localCursor || (xCursorOnWindow && newXCursor)) {
+            cur = localCursor.value_or(Pt{xCursorX, xCursorY});
+            cursorPositionExact_ = true;
+        } else {
+            // XWayland may repeat its last coordinates over a native Wayland window. Integrate
+            // the existing evdev mouse deltas once and re-anchor when X11 reports a new position.
+            if (!cursorInitialized_) {
+                if (hasXCursor) cur = { xCursorX, xCursorY };
+                else if (hasFallbackCursor) cur = { fallbackCursorX, fallbackCursorY };
+                else cur = { rootWidth * 0.5f, rootHeight * 0.5f };
+            }
+            if (!xCursorOnWindow || evdevDx != 0.0f || evdevDy != 0.0f) cursorPositionExact_ = false;
+            if (rootWidth > 0 && rootHeight > 0) {
+                cur.x = std::clamp(cur.x + evdevDx, 0.0f, static_cast<float>(rootWidth - 1));
+                cur.y = std::clamp(cur.y + evdevDy, 0.0f, static_cast<float>(rootHeight - 1));
+            }
+            if (evdevDx != 0.0f || evdevDy != 0.0f) {
+                relDx = evdevDx;
+                relDy = evdevDy;
+            }
         }
 
         float dx = cur.x - lastCursorPos.x;
@@ -320,6 +371,7 @@ private:
         bool isResetKeys = false;
         int mouseButton = 0;
         PhysicalKey key = PhysicalKey::None;
+        uint16_t keycode = 0;
     };
 
     std::atomic<bool> running_{false};
@@ -330,7 +382,22 @@ private:
     std::vector<RawEvt> queue_;
     float rawRelX_ = 0.0f;
     float rawRelY_ = 0.0f;
+    float evdevRelX_ = 0.0f;
+    float evdevRelY_ = 0.0f;
+    const bool waylandSession_ = [] {
+        const char* session = std::getenv("XDG_SESSION_TYPE");
+        if (session && *session) return std::strcmp(session, "wayland") == 0;
+        const char* display = std::getenv("WAYLAND_DISPLAY");
+        return display && *display;
+    }();
+    bool cursorPositionExact_ = false;
+    bool cursorInX11RootPixels_ = false;
+    std::optional<Pt> localCursor_;
     bool hasXCursor_ = false;
+    bool newXCursor_ = false;
+    Window xCursorWindow_ = 0;
+    int rootWidth_ = 0;
+    int rootHeight_ = 0;
     float xCursorX_ = 0.0f;
     float xCursorY_ = 0.0f;
     bool cursorInitialized_ = false;
@@ -353,10 +420,10 @@ private:
     bool hasXi2HwSnapshot_ = false;
     std::deque<double> recentKeyTimes_;
 
-    void pushKey(PhysicalKey k, bool isDown, bool fromEvdev) {
+    void pushKey(PhysicalKey k, bool isDown, bool fromEvdev, uint16_t keycode) {
         if (k == PhysicalKey::None) return;
         std::lock_guard<std::mutex> lk(mu_);
-        queue_.push_back({ false, fromEvdev, isDown, false, 0, k });
+        queue_.push_back({ false, fromEvdev, isDown, false, 0, k, keycode });
     }
 
     void pushMouseBtn(int btn, bool isDown, bool fromEvdev) {
@@ -369,7 +436,7 @@ private:
         queue_.push_back({ false, false, false, true, 0, PhysicalKey::None });
     }
 
-    void setKeyState(PhysicalKey key, bool isDown, bool fromEvdev) {
+    void setKeyState(PhysicalKey key, bool isDown, bool fromEvdev, uint16_t keycode) {
         bool wasActive = activeKeys.count(key) > 0;
         if (fromEvdev) {
             if (isDown) evdevKeys_.insert(key);
@@ -391,7 +458,7 @@ private:
             lastKeyActivityTime = now;
             recentKeyTimes_.push_back(now);
             totalKeystrokesToday++;
-            if (onKeyDown) onKeyDown(key);
+            if (onKeyDown) onKeyDown(key, keycode);
         } else if (wasActive && !isNowActive) {
             keyDownTime_.erase(key);
             pressedOrder.erase(std::remove(pressedOrder.begin(), pressedOrder.end(), key), pressedOrder.end());
@@ -431,6 +498,14 @@ private:
         Display* dpy = XOpenDisplay(nullptr);
         if (!dpy) return;
 
+        Window root = DefaultRootWindow(dpy);
+        if (waylandSession_) {
+            XSelectInput(dpy, root, StructureNotifyMask);
+            std::lock_guard<std::mutex> lk(mu_);
+            rootWidth_ = DisplayWidth(dpy, DefaultScreen(dpy));
+            rootHeight_ = DisplayHeight(dpy, DefaultScreen(dpy));
+        }
+
         int xiOpcode = 0, eventBase = 0, errorBase = 0;
         if (!XQueryExtension(dpy, "XInputExtension", &xiOpcode, &eventBase, &errorBase)) {
             XCloseDisplay(dpy);
@@ -445,7 +520,6 @@ private:
             return;
         }
 
-        Window root = DefaultRootWindow(dpy);
         XIEventMask evmask;
         unsigned char mask[XIMaskLen(XI_LASTEVENT)] = {0};
         evmask.deviceid = XIAllMasterDevices;
@@ -478,7 +552,14 @@ private:
                 unsigned int maskRet = 0;
                 if (XQueryPointer(dpy, root, &rRet, &cRet, &rx, &ry, &wx, &wy, &maskRet)) {
                     std::lock_guard<std::mutex> lk(mu_);
+                    if (waylandSession_ && cRet != 0 &&
+                        (!hasXCursor_ || cRet != xCursorWindow_ || rx != xCursorX_ || ry != xCursorY_)) {
+                        newXCursor_ = true;
+                        // The absolute sample already includes motion gathered before this point.
+                        evdevRelX_ = evdevRelY_ = 0.0f;
+                    }
                     hasXCursor_ = true;
+                    xCursorWindow_ = cRet;
                     xCursorX_ = (float)rx;
                     xCursorY_ = (float)ry;
                     xi2HwMouseMask_ = ((maskRet & Button1Mask) ? 1 : 0)
@@ -513,6 +594,11 @@ private:
             while (XPending(dpy) > 0) {
                 XEvent ev;
                 XNextEvent(dpy, &ev);
+                if (waylandSession_ && ev.type == ConfigureNotify && ev.xconfigure.window == root) {
+                    std::lock_guard<std::mutex> lk(mu_);
+                    rootWidth_ = ev.xconfigure.width;
+                    rootHeight_ = ev.xconfigure.height;
+                }
                 if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == xiOpcode) {
                     if (XGetEventData(dpy, &ev.xcookie)) {
                         const auto* raw = static_cast<const XIRawEvent*>(ev.xcookie.data);
@@ -520,7 +606,7 @@ private:
                             int kc = raw->detail;
                             if (kc >= 8) {
                                 PhysicalKey pk = mapLinuxEvdevKey((uint16_t)(kc - 8));
-                                pushKey(pk, ev.xcookie.evtype == XI_RawKeyPress, false);
+                                pushKey(pk, ev.xcookie.evtype == XI_RawKeyPress, false, static_cast<uint16_t>(kc));
                             }
                         } else if (ev.xcookie.evtype == XI_RawButtonPress || ev.xcookie.evtype == XI_RawButtonRelease) {
                             bool down = (ev.xcookie.evtype == XI_RawButtonPress);
@@ -633,12 +719,12 @@ private:
                         else if (ev.code == BTN_MIDDLE) pushMouseBtn(2, isDown, true);
                         else {
                             PhysicalKey pk = mapLinuxEvdevKey(ev.code);
-                            pushKey(pk, isDown, true);
+                            pushKey(pk, isDown, true, static_cast<uint16_t>(ev.code + 8));
                         }
                     } else if (ev.type == EV_REL) {
                         std::lock_guard<std::mutex> lk(mu_);
-                        if (ev.code == REL_X) rawRelX_ += (float)ev.value;
-                        else if (ev.code == REL_Y) rawRelY_ += (float)ev.value;
+                        if (ev.code == REL_X) evdevRelX_ += (float)ev.value;
+                        else if (ev.code == REL_Y) evdevRelY_ += (float)ev.value;
                     }
                 }
             }

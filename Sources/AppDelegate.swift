@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreAudio
+import GameController
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum RenderCadence {
@@ -33,11 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var statusItem: NSStatusItem!
     private var overlayWindow: OverlayWindow!
+    private var outsideClickMonitors: [Any] = []
     private var renderTimer: Timer?
     private var renderCadence: RenderCadence = .paused
     private var windowWatchdogTimer: Timer?
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var lastMusicCheckTime: CFTimeInterval = 0
+    private weak var activeGamepad: GCController?
+    private var gamepadPrompt: NSPanel?
+    private var gamepadPicker: NSPopUpButton?
+    private var gamepadPromptID: String?
+    private var postponedGamepads = Set<String>()
     private var musicAudioSustainedSince: CFTimeInterval = 0
     private var cachedMusicPlaying: Bool = false
     private let musicCheckQueue = DispatchQueue(label: "com.kurocat.musiccheck", qos: .utility)
@@ -46,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var screensAsleep = false
     private var lastDemoKeyTime: CFTimeInterval = 0
     private var isPetVisible = true
+    private var changelogController: ChangelogWindowController?
     private var isHandingOverToNewerCopy = false
     private var modalAlertDepth = 0
     private var isPresentingModalAlert: Bool { modalAlertDepth > 0 }
@@ -58,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastAnnouncedHour: Int = -1
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.7"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.3"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -67,6 +75,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         overlayWindow = OverlayWindow()
         overlayWindow.orderFrontRegardless()
+        let outsideClickMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: outsideClickMask, handler: { [weak self] _ in
+            self?.overlayWindow.catView.dismissEditBox()
+        }) {
+            outsideClickMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: outsideClickMask, handler: { [weak self] event in
+            if let self, event.window !== self.overlayWindow {
+                self.overlayWindow.catView.dismissEditBox()
+            }
+            return event
+        }) {
+            outsideClickMonitors.append(monitor)
+        }
 
         let catView = overlayWindow.catView
         catView.onRequestPermission = { [weak self] in
@@ -87,10 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Wire dual-layer InputEngine -> CatPhysics
         let engine = InputEngine.shared
-        engine.onKeyDown = { [weak self] key in
+        engine.onKeyDown = { [weak self] key, nativeCode in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.overlayWindow.catView.physics.triggerKeyDown(key)
+                let label = CatSettings.shared.showKeyBadges ? InputEngine.layoutBadge(for: key, nativeCode: nativeCode) : nil
+                self.overlayWindow.catView.physics.triggerKeyDown(key, badgeLabel: label)
                 self.wakeToActive()
             }
         }
@@ -102,6 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         engine.start()
+        NotificationCenter.default.addObserver(self, selector: #selector(gamepadConnectionChanged),
+                                               name: .GCControllerDidConnect, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gamepadConnectionChanged),
+                                               name: .GCControllerDidDisconnect, object: nil)
 
         setupStatusItem()
         updateStatusItemToolTip()
@@ -113,9 +140,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startRenderLoop()
         startWindowWatchdog()
         startHourlyAnnouncement()
+
+        // Show one-time What's New changelog after an update to a new version
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, !self.isHandingOverToNewerCopy else { return }
+            if CatSettings.shared.lastSeenChangelogVersion != self.currentAppVersion {
+                self.showChangelog()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        outsideClickMonitors.forEach(NSEvent.removeMonitor)
+        outsideClickMonitors.removeAll()
         // Quitting during launch because a newer copy is running: leave its stats alone.
         if isHandingOverToNewerCopy { return }
         renderTimer?.invalidate()
@@ -205,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleScreenOrSystemSleep() {
         screensAsleep = true
+        overlayWindow.catView.physics.gamepad = GamepadPose()
         configureRenderTimer(for: .paused)
     }
 
@@ -221,9 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func wakeToActive(immediateRedraw: Bool = false) {
         guard isPetVisible, !screensAsleep else { return }
-        if !hiddenByFullscreen && renderCadence != .active {
-            configureRenderTimer(for: .active)
-        }
+        configureRenderTimer(for: hiddenByFullscreen ? .fullscreenHidden : .active)
         if immediateRedraw && !hiddenByFullscreen {
             overlayWindow?.catView.needsDisplay = true
         }
@@ -409,6 +445,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let view = overlayWindow.catView
         let physics = view.physics
+        let skin = CatSettings.shared.activeSkin
+        let wasHoldingGamepad = physics.holdsGamepad
+        updateGamepad(physics: physics, dt: dt, supportsGamepad: skin.supportsGamepad)
         let input = InputEngine.shared
         let windowFrame = overlayWindow.frame
         let physicsFrame = overlayWindow.physicsFrameInScreen
@@ -427,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isAsleep = physics.sleepiness >= 0.95
         let hasActiveSparkles = physics.sparkles.contains { !$0.isSleepZ }
         let hasMotion = hasActiveSparkles || !physics.floatingKeycaps.isEmpty
+            || physics.isSkinSwapping
             || !physics.keyGlow.isEmpty || !physics.tabletTrail.isEmpty
             || physics.kbSparkTimer > 0.005
             || physics.petHeadIntensity > 0.02 || physics.petBodyIntensity > 0.02
@@ -442,8 +482,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             || physics.angerIntensity.value > 0.02 || physics.dizzyIntensity.value > 0.02
             || physics.scruffDizzyIntensity.value > 0.02 || physics.mousePressMiddle.value > 0.02
             || wasYawning || physics.isYawning
-            || (!isAsleep && (wasBlinking || physics.isBlinking))
-        let isActive = now - lastDirectInput < 0.8 || !input.activeKeys.isEmpty
+            || (!isAsleep && (wasBlinking || physics.isBlinking || physics.musicIntensity > 0.01))
+        let isActive = now - lastDirectInput < 0.8 || !input.activeKeys.isEmpty || physics.gamepad.keys != 0
             || mouseStartedMoving || mouseNearPet
             || input.leftMouseDown || input.rightMouseDown || input.otherMouseDown
             || view.isDraggingOrResizing || hasMotion
@@ -456,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             configureRenderTimer(for: desiredCadence)
         }
-        if isActive || view.poseNeedsDisplay() {
+        if isActive || physics.holdsGamepad || wasHoldingGamepad || view.poseNeedsDisplay() {
             view.needsDisplay = true
         }
     }
@@ -467,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = makeMenuBarCatIcon()
-            button.toolTip = "KuroCat 黑猫键盘桌宠"
+            button.toolTip = L("KuroCat 黑猫键盘桌宠", "KuroCat Desktop Pet", "KuroCat — питомец-котик")
         }
         let menu = NSMenu()
         menu.delegate = self
@@ -487,38 +527,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let engine = InputEngine.shared
         let settings = CatSettings.shared
         let physics = overlayWindow.catView.physics
-        let en = settings.isEnglish
 
-        func tr(_ zh: String, _ eng: String) -> String { en ? eng : zh }
+        func tr(_ zh: String, _ eng: String, _ ru: String) -> String { L(zh, eng, ru) }
 
         // Status header
         let statusPrefix = engine.status.needsAttention ? "⚠️" : "🟢"
-        let statusText: String
-        if en {
-            switch engine.status {
-            case .fullHardware: statusText = "Hardware Input Active (HID + EventTap)"
-            case .hidOnly: statusText = "Hardware HID Active"
-            case .eventTapOnly: statusText = "Global EventTap Active"
-            case .needsPermission: statusText = "Input Monitoring Permission Needed"
-            case .needsRestart: statusText = "Authorized — Restart to Retry"
-            }
-        } else {
-            statusText = engine.status.rawValue
-        }
+        let statusText = engine.status.localizedDescription
         let statusItem = NSMenuItem(title: "\(statusPrefix) \(statusText)", action: engine.status.needsAttention ? #selector(openInputMonitoringSettings) : nil, keyEquivalent: "")
         statusItem.target = self
         menu.addItem(statusItem)
 
         if engine.status == .needsPermission {
-            let grantItem = NSMenuItem(title: tr("🔑 前往系统设置开启「输入监控」...", "🔑 Open Input Monitoring Settings..."), action: #selector(openInputMonitoringSettings), keyEquivalent: "")
+            let grantItem = NSMenuItem(title: tr("🔑 前往系统设置开启「输入监控」...", "🔑 Open Input Monitoring Settings...", "🔑 Открыть настройки «Мониторинга ввода»..."), action: #selector(openInputMonitoringSettings), keyEquivalent: "")
             grantItem.target = self
             menu.addItem(grantItem)
         }
 
         // Live stats
-        let statsTitle = en
-            ? "⌨️ Today \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  Pets \(physics.totalPetSessions)"
-            : "⌨️ 今日击键 \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  摸猫 \(physics.totalPetSessions) 次"
+        let statsTitle = L(
+            "⌨️ 今日击键 \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  摸猫 \(physics.totalPetSessions) 次",
+            "⌨️ Today \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  Pets \(physics.totalPetSessions)",
+            "⌨️ Сегодня \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  Погладили \(physics.totalPetSessions)")
         let statsItem = NSMenuItem(title: statsTitle, action: nil, keyEquivalent: "")
         statsItem.isEnabled = false
         menu.addItem(statsItem)
@@ -526,7 +555,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // Essential everyday actions only — everything else lives cleanly in the unified Settings window!
-        let visItem = NSMenuItem(title: isPetVisible ? tr("隐藏桌宠", "Hide Pet") : tr("显示桌宠", "Show Pet"), action: #selector(toggleVisibility), keyEquivalent: "")
+        let visItem = NSMenuItem(title: isPetVisible ? tr("隐藏桌宠", "Hide Pet", "Скрыть питомца") : tr("显示桌宠", "Show Pet", "Показать питомца"), action: #selector(toggleVisibility), keyEquivalent: "")
         visItem.target = self
         menu.addItem(visItem)
 
@@ -535,20 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let library = SkinLibrary.shared
         let customActive = library.skin(id: settings.customSkin) != nil
         for coat in CatCoatTheme.allCases {
-            let coatTitle: String
-            if en {
-                switch coat {
-                case .classicBlack: coatTitle = "Classic Black Cat"
-                case .siamese: coatTitle = "Siamese Cat"
-                case .shorthair: coatTitle = "Silver Tabby Shorthair"
-                case .orangeWhite: coatTitle = "Orange & White Cat"
-                case .doraemon: coatTitle = "Doraemon"
-                case .pikachu: coatTitle = "Pikachu"
-                case .gengar: coatTitle = "Gengar"
-                }
-            } else {
-                coatTitle = coat.rawValue
-            }
+            let coatTitle = coat.localizedName
             let item = NSMenuItem(title: coatTitle, action: #selector(selectCoatTheme(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = coat.rawValue
@@ -562,18 +578,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.target = self
                 item.representedObject = skin.id
                 item.state = settings.customSkin == skin.id ? .on : .off
-                if !skin.author.isEmpty { item.toolTip = tr("作者：\(skin.author)", "Author: \(skin.author)") }
+                if !skin.author.isEmpty { item.toolTip = tr("作者：\(skin.author)", "Author: \(skin.author)", "Автор: \(skin.author)") }
                 coatMenu.addItem(item)
             }
         }
         coatMenu.addItem(.separator())
-        let importItem = NSMenuItem(title: tr("导入皮肤…", "Import Skin…"), action: #selector(showDressingRoom), keyEquivalent: "")
+        let importItem = NSMenuItem(title: tr("导入皮肤…", "Import Skin…", "Импорт скина…"), action: #selector(showDressingRoom), keyEquivalent: "")
         importItem.target = self
         coatMenu.addItem(importItem)
-        let workshopItem = NSMenuItem(title: tr("打开皮肤工坊…", "Open Skin Workshop…"), action: #selector(openSkinWorkshop), keyEquivalent: "")
+        let workshopItem = NSMenuItem(title: tr("打开皮肤工坊…", "Open Skin Workshop…", "Открыть мастерскую скинов…"), action: #selector(openSkinWorkshop), keyEquivalent: "")
         workshopItem.target = self
         coatMenu.addItem(workshopItem)
-        let openDirItem = NSMenuItem(title: tr("打开皮肤文件夹", "Open Skins Folder"), action: #selector(openSkinsFolder), keyEquivalent: "")
+        let openDirItem = NSMenuItem(title: tr("打开皮肤文件夹", "Open Skins Folder", "Открыть папку скинов"), action: #selector(openSkinsFolder), keyEquivalent: "")
         openDirItem.target = self
         coatMenu.addItem(openDirItem)
         if !library.skins.isEmpty {
@@ -585,7 +601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.representedObject = skin.id
                 renameMenu.addItem(item)
             }
-            let renameParent = NSMenuItem(title: tr("✏️ 重命名皮肤…", "✏️ Rename Skin…"), action: nil, keyEquivalent: "")
+            let renameParent = NSMenuItem(title: tr("✏️ 重命名皮肤…", "✏️ Rename Skin…", "✏️ Переименовать скин…"), action: nil, keyEquivalent: "")
             renameParent.submenu = renameMenu
             coatMenu.addItem(renameParent)
 
@@ -601,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.representedObject = skin.id
                 deleteMenu.addItem(item)
             }
-            let deleteTitle = tr("🗑 删除已导入皮肤…", "🗑 Delete Imported Skin…")
+            let deleteTitle = tr("🗑 删除已导入皮肤…", "🗑 Delete Imported Skin…", "🗑 Удалить импортированный скин…")
             let deleteParent = NSMenuItem(title: deleteTitle, action: nil, keyEquivalent: "")
             deleteParent.attributedTitle = NSAttributedString(
                 string: deleteTitle,
@@ -610,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             deleteParent.submenu = deleteMenu
             coatMenu.addItem(deleteParent)
 
-            let batchTitle = tr("📦 批量删除皮肤…", "📦 Batch Delete Skins…")
+            let batchTitle = tr("📦 批量删除皮肤…", "📦 Batch Delete Skins…", "📦 Удалить несколько скинов…")
             let batchItem = NSMenuItem(title: batchTitle, action: #selector(openSkinManagerWindow), keyEquivalent: "")
             batchItem.attributedTitle = NSAttributedString(
                 string: batchTitle,
@@ -619,12 +635,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             batchItem.target = self
             coatMenu.addItem(batchItem)
         }
-        let coatParent = NSMenuItem(title: tr("猫咪皮肤 🐱", "Cat Skin 🐱"), action: nil, keyEquivalent: "")
+        let coatParent = NSMenuItem(title: tr("猫咪皮肤 🐱", "Cat Skin 🐱", "Скин кота 🐱"), action: nil, keyEquivalent: "")
         coatParent.submenu = coatMenu
         menu.addItem(coatParent)
 
         let websiteItem = NSMenuItem(
-            title: tr("🌐 软件官网 (kurocat.cc)", "🌐 Website (kurocat.cc)"),
+            title: tr("🌐 软件官网 (kurocat.cc)", "🌐 Website (kurocat.cc)", "🌐 Сайт (kurocat.cc)"),
             action: #selector(openWebsite),
             keyEquivalent: ""
         )
@@ -632,7 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(websiteItem)
 
         let levelKbItem = NSMenuItem(
-            title: tr("键盘水平摆放（平行屏幕）", "Level Keyboard (Parallel to Screen)"),
+            title: tr("键盘水平摆放（平行屏幕）", "Level Keyboard (Parallel to Screen)", "Ровная клавиатура (параллельно экрану)"),
             action: #selector(toggleLevelKeyboard),
             keyEquivalent: ""
         )
@@ -640,25 +656,179 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         levelKbItem.state = settings.levelKeyboard ? .on : .off
         menu.addItem(levelKbItem)
 
-        let settingsItem = NSMenuItem(title: tr("⚙️ 设置…", "⚙️ Settings…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: tr("⚙️ 设置…", "⚙️ Settings…", "⚙️ Настройки…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
+        let changelogItem = NSMenuItem(
+            title: tr("✨ 更新日志 (v\(currentAppVersion))", "✨ What's New (v\(currentAppVersion))", "✨ Что нового (v\(currentAppVersion))"),
+            action: #selector(openChangelog),
+            keyEquivalent: ""
+        )
+        changelogItem.target = self
+        menu.addItem(changelogItem)
+
         let testToastItem = NSMenuItem(title: "🕒 测试整点报时弹窗", action: #selector(testHourlyToast), keyEquivalent: "")
         testToastItem.target = self
         menu.addItem(testToastItem)
 
-        let relaunchItem = NSMenuItem(title: tr("重启 KuroCat", "Restart KuroCat"), action: #selector(relaunchApp), keyEquivalent: "")
+        let relaunchItem = NSMenuItem(title: tr("重启 KuroCat", "Restart KuroCat", "Перезапустить KuroCat"), action: #selector(relaunchApp), keyEquivalent: "")
         relaunchItem.target = self
         menu.addItem(relaunchItem)
 
-        let quitItem = NSMenuItem(title: tr("退出 KuroCat", "Quit KuroCat"), action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: tr("退出 KuroCat", "Quit KuroCat", "Выйти из KuroCat"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
         return menu
+    }
+
+    @objc private func gamepadConnectionChanged(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if notification.name == .GCControllerDidDisconnect, let pad = notification.object as? GCController {
+                let id = self.gamepadID(pad)
+                self.postponedGamepads.remove(id)
+                if self.gamepadPromptID == id { self.dismissGamepadPrompt() }
+                if self.activeGamepad === pad { self.activeGamepad = nil }
+            }
+            self.wakeToActive()
+        }
+    }
+
+    private func gamepadID(_ pad: GCController) -> String {
+        [pad.productCategory, pad.vendorName ?? ""].map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.joined(separator: "|")
+    }
+
+    private func gamepadInput(_ pad: GCController) -> GamepadInput {
+        var input = GamepadInput()
+        func read(_ buttons: [GCControllerButtonInput?], startingAt start: Int = 0) {
+            for (index, button) in buttons.enumerated() where button?.isPressed == true {
+                input.keys |= GamepadPose.bit(start + index)
+            }
+        }
+        if let extended = pad.extendedGamepad {
+            // Game Controller's ABXY positions are south, east, west, north.
+            read([extended.buttonA,extended.buttonB,extended.buttonX,extended.buttonY,
+                  extended.leftShoulder,extended.rightShoulder,nil,nil,
+                  extended.leftThumbstickButton,extended.rightThumbstickButton,
+                  extended.buttonOptions,extended.buttonMenu,
+                  extended.dpad.up,extended.dpad.down,extended.dpad.left,extended.dpad.right])
+            if #available(macOS 12.0,*), pad.physicalInputProfile.buttons[GCInputButtonShare]?.isPressed == true {
+                input.keys |= GamepadPose.bit(10)
+            }
+            input.lt = CGFloat(extended.leftTrigger.value)
+            input.rt = CGFloat(extended.rightTrigger.value)
+            let l = extended.leftThumbstick, r = extended.rightThumbstick
+            let leftLength = hypot(l.xAxis.value, l.yAxis.value)
+            let rightLength = hypot(r.xAxis.value, r.yAxis.value)
+            let stick = leftLength >= rightLength ? l : r
+            input.x = CGFloat(stick.xAxis.value)
+            input.y = -CGFloat(stick.yAxis.value)
+        } else if let micro = pad.microGamepad {
+            read([micro.buttonA,nil,micro.buttonX,nil,nil,nil,nil,nil,nil,nil,nil,micro.buttonMenu,
+                  micro.dpad.up,micro.dpad.down,micro.dpad.left,micro.dpad.right])
+        }
+        return input
+    }
+
+    private func updateGamepad(physics: CatPhysics, dt: CGFloat, supportsGamepad: Bool) {
+        let settings = CatSettings.shared
+        let controllers = settings.gamepadMode == 4 ? [] : GCController.controllers().filter {
+            $0.extendedGamepad != nil || $0.microGamepad != nil
+        }
+        let pad = activeGamepad.flatMap { candidate in controllers.first { $0 === candidate } } ?? controllers.first
+        if activeGamepad !== pad {
+            activeGamepad = pad
+            physics.gamepad = GamepadPose()
+        }
+        guard let pad else {
+            dismissGamepadPrompt()
+            physics.gamepad.update(GamepadInput(), layout: 0, dt: dt)
+            return
+        }
+        let id = gamepadID(pad)
+        let layout = settings.gamepadMode == 0
+            ? settings.gamepadLayouts[id] ?? (id == "|" ? settings.gamepadDefault : 0)
+            : settings.gamepadMode
+        if !supportsGamepad || layout != 0 {
+            dismissGamepadPrompt()
+        } else if !postponedGamepads.contains(id) {
+            let sony = ["sony","playstation","dualshock","dualsense"].contains { id.contains($0) }
+            let nintendo = ["nintendo","switch","joy-con"].contains { id.contains($0) }
+            showGamepadPrompt(id: id, recommendation: sony ? 2 : nintendo ? 3 : 1)
+        }
+        physics.gamepad.update(gamepadInput(pad), layout: supportsGamepad ? layout : 0, dt: dt)
+    }
+
+    private func showGamepadPrompt(id: String, recommendation: Int) {
+        guard gamepadPrompt == nil else { return }
+        let window = NSPanel(contentRect: NSRect(x: 0,y: 0,width: 450,height: 132),
+                             styleMask: [.titled,.closable,.nonactivatingPanel],backing: .buffered,defer: false)
+        window.title = L("首次连接手柄 · 请选择键位分布", "Gamepad Connected · Choose Button Layout", "Геймпад подключён · Выберите раскладку")
+        window.appearance = NSAppearance(named: .aqua)
+        window.backgroundColor = .white
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: NSRect(x: 0,y: 0,width: 450,height: 132))
+        let hint = NSTextField(labelWithString: L("按键气泡按所选键位显示。", "Button badges use your chosen layout.", "Подсказки кнопок следуют выбранной раскладке."))
+        hint.frame = NSRect(x: 20,y: 99,width: 410,height: 18)
+        content.addSubview(hint)
+        let picker = NSPopUpButton(frame: NSRect(x: 18,y: 60,width: 414,height: 28))
+        picker.addItems(withTitles: [
+            L("Xbox · 下 A 右 B · 错位摇杆", "Xbox · Bottom A, right B · Offset sticks", "Xbox · A снизу, B справа · Асимметричные стики"),
+            L("PlayStation · ✕ ○ □ △ · 对称摇杆", "PlayStation · ✕ ○ □ △ · Symmetric sticks", "PlayStation · ✕ ○ □ △ · Симметричные стики"),
+            L("Nintendo Switch · 下 B 右 A · 错位摇杆", "Nintendo Switch · Bottom B, right A · Offset sticks", "Nintendo Switch · B снизу, A справа · Асимметричные стики")
+        ])
+        picker.selectItem(at: recommendation - 1)
+        content.addSubview(picker)
+        let confirm = NSButton(title: L("确认", "Confirm", "Выбрать"),target:self,action:#selector(confirmGamepadPrompt))
+        confirm.frame = NSRect(x: 345,y: 15,width: 88,height: 30)
+        confirm.keyEquivalent = "\r"
+        content.addSubview(confirm)
+        let later = NSButton(title: L("稍后", "Later", "Позже"),target:self,action:#selector(postponeGamepadPrompt))
+        later.frame = NSRect(x: 250,y: 15,width: 88,height: 30)
+        later.keyEquivalent = "\u{1b}"
+        content.addSubview(later)
+        window.contentView = content
+        gamepadPrompt = window
+        gamepadPicker = picker
+        gamepadPromptID = id
+        releaseOnClose(window) { [weak self, weak window] in
+            guard let self, self.gamepadPrompt === window else { return }
+            self.postponedGamepads.insert(id)
+            self.gamepadPrompt = nil
+            self.gamepadPicker = nil
+            self.gamepadPromptID = nil
+        }
+        window.level = .floating
+        window.hidesOnDeactivate = false
+        window.center()
+        window.orderFrontRegardless()
+    }
+
+    private func dismissGamepadPrompt() {
+        let window = gamepadPrompt
+        gamepadPrompt = nil
+        gamepadPicker = nil
+        gamepadPromptID = nil
+        window?.close()
+    }
+
+    @objc private func confirmGamepadPrompt() {
+        if let id = gamepadPromptID, let picker = gamepadPicker {
+            CatSettings.shared.confirmGamepad(id, layout: picker.indexOfSelectedItem + 1)
+        }
+        dismissGamepadPrompt()
+        wakeToActive()
+    }
+
+    @objc private func postponeGamepadPrompt() {
+        if let id = gamepadPromptID { postponedGamepads.insert(id) }
+        dismissGamepadPrompt()
     }
 
     @objc private func openSettingsWindow() {
@@ -761,11 +931,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if InputEngine.shared.status == .needsRestart {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
-            alert.messageText = "已授权，键盘监听启动失败"
-            alert.informativeText = "请重启 KuroCat，让系统重新建立键盘监听。\n当前程序位置：\(Bundle.main.bundlePath)"
-            alert.addButton(withTitle: "重启 KuroCat")
-            alert.addButton(withTitle: "打开输入监控")
-            alert.addButton(withTitle: "取消")
+            alert.messageText = L("已授权，键盘监听启动失败", "Permission granted, but keyboard monitoring failed to start", "Доступ выдан, но отслеживание клавиатуры не запустилось")
+            alert.informativeText = L(
+                "请重启 KuroCat，让系统重新建立键盘监听。\n当前程序位置：\(Bundle.main.bundlePath)",
+                "Restart KuroCat so macOS can set up keyboard monitoring again.\nApp location: \(Bundle.main.bundlePath)",
+                "Перезапустите KuroCat, чтобы macOS заново включила отслеживание клавиатуры.\nРасположение приложения: \(Bundle.main.bundlePath)")
+            alert.addButton(withTitle: L("重启 KuroCat", "Restart KuroCat", "Перезапустить KuroCat"))
+            alert.addButton(withTitle: L("打开输入监控", "Open Input Monitoring", "Открыть «Мониторинг ввода»"))
+            alert.addButton(withTitle: L("取消", "Cancel", "Отмена"))
             let response = runModalAlert(alert)
             if response == .alertFirstButtonReturn {
                 relaunchApp()
@@ -778,11 +951,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateStatusItemToolTip() {
         guard let button = statusItem?.button else { return }
-        let en = CatSettings.shared.isEnglish
         if isPetVisible {
-            button.toolTip = en ? "KuroCat Desktop Pet" : "KuroCat 黑猫键盘桌宠"
+            button.toolTip = L("KuroCat 黑猫键盘桌宠", "KuroCat Desktop Pet", "KuroCat — питомец-котик")
         } else {
-            button.toolTip = en ? "KuroCat (Hidden — Click to Show Pet)" : "KuroCat 黑猫键盘桌宠（已隐藏 · 点击菜单「显示桌宠」唤回）"
+            button.toolTip = L("KuroCat 黑猫键盘桌宠（已隐藏 · 点击菜单「显示桌宠」唤回）", "KuroCat (Hidden — Click to Show Pet)", "KuroCat (скрыт — выберите «Показать питомца» в меню)")
         }
     }
 
@@ -1026,19 +1198,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
+        // Window and display bounds both use Quartz global coordinates.
+        var displayCount: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &displayCount) == .success, displayCount > 0 else {
+            return false
+        }
+        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+        guard CGGetActiveDisplayList(displayCount, &displayIDs, &displayCount) == .success else {
+            return false
+        }
+        let displays = displayIDs.prefix(Int(displayCount)).map(CGDisplayBounds)
         let pid = front.processIdentifier
-        for w in list {
-            guard let ownerPID = w[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
-                  let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
-                  let boundsDict = w[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
-            for screen in NSScreen.screens {
-                if rect.width >= screen.frame.width - 2 && rect.height >= screen.frame.height - 2 {
-                    return true
-                }
-            }
+        for window in list {
+            // Native fullscreen and browser video can use an elevated window layer.
+            guard let ownerPID = window[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
+                  let layer = window[kCGWindowLayer as String] as? Int, layer >= 0,
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
+            if coversFullscreenDisplay(rect, displays: displays) { return true }
         }
         return false
+    }
+
+    private static func coversFullscreenDisplay(_ window: CGRect, displays: [CGRect]) -> Bool {
+        var bestDisplay: CGRect?
+        var bestOverlap: CGFloat = 0
+        for display in displays {
+            let intersection = window.intersection(display)
+            guard !intersection.isEmpty else { continue }
+            let overlap = intersection.width * intersection.height
+            if overlap > bestOverlap {
+                bestOverlap = overlap
+                bestDisplay = display
+            }
+        }
+        guard let display = bestDisplay else { return false }
+        let tolerance: CGFloat = 2
+        return window.minX <= display.minX + tolerance && window.minY <= display.minY + tolerance
+            && window.maxX >= display.maxX - tolerance && window.maxY >= display.maxY - tolerance
     }
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
@@ -1136,10 +1334,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CatSettings.shared.overrideSkinIris = false
             CatSettings.shared.customSkin = id
             let skin = SkinLibrary.shared.skin(id: id)
-            var message = "已换上「\(skin?.name ?? "新皮肤")」"
-            if let author = skin?.author, !author.isEmpty { message += "（作者：\(author)）" }
+            let skinName = skin?.name ?? L("新皮肤", "new skin", "новый скин")
+            var message = L("已换上「\(skinName)」", "Now wearing “\(skinName)”", "Надет скин «\(skinName)»")
+            if let author = skin?.author, !author.isEmpty { message += L("（作者：\(author)）", " (by \(author))", " (автор: \(author))") }
             if let sk = skin, SkinLibrary.shared.skins.filter({ $0.name == sk.name }).count > 1 {
-                message += " · 存在同名皮肤，已附加短编号区分"
+                message += L(" · 存在同名皮肤，已附加短编号区分", " · A skin with the same name exists, so a short ID was added", " · Скин с таким именем уже есть, добавлен короткий номер")
             }
             dressingRoom?.setStatus("✓ " + message, kind: 1)
             wakeToActive(immediateRedraw: true)
@@ -1150,14 +1349,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let reason = error.localizedDescription
             // With 换装间 open the red status line explains it in place; an alert is only for drops onto the cat.
             if let room = dressingRoom, room.isVisible {
-                room.setStatus("没能导入「\(url.lastPathComponent)」：\(reason)", kind: 2)
+                room.setStatus(L("没能导入「\(url.lastPathComponent)」：\(reason)", "Couldn't import “\(url.lastPathComponent)”: \(reason)", "Не удалось импортировать «\(url.lastPathComponent)»: \(reason)"), kind: 2)
                 return
             }
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "无法导入这个皮肤"
-            alert.informativeText = "「\(url.lastPathComponent)」：\(reason)"
-            alert.addButton(withTitle: "知道了")
+            alert.messageText = L("无法导入这个皮肤", "Couldn't import this skin", "Не удалось импортировать скин")
+            alert.informativeText = L("「\(url.lastPathComponent)」：\(reason)", "“\(url.lastPathComponent)”: \(reason)", "«\(url.lastPathComponent)»: \(reason)")
+            alert.addButton(withTitle: L("知道了", "OK", "Понятно"))
             runModalAlert(alert)
         }
     }
@@ -1179,12 +1378,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func performRenameSkin(id: String) {
         guard let skin = SkinLibrary.shared.skin(id: id) else { return }
-        let en = CatSettings.shared.isEnglish
         let alert = NSAlert()
-        alert.messageText = en ? "Rename Skin" : "重命名皮肤"
-        alert.informativeText = en ? "Enter a new name for \"\(skin.name)\" (up to 40 characters):" : "为「\(skin.name)」输入新的名称（最多 40 字）："
-        alert.addButton(withTitle: en ? "Rename" : "保存")
-        alert.addButton(withTitle: en ? "Cancel" : "取消")
+        alert.messageText = L("重命名皮肤", "Rename Skin", "Переименовать скин")
+        alert.informativeText = L("为「\(skin.name)」输入新的名称（最多 40 字）：", "Enter a new name for “\(skin.name)” (up to 40 characters):", "Новое название для «\(skin.name)» (не больше 40 символов):")
+        alert.addButton(withTitle: L("保存", "Rename", "Сохранить"))
+        alert.addButton(withTitle: L("取消", "Cancel", "Отмена"))
 
         let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         input.stringValue = skin.name
@@ -1205,7 +1403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             let failed = NSAlert()
             failed.alertStyle = .warning
-            failed.messageText = en ? "Rename Failed" : "重命名失败"
+            failed.messageText = L("重命名失败", "Rename Failed", "Не удалось переименовать")
             failed.informativeText = error.localizedDescription
             runModalAlert(failed)
         }
@@ -1220,16 +1418,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let skin = SkinLibrary.shared.skin(id: id) else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "删除皮肤「\(skin.name)」？"
-        alert.informativeText = "会从皮肤文件夹里删除这个文件，删除后需要重新导入。"
-        let delBtn = alert.addButton(withTitle: "🗑 删除")
+        alert.messageText = L("删除皮肤「\(skin.name)」？", "Delete skin “\(skin.name)”?", "Удалить скин «\(skin.name)»?")
+        alert.informativeText = L("会从皮肤文件夹里删除这个文件，删除后需要重新导入。", "The file will be removed from your skins folder. You'll need to import it again to use it.", "Файл будет удалён из папки скинов. Чтобы снова его использовать, придётся импортировать заново.")
+        let delBtn = alert.addButton(withTitle: L("🗑 删除", "🗑 Delete", "🗑 Удалить"))
         if #available(macOS 11.0, *) { delBtn.hasDestructiveAction = true }
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("取消", "Cancel", "Отмена"))
         guard runModalAlert(alert) == .alertFirstButtonReturn else { return }
         if !SkinLibrary.shared.remove(id: id) {
             let failed = NSAlert()
-            failed.messageText = "删除失败"
-            failed.informativeText = "无法删除 \(SkinLibrary.directory.appendingPathComponent("\(id).kurocat").path)"
+            let path = SkinLibrary.directory.appendingPathComponent("\(id).kurocat").path
+            failed.messageText = L("删除失败", "Delete Failed", "Не удалось удалить")
+            failed.informativeText = L("无法删除 \(path)", "Couldn't delete \(path)", "Не удалось удалить \(path)")
             runModalAlert(failed)
             return
         }
@@ -1256,23 +1455,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func performBatchDeleteSkins(ids: [String]) -> Bool {
         let targets = ids.compactMap { SkinLibrary.shared.skin(id: $0) }
         guard !targets.isEmpty else { return false }
-        let en = CatSettings.shared.isEnglish
         let previewNames = targets.prefix(6).map { "• " + SkinLibrary.shared.displayName(for: $0) }.joined(separator: "\n")
         let extra = targets.count > 6
-            ? (en ? "\n...and \(targets.count - 6) more" : "\n……等共 \(targets.count) 款皮肤")
+            ? L("\n……等共 \(targets.count) 款皮肤", "\n...and \(targets.count - 6) more", "\n...и ещё \(targets.count - 6)")
             : ""
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = en
-            ? "Delete \(targets.count) selected skin(s)?"
-            : "确认批量删除这 \(targets.count) 款皮肤？"
-        alert.informativeText = (en
-            ? "These .kurocat files will be permanently removed from your skins folder:\n\n"
-            : "以下 .kurocat 文件会从皮肤文件夹中删除，删除后需重新导入：\n\n") + previewNames + extra
-        let delBtn = alert.addButton(withTitle: en ? "🗑 Delete \(targets.count)" : "🗑 全部删除 (\(targets.count))")
+        alert.messageText = L("确认批量删除这 \(targets.count) 款皮肤？", "Delete \(targets.count) selected skin(s)?", "Удалить выбранные скины (\(targets.count))?")
+        alert.informativeText = L(
+            "以下 .kurocat 文件会从皮肤文件夹中删除，删除后需重新导入：\n\n",
+            "These .kurocat files will be permanently removed from your skins folder:\n\n",
+            "Эти файлы .kurocat будут удалены из папки скинов без возможности восстановления:\n\n") + previewNames + extra
+        let delBtn = alert.addButton(withTitle: L("🗑 全部删除 (\(targets.count))", "🗑 Delete \(targets.count)", "🗑 Удалить (\(targets.count))"))
         if #available(macOS 11.0, *) { delBtn.hasDestructiveAction = true }
-        alert.addButton(withTitle: en ? "Cancel" : "取消")
+        alert.addButton(withTitle: L("取消", "Cancel", "Отмена"))
         guard runModalAlert(alert) == .alertFirstButtonReturn else { return false }
 
         let targetIDs = targets.map { $0.id }
@@ -1283,10 +1480,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !result.failed.isEmpty {
             let failedAlert = NSAlert()
             failedAlert.alertStyle = .warning
-            failedAlert.messageText = en ? "Some skins could not be deleted" : "部分皮肤未能删除"
-            failedAlert.informativeText = en
-                ? "Deleted \(result.removed.count), failed \(result.failed.count)."
-                : "已删除 \(result.removed.count) 款，有 \(result.failed.count) 款文件无法删除。"
+            failedAlert.messageText = L("部分皮肤未能删除", "Some skins could not be deleted", "Не все скины удалось удалить")
+            failedAlert.informativeText = L(
+                "已删除 \(result.removed.count) 款，有 \(result.failed.count) 款文件无法删除。",
+                "Deleted \(result.removed.count), failed \(result.failed.count).",
+                "Удалено: \(result.removed.count), не удалось: \(result.failed.count).")
             runModalAlert(failedAlert)
         }
         wakeToActive(immediateRedraw: true)
@@ -1323,9 +1521,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func promptImportKeyboardSkin() {
-        let en = CatSettings.shared.isEnglish
         let panel = NSOpenPanel()
-        panel.title = en ? "Choose Keyboard Skin (.kurokb / .json)" : "选择键盘皮肤文件 (.kurokb / .json)"
+        panel.title = L("选择键盘皮肤文件 (.kurokb / .json)", "Choose Keyboard Skin (.kurokb / .json)", "Выберите скин клавиатуры (.kurokb / .json)")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -1348,18 +1545,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let id = try KeyboardSkinLibrary.shared.importFile(url)
             CatSettings.shared.customKeyboard = id
             let kb = KeyboardSkinLibrary.shared.skin(id: id)
-            var message = "已换上键盘皮肤「\(kb?.name ?? "新键盘")」"
-            if let author = kb?.author, !author.isEmpty { message += "（作者：\(author)）" }
+            let kbName = kb?.name ?? L("新键盘", "new keyboard", "новая клавиатура")
+            var message = L("已换上键盘皮肤「\(kbName)」", "Now using keyboard skin “\(kbName)”", "Установлен скин клавиатуры «\(kbName)»")
+            if let author = kb?.author, !author.isEmpty { message += L("（作者：\(author)）", " (by \(author))", " (автор: \(author))") }
             dressingRoom?.setStatus("✓ " + message, kind: 1)
             wakeToActive(immediateRedraw: true)
             settingsWindow?.refresh()
         } catch {
-            let en = CatSettings.shared.isEnglish
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = en ? "Failed to Import Keyboard Skin" : "无法导入这个键盘皮肤"
-            alert.informativeText = "「\(url.lastPathComponent)」：\(error.localizedDescription)"
-            alert.addButton(withTitle: en ? "OK" : "知道了")
+            alert.messageText = L("无法导入这个键盘皮肤", "Failed to Import Keyboard Skin", "Не удалось импортировать скин клавиатуры")
+            alert.informativeText = L("「\(url.lastPathComponent)」：\(error.localizedDescription)", "“\(url.lastPathComponent)”: \(error.localizedDescription)", "«\(url.lastPathComponent)»: \(error.localizedDescription)")
+            alert.addButton(withTitle: L("知道了", "OK", "Понятно"))
             runModalAlert(alert)
         }
     }
@@ -1367,15 +1564,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func deleteCustomKeyboard(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String, let kb = KeyboardSkinLibrary.shared.skin(id: id) else { return }
         let alert = NSAlert()
-        alert.messageText = "删除键盘皮肤「\(kb.name)」？"
-        alert.informativeText = "会从键盘皮肤文件夹里删除这个文件，删除后需要重新导入。"
-        alert.addButton(withTitle: "删除")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("删除键盘皮肤「\(kb.name)」？", "Delete keyboard skin “\(kb.name)”?", "Удалить скин клавиатуры «\(kb.name)»?")
+        alert.informativeText = L("会从键盘皮肤文件夹里删除这个文件，删除后需要重新导入。", "The file will be removed from your keyboard skins folder. You'll need to import it again to use it.", "Файл будет удалён из папки скинов клавиатуры. Чтобы снова его использовать, придётся импортировать заново.")
+        alert.addButton(withTitle: L("删除", "Delete", "Удалить"))
+        alert.addButton(withTitle: L("取消", "Cancel", "Отмена"))
         guard runModalAlert(alert) == .alertFirstButtonReturn else { return }
         if !KeyboardSkinLibrary.shared.remove(id: id) {
             let failed = NSAlert()
-            failed.messageText = "删除失败"
-            failed.informativeText = "无法删除 \(KeyboardSkinLibrary.directory.appendingPathComponent("\(id).kurokb").path)"
+            let path = KeyboardSkinLibrary.directory.appendingPathComponent("\(id).kurokb").path
+            failed.messageText = L("删除失败", "Delete Failed", "Не удалось удалить")
+            failed.informativeText = L("无法删除 \(path)", "Couldn't delete \(path)", "Не удалось удалить \(path)")
             runModalAlert(failed)
             return
         }
@@ -1432,6 +1630,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    // MARK: - Changelog
+
+    @objc private func openChangelog() {
+        showChangelog()
+    }
+
+    private func showChangelog() {
+        CatSettings.shared.lastSeenChangelogVersion = currentAppVersion
+        let title = L("KuroCat v\(currentAppVersion) 更新日志", "What's New in KuroCat v\(currentAppVersion)", "Что нового в KuroCat v\(currentAppVersion)")
+        let message = L(
+            "• 全皮肤手柄模式：普通猫型的内置皮肤和导入皮肤现均支持手柄模式。缠绕手柄的尾巴复用皮肤自身的底色、渐变、条纹环纹与 v2 贴图，并修正右侧绕至正面的衔接。\n\n• Windows 手柄体验修复：首次连接键位选择窗置顶显示不再被后台窗口遮挡；多手柄/虚拟手柄在线时自动锁定当前实际操作的设备，并补充旧版 XInput 与 HID 报告兼容。\n\n• 抬手渐变爪套平滑过渡：修复渐变手臂皮肤在抬手或抓鼠标时出现水平分割线的问题，与坐姿及拎起态保持一致。\n\n• 比格瞳多姿态细节修正：还原源画左右耳与眼眶方向、拉宽眼距并放大常态头部、补齐睡姿后脚与拎起双后脚，拎起时头部保持稳定且四肢与尾巴围绕根部定点摆动。",
+            "• Gamepad mode for all standard skins: Gamepad mode now supports standard cat poses in built-in and imported skins. The coiled tail reuses each skin's coat color, gradient, stripes/rings, and v2 tail texture, with a continuous front bridge across the right cheek and bumper.\n\n• Windows gamepad fixes: The first-time layout prompt stays topmost so it won't hide behind games or browsers; active input automatically switches between XInput slots and Raw Input HID devices, with legacy XInput and padded HID report compatibility.\n\n• Smooth paw-cuff gradients: Fixed the hard horizontal seam when reaching or holding the mouse on gradient-arm skins.\n\n• Beagle pose polish: Fixed swapped ears/eyes, widened eye spacing and enlarged sitting head, restored the sleeping hind paw and both lifted hind paws, kept the lifted head steady with root-pivoted limb/tail swings, and added alternating sweat drops when angry.",
+            "• Геймпад для всех обычных скинов: режим геймпада поддерживает обычные позы котов во встроенных и импортированных скинах. Обёрнутый вокруг контроллера хвост повторяет окрас, градиент, полосы и v2-текстуру скина, а дуга спереди плавно соединяется с первым витком.\n\n• Исправления геймпада на Windows: окно выбора раскладки при первом подключении теперь отображается поверх окон; ввод автоматически переключается на активный XInput-слот или HID-контроллер.\n\n• Плавный переход градиента лап: устранена резкая горизонтальная граница при поднятии лапки к мыши на скинах с градиентом.\n\n• Доработка поз Бигля: исправлены перепутанные уши и глаза, расширена посадка глаз и увеличена голова, возвращена задняя лапка во сне и обе задние лапки при поднятии с плавным покачиванием от корня."
+        )
+        presentChangelog(
+            title: title,
+            message: message,
+            primaryTitle: L("打开设置", "Open Settings", "Открыть настройки"),
+            cancelTitle: L("知道了", "Got It", "Понятно"),
+            onPrimary: { [weak self] in self?.openSettingsWindow() },
+            onCancel: {}
+        )
+    }
+
+    private func presentChangelog(
+        title: String,
+        message: String,
+        primaryTitle: String,
+        secondaryTitle: String? = nil,
+        cancelTitle: String,
+        onPrimary: @escaping () -> Void,
+        onSecondary: (() -> Void)? = nil,
+        onCancel: @escaping () -> Void
+    ) {
+        let ctrl = changelogController ?? ChangelogWindowController()
+        if changelogController == nil {
+            releaseOnClose(ctrl.window) { [weak self, weak ctrl] in
+                if let ctrl, self?.changelogController === ctrl {
+                    self?.changelogController = nil
+                }
+            }
+        }
+        changelogController = ctrl
+        ctrl.configure(
+            title: title,
+            message: message,
+            primaryTitle: primaryTitle,
+            secondaryTitle: secondaryTitle,
+            cancelTitle: cancelTitle,
+            onPrimary: onPrimary,
+            onSecondary: onSecondary,
+            onCancel: onCancel
+        )
+        ctrl.present()
     }
 
     // MARK: - Crisp Vector Menu Bar Cat Silhouette Icon
@@ -1511,8 +1765,189 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             period = hour < 18 ? "下午" : "晚上"
             displayHour = hour - 12
         }
-        let text = "🕐 \(period) \(displayHour) 点整"
+        let text: String
+        switch CatSettings.shared.appLanguage {
+        case .zh: text = "🕐 \(period) \(displayHour) 点整"
+        case .en: text = "🕐 \(displayHour) \(hour < 12 ? "AM" : "PM")"
+        case .ru: text = String(format: "🕐 %02d:00", hour)
+        }
         overlayWindow.catView.showToast(text: text)
         wakeToActive(immediateRedraw: true)
+    }
+}
+
+/// Non-modal changelog kept above the overlay window so buttons stay clickable
+/// and right-click context menus / quitting remain completely responsive.
+private final class ChangelogWindowController: NSWindowController, NSWindowDelegate {
+    private var primaryAction: (() -> Void)?
+    private var secondaryAction: (() -> Void)?
+    private var cancelAction: (() -> Void)?
+
+    private final class FlippedContentView: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    init() {
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 220),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = L("KuroCat 更新提醒", "KuroCat Update", "Обновление KuroCat")
+        win.isReleasedWhenClosed = false
+        super.init(window: win)
+        win.delegate = self
+        syncWindowLevel()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func syncWindowLevel() {
+        guard let window else { return }
+        window.level = CatSettings.shared.fullScreenOverlay
+            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 2)
+            : .modalPanel
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    func configure(
+        title: String,
+        message: String,
+        primaryTitle: String,
+        secondaryTitle: String?,
+        cancelTitle: String,
+        onPrimary: @escaping () -> Void,
+        onSecondary: (() -> Void)?,
+        onCancel: @escaping () -> Void
+    ) {
+        primaryAction = onPrimary
+        secondaryAction = onSecondary
+        cancelAction = onCancel
+
+        guard let window else { return }
+        let width: CGFloat = 480
+        let textX: CGFloat = 86
+        let textW: CGFloat = width - textX - 22
+
+        let content = FlippedContentView(frame: NSRect(x: 0, y: 0, width: width, height: 220))
+
+        let iconView = NSImageView(frame: NSRect(x: 20, y: 20, width: 52, height: 52))
+        iconView.image = NSApp.applicationIconImage
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        content.addSubview(iconView)
+
+        let titleField = NSTextField(wrappingLabelWithString: title)
+        titleField.font = .systemFont(ofSize: 14, weight: .bold)
+        titleField.textColor = .labelColor
+        let titleH = ceil(titleField.sizeThatFits(NSSize(width: textW, height: 200)).height)
+        titleField.frame = NSRect(x: textX, y: 20, width: textW, height: titleH)
+        content.addSubview(titleField)
+
+        let msgField = NSTextField(wrappingLabelWithString: message)
+        msgField.font = .systemFont(ofSize: 12.5)
+        msgField.textColor = .labelColor
+        msgField.isSelectable = true
+        let scrollMaxH: CGFloat = 340
+        let rawMsgH = ceil(msgField.sizeThatFits(NSSize(width: textW, height: 2400)).height)
+        let msgH = min(rawMsgH, scrollMaxH)
+        let msgY = 20 + titleH + 8
+        if rawMsgH > scrollMaxH {
+            let scrollView = NSScrollView(frame: NSRect(x: textX, y: msgY, width: textW, height: msgH))
+            scrollView.hasVerticalScroller = true
+            scrollView.hasHorizontalScroller = false
+            scrollView.borderType = .noBorder
+            scrollView.drawsBackground = false
+            scrollView.autohidesScrollers = true
+
+            let tvWidth = max(120, textW - 14)
+            let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: tvWidth, height: rawMsgH))
+            tv.isEditable = false
+            tv.isSelectable = true
+            tv.drawsBackground = false
+            tv.font = .systemFont(ofSize: 12.5)
+            tv.textColor = .labelColor
+            tv.textContainerInset = .zero
+            tv.textContainer?.lineFragmentPadding = 0
+            tv.textContainer?.widthTracksTextView = true
+            tv.isVerticallyResizable = true
+            tv.isHorizontallyResizable = false
+            tv.autoresizingMask = [.width]
+            tv.string = message
+            tv.sizeToFit()
+            scrollView.documentView = tv
+            content.addSubview(scrollView)
+        } else {
+            msgField.frame = NSRect(x: textX, y: msgY, width: textW, height: msgH)
+            content.addSubview(msgField)
+        }
+
+        let btnY = max(88, msgY + msgH + 18)
+        var rightEdge = width - 20
+
+        func addButton(title: String, keyEquivalent: String, action: Selector) {
+            let btn = NSButton(title: title, target: self, action: action)
+            btn.bezelStyle = .rounded
+            btn.keyEquivalent = keyEquivalent
+            btn.sizeToFit()
+            let bw = max(90, ceil(btn.frame.width) + 18)
+            rightEdge -= bw
+            btn.frame = NSRect(x: rightEdge, y: btnY, width: bw, height: 28)
+            content.addSubview(btn)
+            rightEdge -= 8
+        }
+
+        addButton(title: primaryTitle, keyEquivalent: "\r", action: #selector(handlePrimary))
+        if let secondaryTitle {
+            addButton(title: secondaryTitle, keyEquivalent: "", action: #selector(handleSecondary))
+        }
+        addButton(title: cancelTitle, keyEquivalent: "\u{1b}", action: #selector(handleCancel))
+
+        let totalH = btnY + 28 + 18
+        content.frame = NSRect(x: 0, y: 0, width: width, height: totalH)
+        window.contentView = content
+        window.setContentSize(NSSize(width: width, height: totalH))
+    }
+
+    func present() {
+        syncWindowLevel()
+        window?.center()
+        NSApp.activate(ignoringOtherApps: true)
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
+    }
+
+    private func clearActions() {
+        primaryAction = nil
+        secondaryAction = nil
+        cancelAction = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        clearActions()
+    }
+
+    @objc private func handlePrimary() {
+        let action = primaryAction
+        clearActions()
+        window?.close()
+        action?()
+    }
+
+    @objc private func handleSecondary() {
+        let action = secondaryAction
+        clearActions()
+        window?.close()
+        action?()
+    }
+
+    @objc private func handleCancel() {
+        let action = cancelAction
+        clearActions()
+        window?.close()
+        action?()
     }
 }

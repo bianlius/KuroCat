@@ -12,7 +12,10 @@
 #include <sys/stat.h>
 #include "KeyMap.hpp"
 #include "InputEngine.hpp"
+#include "../../shared/Gamepad.hpp"
 #include "../../shared/SkinSpec.hpp"
+#include "../../shared/SkinSwap.hpp"
+#include "../../shared/UiLanguage.hpp"
 
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
@@ -40,27 +43,33 @@ enum class EyeColorTheme : int {
 };
 
 struct CatSettings {
+    kuropad::Preferences gamepad;
     bool showKeyBadges = true;
     bool showMouseBadges = true;
     bool showKeyLegends = true;
     bool footEasterEgg = true;
     bool tailEasterEgg = true;
     bool keyboardMarquee = true;
+    bool skinSwapAnimation = true;
     bool levelKeyboard = true;
     int obsCaptureMode = 0; // 0 = off, 1 = OBS transparent window capture, 2 = OBS green screen (#00FF00)
     bool obsHideDesktop = false;
     bool autoHideFullscreen = false;
     bool autoHeadphonesOnMusic = true;
     bool suppressAutoUpdatePrompt = false;
+    std::string lastSeenChangelogVersion;
     int tabletMode = 0; // 0 = auto-detect tablet/stylus, 1 = always tablet, 2 = always mouse
     bool flipHorizontal = false;
     float rotationDeg = 0.0f; // -180..180 degrees
     bool whiteOutline = true;
     bool enableAnger = true;
     bool enableDragAnimation = true;
-    bool isEnglish = false;
+    int language = kuro_i18n::LANG_ZH; // 0 = 简体中文, 1 = English, 2 = Русский (config "language"; "isEnglish" kept for older builds)
     bool isEditMode = false; // runtime-only interactive resize & rotate box
     bool petInteraction = true;
+    bool alwaysHunt = false;
+
+    bool showsKeyboardMarquee() const { return keyboardMarquee && obsCaptureMode != 2; }
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
     // 60fps redraws of a translucent window overload software compositors (统信 UOS / 麒麟 on
@@ -94,32 +103,43 @@ struct CatSettings {
         std::ifstream f(configPath() + "/config.ini");
         if (!f.is_open()) return;
         std::string line;
+        bool sawLanguage = false;
         while (std::getline(f, line)) {
             auto eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string k = line.substr(0, eq);
             std::string v = line.substr(eq + 1);
             try {
-                if (k == "showKeyBadges") showKeyBadges = (std::stoi(v) != 0);
+                if (k == "gamepadMode") gamepad.mode = std::clamp(std::stoi(v),0,4);
+                else if (k == "gamepadDefault") gamepad.fallback = std::clamp(std::stoi(v),0,3);
+                else if (k == "gamepadLayouts") gamepad.load(v);
+                else if (k == "showKeyBadges") showKeyBadges = (std::stoi(v) != 0);
                 else if (k == "showMouseBadges") showMouseBadges = (std::stoi(v) != 0);
                 else if (k == "showKeyLegends") showKeyLegends = (std::stoi(v) != 0);
                 else if (k == "footEasterEgg") footEasterEgg = (std::stoi(v) != 0);
                 else if (k == "tailEasterEgg") tailEasterEgg = (std::stoi(v) != 0);
                 else if (k == "keyboardMarquee") keyboardMarquee = (std::stoi(v) != 0);
+                else if (k == "skinSwapAnimation") skinSwapAnimation = (std::stoi(v) != 0);
                 else if (k == "levelKeyboard") levelKeyboard = (std::stoi(v) != 0);
                 else if (k == "obsCaptureMode") obsCaptureMode = std::clamp(std::stoi(v), 0, 2);
                 else if (k == "obsHideDesktop") obsHideDesktop = (std::stoi(v) != 0);
                 else if (k == "autoHideFullscreen") autoHideFullscreen = (std::stoi(v) != 0);
                 else if (k == "autoHeadphonesOnMusic") autoHeadphonesOnMusic = (std::stoi(v) != 0);
                 else if (k == "suppressAutoUpdatePrompt") suppressAutoUpdatePrompt = (std::stoi(v) != 0);
+                else if (k == "lastSeenChangelogVersion") {
+                    while (!v.empty() && (v.back() == '\r' || v.back() == ' ' || v.back() == '\t')) v.pop_back();
+                    lastSeenChangelogVersion = v;
+                }
                 else if (k == "tabletMode") tabletMode = std::clamp(std::stoi(v), 0, 2);
                 else if (k == "flipHorizontal") flipHorizontal = (std::stoi(v) != 0);
                 else if (k == "rotationDeg") rotationDeg = std::clamp(std::stof(v), -180.0f, 180.0f);
                 else if (k == "whiteOutline") whiteOutline = (std::stoi(v) != 0);
                 else if (k == "enableAnger") enableAnger = (std::stoi(v) != 0);
                 else if (k == "enableDragAnimation") enableDragAnimation = (std::stoi(v) != 0);
-                else if (k == "isEnglish") isEnglish = (std::stoi(v) != 0);
+                else if (k == "isEnglish") { if (!sawLanguage) language = (std::stoi(v) != 0) ? kuro_i18n::LANG_EN : kuro_i18n::LANG_ZH; }
+                else if (k == "language") { language = kuro_i18n::clampLanguage(std::stoi(v)); sawLanguage = true; }
                 else if (k == "petInteraction") petInteraction = (std::stoi(v) != 0);
+                else if (k == "alwaysHunt") alwaysHunt = (std::stoi(v) != 0);
                 else if (k == "fullClickThrough") fullClickThrough = (std::stoi(v) != 0);
                 else if (k == "alwaysOnTop") alwaysOnTop = (std::stoi(v) != 0);
                 else if (k == "highFrameRate") highFrameRate = (std::stoi(v) != 0);
@@ -139,6 +159,7 @@ struct CatSettings {
             } catch (...) {}
         }
         KeyboardLayout::levelKeyboard() = levelKeyboard;
+        kuro_i18n::currentLanguage() = language;
     }
 
     void save() const {
@@ -148,26 +169,33 @@ struct CatSettings {
         mkdir(dir.c_str(), 0755);
         std::ofstream f(dir + "/config.ini");
         if (!f.is_open()) return;
-        f << "showKeyBadges=" << (showKeyBadges ? 1 : 0) << "\n"
+        f << "gamepadMode=" << gamepad.mode << "\n"
+          << "gamepadDefault=" << gamepad.fallback << "\n"
+          << "gamepadLayouts=" << gamepad.serialized() << "\n"
+          << "showKeyBadges=" << (showKeyBadges ? 1 : 0) << "\n"
           << "showMouseBadges=" << (showMouseBadges ? 1 : 0) << "\n"
           << "showKeyLegends=" << (showKeyLegends ? 1 : 0) << "\n"
           << "footEasterEgg=" << (footEasterEgg ? 1 : 0) << "\n"
           << "tailEasterEgg=" << (tailEasterEgg ? 1 : 0) << "\n"
           << "keyboardMarquee=" << (keyboardMarquee ? 1 : 0) << "\n"
+          << "skinSwapAnimation=" << (skinSwapAnimation ? 1 : 0) << "\n"
           << "levelKeyboard=" << (levelKeyboard ? 1 : 0) << "\n"
           << "obsCaptureMode=" << obsCaptureMode << "\n"
           << "obsHideDesktop=" << (obsHideDesktop ? 1 : 0) << "\n"
           << "autoHideFullscreen=" << (autoHideFullscreen ? 1 : 0) << "\n"
           << "autoHeadphonesOnMusic=" << (autoHeadphonesOnMusic ? 1 : 0) << "\n"
           << "suppressAutoUpdatePrompt=" << (suppressAutoUpdatePrompt ? 1 : 0) << "\n"
+          << "lastSeenChangelogVersion=" << lastSeenChangelogVersion << "\n"
           << "tabletMode=" << tabletMode << "\n"
           << "flipHorizontal=" << (flipHorizontal ? 1 : 0) << "\n"
           << "rotationDeg=" << rotationDeg << "\n"
           << "whiteOutline=" << (whiteOutline ? 1 : 0) << "\n"
           << "enableAnger=" << (enableAnger ? 1 : 0) << "\n"
           << "enableDragAnimation=" << (enableDragAnimation ? 1 : 0) << "\n"
-          << "isEnglish=" << (isEnglish ? 1 : 0) << "\n"
+          << "isEnglish=" << (language == kuro_i18n::LANG_EN ? 1 : 0) << "\n"
+          << "language=" << kuro_i18n::clampLanguage(language) << "\n"
           << "petInteraction=" << (petInteraction ? 1 : 0) << "\n"
+          << "alwaysHunt=" << (alwaysHunt ? 1 : 0) << "\n"
           << "fullClickThrough=" << (fullClickThrough ? 1 : 0) << "\n"
           << "alwaysOnTop=" << (alwaysOnTop ? 1 : 0) << "\n"
           << "highFrameRate=" << (highFrameRate ? 1 : 0) << "\n"
@@ -292,6 +320,9 @@ public:
     float tailFlickCooldown = 0.0f;
     // Keyboard marquee: normalized position (0..1) of the light head, plus its speed boost.
     float marqueePhase = 0.0f;
+    // Skin-swap transition: new cat slides in, bumps heads, old cat slides out (shared/SkinSwap.hpp).
+    skinswap::Tracker skinSwap;
+    bool isSkinSwapping() const { return skinSwap.active(); }
     Spring1D marqueeBoost{0.0f};
 
     Spring1D bodyShiftX{0.0f};
@@ -384,6 +415,14 @@ public:
     int totalPetSessions = 0;
     float sleepiness = 0.0f;
     bool isMusicPlaying = false;
+    kuropad::Pose gamepad;
+    double lastGamepadActivity = 0;
+    bool hadGamepad = false;
+    bool gamepadConnected() const { return gamepad.layout > 0; }
+    bool holdsGamepad() const {
+        return gamepadConnected() && scruffDrag.value <= 0.005f &&
+               lieIntensity.value <= 0.22f && sleepiness < 0.45f && dizzyIntensity.value <= 0.10f;
+    }
     float musicIntensity = 0.0f;
     float musicPhase = 0.0f;
     float yawnAmount = 0.0f;
@@ -425,7 +464,7 @@ public:
 
     void triggerKeyDown(PhysicalKey key, const CatSettings& settings,
                         SkinTypingStyle typingStyle = SkinTypingStyle::Standard,
-                        const InputEngine* engine = nullptr) {
+                        const InputEngine* engine = nullptr, const std::string& badgeLabel = {}) {
         (void)engine;
         double now = nowSeconds();
         PhysicalKey vk = visualKeyOf(key);
@@ -510,7 +549,7 @@ public:
         sleepiness = 0.0f;
 
         if (settings.showKeyBadges) {
-            spawnFloatingKeycap(keyBadgeLabel(key), pt, now);
+            spawnFloatingKeycap(badgeLabel.empty() ? keyBadgeLabel(key) : badgeLabel, pt, now);
         }
     }
 
@@ -542,9 +581,9 @@ public:
             pupilScale.target = 1.12f;
             earTwitch.velocity -= 2.2f;
             if (settings.showMouseBadges) {
-                std::string lbl = settings.isEnglish
-                    ? (button == 0 ? "LMB" : (button == 1 ? "RMB" : "MMB"))
-                    : ((button == 0) ? "左键" : (button == 1 ? "右键" : "中键"));
+                std::string lbl = (button == 0) ? kuro_i18n::pick(settings.language, "左键", "LMB", "ЛКМ")
+                                : (button == 1) ? kuro_i18n::pick(settings.language, "右键", "RMB", "ПКМ")
+                                                : kuro_i18n::pick(settings.language, "中键", "MMB", "СКМ");
                 Pt pt = { MouseBaseCenter.x + mouseOffset.point().x, MouseBaseCenter.y + mouseOffset.point().y - 6.0f };
                 spawnFloatingKeycap(lbl, pt, now);
             }
@@ -700,8 +739,12 @@ public:
             }
         }
 
-        double lastAny = std::max(engine.lastKeyActivityTime, std::max(engine.lastMouseMoveTime, lastPetTime_));
-        double idleSec = lastAny > 0.0 ? (now - lastAny) : 0.0;
+        if (gamepadConnected() && (!hadGamepad || gamepad.keys || std::abs(gamepad.x)+std::abs(gamepad.y) > 0.04f)) {
+            lastGamepadActivity = now;
+        }
+        hadGamepad = gamepadConnected();
+        double lastAny = std::max({engine.lastKeyActivityTime,engine.lastMouseMoveTime,lastPetTime_,lastGamepadActivity});
+        double idleSec = !settings.alwaysHunt && lastAny > 0.0 ? (now - lastAny) : 0.0;
         if (activeKeys.empty() && idleSec > 42.0 && !isYawning_ && !hasYawnedThisIdle_) {
             isYawning_ = true;
             hasYawnedThisIdle_ = true;
@@ -745,7 +788,11 @@ public:
         // Fast Mouse Movement -> Hunting Mode (big round boba pupils + low crouch!)
         // Sustained > 10s of rapid mouse shaking -> Dizzy spiral eyes & slump beside keyboard!
         float mouseSpeed = std::hypot(engine.mouseVelocity.x, engine.mouseVelocity.y);
-        if (!isScruffDragging_ && dizzyTimer_ <= 0.0f && mouseSpeed > 1500.0f && petHeadIntensity < 0.25f && petBodyIntensity < 0.25f) {
+        if (settings.alwaysHunt) {
+            huntIntensity.target = 1.0f;
+            fastMouseDuration_ = 0.0f;
+            dizzyTimer_ = 0.0f;
+        } else if (!isScruffDragging_ && dizzyTimer_ <= 0.0f && mouseSpeed > 1500.0f && petHeadIntensity < 0.25f && petBodyIntensity < 0.25f) {
             float boost = std::min(1.0f, (mouseSpeed - 1500.0f) / 1800.0f);
             huntIntensity.target = std::min(1.0f, huntIntensity.target + (0.40f + boost * 1.25f) * dt);
             sleepiness = 0.0f;
@@ -755,7 +802,7 @@ public:
         huntIntensity.step(dt, 85.0f, 16.0f);
         float hunt = std::clamp(huntIntensity.value, 0.0f, 1.0f);
 
-        if (!isScruffDragging_ && dizzyTimer_ <= 0.0f && hunt > 0.42f) {
+        if (!settings.alwaysHunt && !isScruffDragging_ && dizzyTimer_ <= 0.0f && hunt > 0.42f) {
             fastMouseDuration_ += dt;
             if (fastMouseDuration_ >= 10.0f) {
                 dizzyTimer_ = 6.0f;
@@ -1146,7 +1193,7 @@ public:
         tailTyping.step(dt, 180.0f, 24.0f);
         // Marquee chase across the keyboard deck: a steady sweep that speeds up while
         // several keys are held, so a chord visibly "fan out" the light.
-        if (settings.keyboardMarquee) {
+        if (settings.showsKeyboardMarquee()) {
             marqueeBoost.target = std::clamp(((float)activeKeys.size() - 2.0f) / 5.0f, 0.0f, 1.0f);
             marqueeBoost.step(dt, 90.0f, 20.0f);
             marqueePhase = std::fmod(marqueePhase + dt * (0.42f + 0.40f * marqueeBoost.value), 1.0f);
@@ -1259,7 +1306,12 @@ public:
         float musicNod = std::fabs(std::sin(musicPhase)) * 0.14f * musicRhythm;
         float musicSway = std::sin(musicPhase * 0.5f) * 0.068f * musicRhythm;
 
-        if (sleepiness > 0.45f) {
+        if (holdsGamepad()) {
+            lookX = gamepad.x*0.34f;
+            lookY = 0.23f+gamepad.y*0.21f;
+            headYaw.target = lookX;
+            headPitch.target = lookY;
+        } else if (sleepiness > 0.45f) {
             headYaw.target = 0.0f;
             headPitch.target = 0.45f * sleepiness * (1.0f - 0.35f * classicSleepBlend);
         } else {

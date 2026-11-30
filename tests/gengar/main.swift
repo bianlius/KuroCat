@@ -15,10 +15,14 @@ final class RenderSettings {
     var showKeyLegends = true
     let showKeyBadges = false
     let keyboardMarquee = false
+    var showsKeyboardMarquee: Bool { keyboardMarquee && obsCaptureMode != 2 }
     let obsCaptureMode = 0
     var flipHorizontal = false
     let isEditMode = false
     let isEnglish = false
+    let appLanguage = AppLanguage.zh
+    let skinSwapAnimation = false
+    let alwaysHunt = false
     let scale: CGFloat = 1
     let showMouseBadges = false
     let enableDragAnimation = true

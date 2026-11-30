@@ -12,7 +12,11 @@ physics = (root/'Sources/CatPhysics.swift').read_text()
 a = physics.index('        let petClose', physics.index('var effectiveEyeClosure'))
 b = physics.index('\n    }', a)
 (out/'CatPhysics.swift').write_text(physics[:a]+'        return testEyeClosure'+physics[b:])
-original = subprocess.check_output(['git','-C',str(root),'show','073bc6d97c76a99db72a0eb103a2bd3245fe1ab1:Sources/CatRenderer.swift'], text=True)
+# Forks can contain the release history without publishing its tags.
+baseline = 'refs/tags/v1.2.1'
+if subprocess.run(['git', '-C', str(root), 'cat-file', '-e', baseline], stderr=subprocess.DEVNULL).returncode:
+    baseline = '073bc6d97c76a99db72a0eb103a2bd3245fe1ab1'
+original = subprocess.check_output(['git', '-C', str(root), 'show', baseline + ':Sources/CatRenderer.swift'], text=True)
 for name, source in [('OriginalRenderer',original),('FixedRenderer',(root/'Sources/CatRenderer.swift').read_text())]:
     source = source.replace('enum CatRenderer {','enum '+name+' {').replace('private static func drawEye3D','static func drawEye3D')
     if name == 'OriginalRenderer': source = source.replace('CatHitZone','OriginalCatHitZone')
@@ -24,5 +28,5 @@ swiftc -module-cache-path "$CHECK_DIR/cache" \
     "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" \
     "$CHECK_DIR/CatPhysics.swift" "$CHECK_DIR/OriginalRenderer.swift" "$CHECK_DIR/FixedRenderer.swift" \
     "$ROOT/tests/eye-closure/main.swift" -o "$CHECK_DIR/check" \
-    -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework ImageIO
+    -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon -framework ImageIO
 "$CHECK_DIR/check"

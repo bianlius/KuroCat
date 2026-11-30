@@ -18,6 +18,8 @@
 #include "../../shared/CoatPatterns.hpp"
 #include "../../shared/SkinSpec.hpp"
 #include "../../shared/Rig.hpp"
+#include "../../shared/PartTextureWarp.hpp"
+#include "../../shared/GamepadTail.hpp"
 #include "../../shared/KeyboardSkinSpec.hpp"
 #include "../../shared/BeagleAtlas.hpp"
 #include "GengarPainter.hpp"
@@ -156,6 +158,8 @@ public:
         std::unordered_map<uint64_t, std::unique_ptr<Gdiplus::Pen>> pens;
         std::unordered_map<uint64_t, std::unique_ptr<Gdiplus::Bitmap>> scratchBitmaps;
         std::unordered_map<std::string, std::unique_ptr<Gdiplus::Bitmap>> bakedCoatTextures;
+        std::unordered_map<std::string, std::unique_ptr<Gdiplus::Bitmap>> partHeadDomeCache;
+        std::vector<std::string> partHeadDomeOrder;
     };
 
     static inline GdiplusCachePool& cachePool() {
@@ -169,6 +173,8 @@ public:
         pool.pens.clear();
         pool.scratchBitmaps.clear();
         pool.bakedCoatTextures.clear();
+        pool.partHeadDomeCache.clear();
+        pool.partHeadDomeOrder.clear();
     }
 
     static Gdiplus::SolidBrush* cachedBrush(const Gdiplus::Color& c) {
@@ -327,6 +333,11 @@ public:
         float bdy = (p.y - 196.0f) / 56.0f;
         if (bdx * bdx + bdy * bdy <= 1.0f) return CatHitZone::Body;
 
+        if (skin.supportsGamepad() && physics.holdsGamepad()) {
+            float y = p.y - physics.gamepad.boardY(physics.time);
+            return std::fabs(p.x - cx) <= kurorig::GamepadHitHalfWidth &&
+                y >= kurorig::GamepadHitTop && y <= kurorig::GamepadHitBottom ? CatHitZone::Body : CatHitZone::None;
+        }
         if (p.x >= 58.0f && p.x <= 294.0f && p.y >= 232.0f && p.y <= 296.0f) return CatHitZone::Body;
         return CatHitZone::None;
     }
@@ -430,15 +441,9 @@ public:
             g.ScaleTransform(-1.0f, 1.0f);
         }
 
-        float breath = std::sin(physics.time * 2.1f) * 1.6f;
-        float seatX = CatPhysics::SeatAnchor.x + physics.bodyShiftX.value;
         float scruff = std::clamp(physics.scruffDrag.value, 0.0f, 1.0f);
         float lie = std::clamp(physics.lieIntensity.value, 0.0f, 1.0f);
         float dizzy = std::clamp(physics.dizzyIntensity.value, 0.0f, 1.0f);
-        float lieS = lie * lie * (3.0f - 2.0f * lie);
-        float dizzyFallRaw = std::clamp((dizzy - 0.50f) / 0.50f, 0.0f, 1.0f);
-        float dizzyFall = dizzyFallRaw * dizzyFallRaw * (3.0f - 2.0f * dizzyFallRaw);
-        float preWobble = std::clamp((dizzy - 0.12f) / 0.38f, 0.0f, 1.0f) * (1.0f - dizzyFall);
 
         if (skin.renderStyle == SkinRenderStyle::Beagle) {
             drawBeagleScene(g, physics, skin, kbSkin, settings);
@@ -453,7 +458,7 @@ public:
         }
 
         if (skin.renderStyle == SkinRenderStyle::Douni) {
-            drawDouniScene(g, physics, skin, kbSkin, settings.eyeTheme, settings.keyboardMarquee, settings.flipHorizontal);
+            drawDouniScene(g, physics, skin, kbSkin, settings.eyeTheme, settings.showsKeyboardMarquee(), settings.flipHorizontal);
             if (!physics.floatingKeycaps.empty()) {
                 drawFloatingKeycaps(g, physics, settings.flipHorizontal);
             }
@@ -472,79 +477,51 @@ public:
             return;
         }
 
-        // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
-        // with scruff-lifted arched neck/back, 4 dangling swinging paws, carried peripherals, and limp drooping tail!)
-        if (scruff > 0.005f && !doraemon && !pikachu) {
-            drawNativeScruffDragCat(g, physics, skin, settings.eyeTheme, kbSkin, settings.keyboardTheme,
-                                    settings.showKeyLegends, settings.keyboardMarquee, settings.overrideSkinIris, scruff,
-                                    settings.flipHorizontal);
-            if (!physics.floatingKeycaps.empty()) {
-                drawFloatingKeycaps(g, physics, settings.flipHorizontal);
-            }
-            g.Restore(flipState);
-            if (settings.isEditMode) {
-                drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
-            }
-            return;
-        }
-
-        float seatY = CatPhysics::SeatAnchor.y - scruff * 22.0f + lieS * 10.0f;
-        float fallAngle = -dizzyFall * 1.46f + std::sin(physics.time * 9.5f) * 0.16f * preWobble;
-        float fallShiftX = dizzyFall * 56.0f;
-        float fallShiftY = dizzyFall * 20.0f;
-        bool isClassic = isClassicBlack(skin) || isSiamese(skin) || isShorthair(skin) || isOrangeWhite(skin);
-        float sharedSleepHead = isClassic ? (standardBuild().headLift - buildOf(skin).headLift) * lieS : 0.0f;
-
-        Pt headCenter = {
-            seatX + physics.bodyTilt.value * 36.0f + physics.headYaw.value * kurorig::HeadShiftPerYaw - lieS * 4.0f,
-            126.0f + buildOf(skin).headLift + sharedSleepHead + physics.headOffsetY.value + physics.headPitch.value * 4.8f + breath * 1.1f - scruff * 22.0f + lieS * 60.0f
-        };
-
-        const CharacterDragPose characterDrag(physics);
-        const bool carrying = characterDrag.lift > 0 && (doraemon || pikachu);
-        CharacterDragPose::Hands hands{};
-        if (carrying) {
-            hands = pikachu ? PikachuRenderer::dragHands(physics) : DoraemonRenderer::dragHands(physics);
-        }
-        const bool pointerInFrontOfFeet = carrying && doraemon;
-        // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
-        const auto drawPointer = [&] {
-            GraphicsState pointerState{};
-            if (carrying) {
-                const auto transform = characterDrag.pointerTransform(physics, hands.left);
-                pointerState = g.Save();
-                g.MultiplyTransform(&transform);
-            }
-            if (physics.isTabletActive) {
-                drawTablet(g, physics, settings.keyboardTheme, settings.eyeTheme);
-                if (carrying || !physics.leftPawOnMouse || scruff > 0.25f || dizzy > 0.35f || lie > 0.45f) {
-                    drawParkedStylus(g, settings.keyboardTheme, settings.eyeTheme);
-                }
-            } else {
-                drawMouse(g, physics, kbSkin);
-            }
-            if (carrying) g.Restore(pointerState);
-        };
-        if (!pointerInFrontOfFeet) drawPointer();
-
-        // 2. Mini 65% Mechanical Keyboard (facing cat) + Backlit Glow
-        GraphicsPath keyboardDeck;
-        const auto drawDeck = [&] {
-            drawKeyboard(g, physics, kbSkin, settings.eyeTheme, settings.showKeyLegends,
-                         settings.keyboardMarquee, settings.flipHorizontal, &keyboardDeck);
-        };
-        if (carrying) {
-            const auto keyboardTransform = characterDrag.keyboardTransform(hands.right, pikachu != nullptr);
-            const auto keyboardState = g.Save();
-            g.MultiplyTransform(&keyboardTransform);
-            drawDeck();
-            g.Restore(keyboardState);
-            keyboardDeck.Transform(&keyboardTransform);
-        } else {
-            drawDeck();
-        }
-
         if (doraemon || pikachu) {
+            const CharacterDragPose characterDrag(physics);
+            const bool carrying = characterDrag.lift > 0;
+            CharacterDragPose::Hands hands{};
+            if (carrying) {
+                hands = pikachu ? PikachuRenderer::dragHands(physics) : DoraemonRenderer::dragHands(physics);
+            }
+            const bool pointerInFrontOfFeet = carrying && doraemon;
+            // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
+            const auto drawPointer = [&] {
+                GraphicsState pointerState{};
+                if (carrying) {
+                    const auto transform = characterDrag.pointerTransform(physics, hands.left);
+                    pointerState = g.Save();
+                    g.MultiplyTransform(&transform);
+                }
+                if (physics.isTabletActive) {
+                    drawTablet(g, physics, settings.keyboardTheme, settings.eyeTheme);
+                    if (carrying || !physics.leftPawOnMouse || scruff > 0.25f || dizzy > 0.35f || lie > 0.45f) {
+                        drawParkedStylus(g, settings.keyboardTheme, settings.eyeTheme);
+                    }
+                } else {
+                    drawMouse(g, physics, kbSkin);
+                }
+                if (carrying) g.Restore(pointerState);
+            };
+            if (!pointerInFrontOfFeet) drawPointer();
+
+            // 2. Mini 65% Mechanical Keyboard (facing cat) + Backlit Glow
+            GraphicsPath keyboardDeck;
+            const auto drawDeck = [&] {
+                drawKeyboard(g, physics, kbSkin, settings.eyeTheme, settings.showKeyLegends,
+                             settings.showsKeyboardMarquee(), settings.flipHorizontal, &keyboardDeck);
+            };
+            if (carrying) {
+                const auto keyboardTransform = characterDrag.keyboardTransform(hands.right, pikachu != nullptr);
+                const auto keyboardState = g.Save();
+                g.MultiplyTransform(&keyboardTransform);
+                drawDeck();
+                g.Restore(keyboardState);
+                keyboardDeck.Transform(&keyboardTransform);
+            } else {
+                drawDeck();
+            }
+
             const Color eyeColor = eyePrimary(settings.eyeTheme);
             if (pikachu) pikachu->draw(g, physics, eyeColor, keyboardDeck);
             else {
@@ -560,6 +537,77 @@ public:
             return;
         }
 
+        // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
+        // with scruff-lifted arched neck/back, 4 dangling swinging paws, carried peripherals, and limp drooping tail!)
+        if (scruff > 0.005f) {
+            drawNativeScruffDragCat(g, physics, skin, settings.eyeTheme, kbSkin, settings.keyboardTheme,
+                                    settings.showKeyLegends, settings.showsKeyboardMarquee(), settings.overrideSkinIris, scruff,
+                                    settings.flipHorizontal);
+            if (!physics.floatingKeycaps.empty()) {
+                drawFloatingKeycaps(g, physics, settings.flipHorizontal);
+            }
+            g.Restore(flipState);
+            if (settings.isEditMode) {
+                drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+            }
+            return;
+        }
+
+        // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
+        const bool holdingGamepad = skin.supportsGamepad() && physics.holdsGamepad();
+        if (!holdingGamepad) {
+            if (physics.isTabletActive) {
+                drawTablet(g, physics, settings.keyboardTheme, settings.eyeTheme);
+                if (!physics.leftPawOnMouse || scruff > 0.25f || dizzy > 0.35f || lie > 0.45f) {
+                    drawParkedStylus(g, settings.keyboardTheme, settings.eyeTheme);
+                }
+            } else {
+                drawMouse(g, physics, kbSkin);
+            }
+            drawKeyboard(g, physics, kbSkin, settings.eyeTheme, settings.showKeyLegends, settings.showsKeyboardMarquee(), settings.flipHorizontal);
+        }
+
+        const skinswap::Tracker& swap = physics.skinSwap;
+        if (swap.active() && !physics.holdsGamepad()) {
+            drawSkinSwap(g, physics, settings, *swap.fromSkin(), skin, skinswap::poseAt(swap.elapsed()));
+        } else {
+            drawStandardCatAndEffects(g, physics, settings, skin, true);
+        }
+
+        g.Restore(flipState);
+
+        if (settings.isEditMode) {
+            drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+        }
+    }
+
+    // Seated cat body plus dizzy stars; `effects` also draws the shared badges/keycaps/sparkles,
+    // which the skin-swap transition paints once on top of both cats.
+    static void drawStandardCatAndEffects(Gdiplus::Graphics& g, const CatPhysics& physics, const CatSettings& settings,
+                                          const SkinSpec& skin, bool effects) {
+        using namespace Gdiplus;
+        float breath = std::sin(physics.time * 2.1f) * 1.6f;
+        float seatX = CatPhysics::SeatAnchor.x + physics.bodyShiftX.value;
+        float scruff = std::clamp(physics.scruffDrag.value, 0.0f, 1.0f);
+        float lie = std::clamp(physics.lieIntensity.value, 0.0f, 1.0f);
+        float dizzy = std::clamp(physics.dizzyIntensity.value, 0.0f, 1.0f);
+        float lieS = lie * lie * (3.0f - 2.0f * lie);
+        float dizzyFallRaw = std::clamp((dizzy - 0.50f) / 0.50f, 0.0f, 1.0f);
+        float dizzyFall = dizzyFallRaw * dizzyFallRaw * (3.0f - 2.0f * dizzyFallRaw);
+        float preWobble = std::clamp((dizzy - 0.12f) / 0.38f, 0.0f, 1.0f) * (1.0f - dizzyFall);
+        float seatY = CatPhysics::SeatAnchor.y - scruff * 22.0f + lieS * 10.0f;
+        float fallAngle = -dizzyFall * 1.46f + std::sin(physics.time * 9.5f) * 0.16f * preWobble;
+        float fallShiftX = dizzyFall * 56.0f;
+        float fallShiftY = dizzyFall * 20.0f;
+        bool isClassic = isClassicBlack(skin) || isSiamese(skin) || isShorthair(skin) || isOrangeWhite(skin);
+        float sharedSleepHead = isClassic ? (standardBuild().headLift - buildOf(skin).headLift) * lieS : 0.0f;
+
+        Pt headCenter = {
+            seatX + physics.bodyTilt.value * 36.0f + physics.headYaw.value * kurorig::HeadShiftPerYaw - lieS * 4.0f,
+            126.0f + buildOf(skin).headLift + sharedSleepHead + physics.headOffsetY.value + physics.headPitch.value * 4.8f + breath * 1.1f - scruff * 22.0f + lieS * 60.0f
+        };
+        const bool holdingGamepad = skin.supportsGamepad() && physics.holdsGamepad();
+
         GraphicsState fallState = g.Save();
         if (dizzy > 0.01f) {
             g.TranslateTransform(seatX + fallShiftX, seatY + fallShiftY);
@@ -568,22 +616,39 @@ public:
         }
 
         if (isDazed(skin)) drawDazedSword(g, seatX, seatY, physics);
-        bool tailInFront = (physics.tailTyping.value > 0.05f) || (lieS >= 0.45f);
+        bool tailInFront = !holdingGamepad && (physics.tailTyping.value > 0.05f || lieS >= 0.45f);
+        float tailSplitT = -1.0f;
+        if (skin.hasPartTexture("tail") && tailInFront) {
+            TailCurve tc = tailCurve(seatX, seatY, physics, skin);
+            tailSplitT = partwarp::findTailFrontSplitT(
+                { tc.root.X, tc.root.Y }, { tc.c1.X, tc.c1.Y },
+                { tc.c2.X, tc.c2.Y }, { tc.tip.X, tc.tip.Y },
+                seatX, skin.shape.bodyWidth, std::clamp(physics.lieIntensity.value, 0.0f, 1.0f)
+            );
+        }
         // Pass 1: unified sticker-style outer white outline for ALL cat skins (optional)
         if (whiteOutlineEnabled()) {
             // Outline connected parts first; fills cover internal tail-root and shoulder seams.
-            drawTail(g, seatX, seatY, physics, skin, true);
+            if (holdingGamepad) drawGamepadTail(g, seatX, seatY, physics, skin, false, true);
+            else drawTail(g, seatX, seatY, physics, skin, true);
             drawEarsLayer(g, headCenter, physics, skin, true);
             drawUnifiedSilhouette(g, seatX, seatY, headCenter, breath, physics, skin, true);
-            if (physics.hindFootActive.value > 0.03f) {
-                drawHindFoot(g, seatX, seatY, physics, skin, true);
+            if (holdingGamepad) {
+                drawFrontPaws(g, seatX, seatY, breath, physics, skin, true);
+            } else {
+                if (physics.hindFootActive.value > 0.03f) {
+                    drawHindFoot(g, seatX, seatY, physics, skin, true);
+                }
+                drawFrontPaws(g, seatX, seatY, breath, physics, skin, true);
             }
-            drawFrontPaws(g, seatX, seatY, breath, physics, skin, true);
         }
-        // 3. Tail (behind body unless 4-key tail typing or curled up asleep)
-        if (!tailInFront) {
-            drawTail(g, seatX, seatY, physics, skin);
-            if (!skin.decorations.empty()) {
+        // 3. Tail (behind body unless 4-key tail typing or curled up asleep, or root-tucked split)
+        if (holdingGamepad) {
+            drawGamepadTail(g, seatX, seatY, physics, skin, false);
+        } else if (!tailInFront || tailSplitT > 0.0f) {
+            float bEnd = !tailInFront ? 1.0f : tailSplitT;
+            drawTail(g, seatX, seatY, physics, skin, false, 0.0f, bEnd);
+            if (!tailInFront && !skin.decorations.empty()) {
                 drawDecorations(g, seatX, seatY, headCenter, physics, skin, nullptr, nullptr, anchorBit(SkinAnchorPoint::TailTip));
             }
         }
@@ -595,16 +660,26 @@ public:
         drawUnifiedSilhouette(g, seatX, seatY, headCenter, breath, physics, skin);
 
         // 6. Hind Foot (3rd simultaneous key easter egg!)
-        if (physics.hindFootActive.value > 0.03f) {
-            drawHindFoot(g, seatX, seatY, physics, skin);
-        }
+        if (holdingGamepad) {
+            drawFrontPaws(g, seatX, seatY, breath, physics, skin);
+            drawGamepad(g, seatX, physics, whiteOutlineEnabled());
+            drawGamepadTail(g, seatX, seatY, physics, skin, true);
+            if (!skin.decorations.empty()) {
+                const kuropad::Board board(physics.gamepad,physics.time,seatX);
+                const auto tip = board.map(kurorig::GamepadTailTipX,kurorig::GamepadTailTipY);
+                const Pt anchor{tip.x,tip.y};
+                drawDecorations(g, seatX, seatY, headCenter, physics, skin, nullptr, &anchor, anchorBit(SkinAnchorPoint::TailTip));
+            }
+        } else {
+            if (physics.hindFootActive.value > 0.03f) {
+                drawHindFoot(g, seatX, seatY, physics, skin);
+            }
 
-        // 7. Front Paws (Idle Sitting & Dynamic Reaching)
-        drawFrontPaws(g, seatX, seatY, breath, physics, skin);
+            drawFrontPaws(g, seatX, seatY, breath, physics, skin);
 
-        // 7b. Held Stylus gripped cleanly in the cat's paw when drawing on the graphics tablet!
-        if (physics.isTabletActive && physics.leftPawOnMouse && scruff <= 0.25f && dizzy <= 0.35f && lie <= 0.45f) {
-            drawHeldStylus(g, physics, settings.keyboardTheme, settings.eyeTheme);
+            if (physics.isTabletActive && physics.leftPawOnMouse && scruff <= 0.25f && dizzy <= 0.35f && lie <= 0.45f) {
+                drawHeldStylus(g, physics, settings.keyboardTheme, settings.eyeTheme);
+            }
         }
 
         // 7c. Neck stickers (collar/scarf/bowtie) over chest & arm roots, cleanly behind head features
@@ -627,7 +702,8 @@ public:
         }
 
         if (tailInFront) {
-            drawTail(g, seatX, seatY, physics, skin);
+            float fStart = (tailSplitT > 0.0f) ? tailSplitT : 0.0f;
+            drawTail(g, seatX, seatY, physics, skin, false, fStart, 1.0f);
             if (!skin.decorations.empty()) {
                 drawDecorations(g, seatX, seatY, headCenter, physics, skin, nullptr, nullptr, anchorBit(SkinAnchorPoint::TailTip));
             }
@@ -663,12 +739,283 @@ public:
             g.Restore(ss);
         }
 
-        drawSceneEffects(g, physics, settings);
+        if (!effects) return;
+        // 9. Floating Keycap Badges (keyboard + mouse clicks)
+        if (holdingGamepad && settings.showKeyBadges) drawGamepadBadges(g, seatX, physics, settings.flipHorizontal);
+        if (!holdingGamepad && !physics.floatingKeycaps.empty() && !seatedOnlyPass()) {
+            drawFloatingKeycaps(g, physics, settings.flipHorizontal);
+        }
 
-        g.Restore(flipState);
+        // 10. Subtle Petting Sparkles & Sleep Z
+        drawSparkles(g, physics, settings.eyeTheme, settings.flipHorizontal);
+    }
 
-        if (settings.isEditMode) {
-            drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+    // Skin-swap transition: the new cat slides in from the left, the two cats bump heads,
+    // then the old cat slides out to the right (shared/SkinSwap.hpp drives the timing).
+    static void drawSkinSwap(Gdiplus::Graphics& g, const CatPhysics& physics, const CatSettings& settings,
+                             const SkinSpec& oldSkin, const SkinSpec& newSkin, const skinswap::Pose& pose) {
+        drawSwapCat(g, physics, settings, oldSkin, pose.oldX, pose.oldLiftY, pose.oldScale, pose.oldAlpha);
+        drawSwapCat(g, physics, settings, newSkin, pose.newX, pose.newLiftY, pose.newScale, 1.0f);
+        if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(g, physics, settings.flipHorizontal);
+        drawSparkles(g, physics, settings.eyeTheme, settings.flipHorizontal);
+    }
+
+    static void drawSwapCat(Gdiplus::Graphics& g, const CatPhysics& physics, const CatSettings& settings, const SkinSpec& skin,
+                            float offsetX, float liftY, float scale, float alpha) {
+        using namespace Gdiplus;
+        if (alpha <= 0.02f) return;
+        GraphicsState st = g.Save();
+        g.TranslateTransform(offsetX, liftY);
+        if (std::fabs(scale - 1.0f) > 0.001f) {
+            g.TranslateTransform(CatPhysics::SeatAnchor.x, CatPhysics::SeatAnchor.y);
+            g.ScaleTransform(scale, scale);
+            g.TranslateTransform(-CatPhysics::SeatAnchor.x, -CatPhysics::SeatAnchor.y);
+        }
+        if (alpha >= 0.999f) {
+            drawStandardCatAndEffects(g, physics, settings, skin, false);
+            g.Restore(st);
+            return;
+        }
+        // Fade through a private layer: cachedScratchBitmap() may be reused by the cat drawing itself.
+        constexpr float pad = 60.0f;
+        const float x = -pad, y = -pad, w = CatPhysics::CanvasWidth + pad * 2.0f, h = CatPhysics::CanvasHeight + pad * 2.0f;
+        Matrix mat;
+        g.GetTransform(&mat);
+        REAL m[6] = {};
+        mat.GetElements(m);
+        float ss = std::clamp(std::max(std::hypot(m[0], m[1]), std::hypot(m[2], m[3])), 0.35f, 3.0f);
+        int bw = std::max(1, (int)std::ceil(w * ss));
+        int bh = std::max(1, (int)std::ceil(h * ss));
+        Bitmap layer(bw, bh, PixelFormat32bppPARGB);
+        if (layer.GetLastStatus() != Ok) {
+            drawStandardCatAndEffects(g, physics, settings, skin, false);
+            g.Restore(st);
+            return;
+        }
+        {
+            Graphics lg(&layer);
+            lg.Clear(Color(0, 0, 0, 0));
+            lg.SetSmoothingMode(SmoothingModeHighQuality);
+            lg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+            lg.SetCompositingQuality(CompositingQualityHighQuality);
+            lg.SetInterpolationMode(g.GetInterpolationMode());
+            lg.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            lg.ScaleTransform((float)bw / w, (float)bh / h);
+            lg.TranslateTransform(-x, -y);
+            drawStandardCatAndEffects(lg, physics, settings, skin, false);
+        }
+        ColorMatrix cm = { {
+            { 1.0f, 0.0f, 0.0f, 0.0f,  0.0f },
+            { 0.0f, 1.0f, 0.0f, 0.0f,  0.0f },
+            { 0.0f, 0.0f, 1.0f, 0.0f,  0.0f },
+            { 0.0f, 0.0f, 0.0f, alpha, 0.0f },
+            { 0.0f, 0.0f, 0.0f, 0.0f,  1.0f }
+        } };
+        ImageAttributes ia;
+        ia.SetColorMatrix(&cm, ColorMatrixFlagsDefault, ColorAdjustTypeBitmap);
+        PointF dest[3] = { PointF(x, y), PointF(x + w, y), PointF(x, y + h) };
+        g.DrawImage(&layer, dest, 3, 0.0f, 0.0f, (REAL)bw, (REAL)bh, UnitPixel, &ia);
+        g.Restore(st);
+    }
+
+    static void drawGamepad(Gdiplus::Graphics& g, float seatX, const CatPhysics& physics, bool outline) {
+        using namespace Gdiplus;
+        const auto& pad = physics.gamepad;
+        const auto state = g.Save();
+        g.TranslateTransform(seatX,pad.boardY(physics.time));
+        g.RotateTransform(pad.angle(physics.time)*RadToDeg);
+        g.ScaleTransform(pad.scale(),pad.scale());
+        Pen white(Color::White,3.2f);
+        white.SetLineJoin(LineJoinRound);
+        for (const auto& shape : kurorig::GamepadShapes) {
+            if (!(shape.layouts & (1u << (pad.layout-1)))) continue;
+            GraphicsPath path;
+            const float* first = shape.path[0].points;
+            if (shape.size == 1) path.AddEllipse(first[0],first[1],first[2],first[3]);
+            else {
+                const float* prev = first;
+                for (int i=1;i<shape.size;++i) {
+                    const auto& node = shape.path[i];
+                    const auto* p = node.points;
+                    if (node.size == 2) path.AddLine(prev[0],prev[1],p[0],p[1]);
+                    else path.AddBezier(prev[0],prev[1],p[0],p[1],p[2],p[3],p[4],p[5]);
+                    prev = p+node.size-2;
+                }
+                path.CloseFigure();
+            }
+            if (outline && shape.outline) g.DrawPath(&white,&path);
+            SolidBrush fill(Color(0xFF000000u | shape.color));
+            g.FillPath(&fill,&path);
+        }
+        g.Restore(state);
+    }
+
+    static void drawGamepadBadges(Gdiplus::Graphics& g,float seatX,const CatPhysics& ph,bool flipped) {
+        using namespace Gdiplus;
+        const kuropad::Board board(ph.gamepad,ph.time,seatX);
+        const auto& pad = ph.gamepad;
+        FontFamily family(L"Segoe UI");
+        Font font(&family,10,FontStyleBold,UnitPixel);
+        StringFormat format;
+        format.SetAlignment(StringAlignmentCenter);
+        format.SetLineAlignment(StringAlignmentCenter);
+        for (bool left : {true,false}) {
+            const auto keys = pad.newest(left);
+            for (int i=0;i<2 && keys[i]>=0;++i) {
+                const int k = keys[i];
+                const auto label = kuropad::Labels[pad.layout-1][k];
+                const auto p = board.map((left ? -1 : 1)*(kurorig::GamepadBadgeX+i*31),kurorig::GamepadBadgeY-i*9);
+                const auto alpha = static_cast<unsigned>(pad.badges[k]*255);
+                const float w = std::max(21.0f,9.0f+static_cast<float>(std::wcslen(label))*6);
+                const auto state = g.Save();
+                g.TranslateTransform(p.x,p.y+6*(1-pad.badges[k]));
+                const float pop = 0.82f+0.18f*pad.badges[k];
+                g.ScaleTransform(flipped ? -pop : pop,pop);
+                GraphicsPath base, face;
+                addRoundedRect(base,-w/2,-7,w,18,5);
+                addRoundedRect(face,-w/2,-9,w,18,5);
+                SolidBrush edge(Color((alpha<<24)|0xB5BBCA));
+                SolidBrush paper(Color((alpha<<24)|0xFFFEF8));
+                SolidBrush ink(Color((alpha<<24)|(k<4 ? kuropad::BadgeColors[pad.layout-1][k] : 0x292A35)));
+                g.FillPath(&edge,&base);
+                g.FillPath(&paper,&face);
+                g.DrawString(label,-1,&font,RectF(-w/2,-9,w,18),&format,&ink);
+                g.Restore(state);
+            }
+        }
+    }
+
+    static const std::vector<uint8_t>& gamepadTailFur(const SkinSpec& skin) {
+        using namespace Gdiplus;
+        static std::string cachedID;
+        static std::vector<uint8_t> fur;
+        if (cachedID == skin.id && !fur.empty()) return fur;
+        cachedID = skin.id;
+        constexpr auto uv = partwarp::TAIL_UV;
+        constexpr int w = kuropad::TailFurWidth, h = kuropad::TailFurHeight;
+        const RectF rect(uv.x0,uv.y0,uv.x1-uv.x0,uv.y1-uv.y0);
+        Bitmap bitmap(w,h,PixelFormat32bppPARGB);
+        {
+            Graphics ink(&bitmap);
+            ink.SetSmoothingMode(SmoothingModeAntiAlias);
+            ink.SetInterpolationMode(InterpolationModeBilinear);
+            ink.SetPixelOffsetMode(PixelOffsetModeHalf);
+            Matrix transform(4.0f,0,0,4.0f,-4*uv.x0,-4*uv.y0);
+            ink.SetTransform(&transform);
+            if (auto it = skin.partGradients.find("tail"); it != skin.partGradients.end()) {
+                GraphicsPath box;
+                box.AddRectangle(rect);
+                fillPartGradient(ink,&box,PointF(0,0),PointF(100,0),it->second);
+            } else {
+                ink.Clear(col(skin.palette.tail));
+            }
+            auto map = [](SkinPoint p) { return PointF(p.x,p.y); };
+            for (const auto& region : skin.regions) {
+                if (region.space == SkinSpace::Tail) drawRegion(ink,region,map);
+            }
+            const auto* texture = skin.partTexture("tail");
+            if (!texture && skin.palette.tailTip.set) {
+                SolidBrush tip(col(skin.palette.tailTip));
+                ink.FillRectangle(&tip,78.0f,uv.y0,uv.x1-78.0f,rect.Height);
+            }
+            if (isTabby(skin)) {
+                tabby::drawTailBands(ink,[](float t,float y) { return PointF(t*100,y); });
+            }
+            for (const auto& mark : skin.marks) {
+                if (mark.space == SkinSpace::Tail) drawMark(ink,mark,map,false);
+            }
+            if (texture) {
+                if (auto* image = partTextureBitmap(*texture)) ink.DrawImage(image,rect);
+            }
+        }
+        BitmapData data{};
+        const Rect bounds(0,0,w,h);
+        fur.clear();
+        if (bitmap.LockBits(&bounds,ImageLockModeRead,PixelFormat32bppPARGB,&data) == Ok) {
+            fur.resize(w*h*4);
+            for (int y=0; y<h; ++y) {
+                std::memcpy(fur.data()+y*w*4,static_cast<const uint8_t*>(data.Scan0)+y*data.Stride,w*4);
+            }
+            bitmap.UnlockBits(&data);
+        }
+        return fur;
+    }
+
+    static void drawGamepadTail(Gdiplus::Graphics& g, float seatX, float seatY, const CatPhysics& physics,
+                                const SkinSpec& skin, bool front, bool outline = false) {
+        using namespace Gdiplus;
+        const kuropad::Board board(physics.gamepad,physics.time,seatX);
+        const kuropad::TailPath tail(board,physics.time,seatX,seatY);
+        const float width = kurorig::GamepadTailWidth;
+        const auto furColor = skin.palette.tail;
+        const auto gradient = skin.partGradients.find("tail");
+        const auto* fur = !outline && (gradient != skin.partGradients.end() ||
+            skin.palette.tailTip.set || skin.hasPartArt(SkinSpace::Tail) || isTabby(skin))
+            ? &gamepadTailFur(skin) : nullptr;
+        double brightness = std::max(furColor.luminance(),skin.palette.tailTip.luminance());
+        if (gradient != skin.partGradients.end()) {
+            brightness = std::max({brightness,gradient->second.from.luminance(),gradient->second.to.luminance()});
+        }
+        const float lighting = 1.0f - 0.63f*std::clamp(static_cast<float>(brightness),0.0f,1.0f);
+        std::array<PointF,kuropad::TailPath::Tip+1> points;
+        for (std::size_t i=0; i<points.size(); ++i) points[i] = PointF(tail.points[i].x,tail.points[i].y);
+        auto stroke = [&](int from,int to,float w,Color color) {
+            Pen pen(color,w);
+            pen.SetStartCap(LineCapRound);
+            pen.SetEndCap(LineCapRound);
+            pen.SetLineJoin(LineJoinRound);
+            g.DrawLines(&pen,points.data()+from,to-from+1);
+        };
+        std::vector<uint8_t> pixels;
+        auto draw = [&](int from,int to,float w,int shadeFrom = -1) {
+            if (outline) {
+                stroke(from,to,w+3.6f,Color::White);
+                return;
+            }
+            if (shadeFrom >= 0) stroke(shadeFrom,to,w+2.1f,Color(BYTE(76*lighting),32,32,35));
+            if (fur && !fur->empty()) {
+                const auto b = kuropad::warpTailFur(tail,from,to,w,skin.shape.tailThickness,*fur,pixels);
+                Bitmap image(b.bmpW,b.bmpH,b.bmpW*4,PixelFormat32bppPARGB,pixels.data());
+                const auto state = g.Save();
+                g.SetInterpolationMode(InterpolationModeBilinear);
+                g.DrawImage(&image,RectF(b.minX,b.minY,b.width,b.height),0,0,b.bmpW,b.bmpH,UnitPixel);
+                g.Restore(state);
+            } else {
+                stroke(from,to,w,col(furColor));
+            }
+            if (shadeFrom >= 0) {
+                const auto state = g.Save();
+                g.TranslateTransform(-1.5f,0);
+                stroke(shadeFrom,to,1.22f,Color(BYTE(65*lighting),188,188,188));
+                g.Restore(state);
+            }
+        };
+        using Tail = kuropad::TailPath;
+        if (outline) {
+            draw(0,Tail::LastCoil,width);
+            draw(Tail::LastCoil,Tail::Tip,5.7f);
+        } else {
+            const auto cut = tail.frontLayerCut();
+            const auto state = g.Save();
+            if (front) {
+                Region clip(RectF(0,0,CatPhysics::CanvasWidth,cut.y));
+                clip.Union(RectF(0,cut.y,cut.x,CatPhysics::CanvasHeight-cut.y));
+                g.SetClip(&clip,CombineModeIntersect);
+                draw(Tail::Steps-Tail::JoinOverlap,Tail::FirstCoil+Tail::Steps,width,Tail::FirstCoil);
+            } else {
+                g.SetClip(RectF(0,cut.y,CatPhysics::CanvasWidth,CatPhysics::CanvasHeight-cut.y),CombineModeIntersect);
+                draw(0,Tail::Steps+Tail::JoinOverlap,width);
+            }
+            g.Restore(state);
+            if (front) {
+                for (int half=2; half<6; half+=2) {
+                    const int from = Tail::FirstCoil+half*Tail::Steps;
+                    draw(from,from+Tail::Steps,width,from);
+                }
+                draw(Tail::LastCoil,Tail::Tip,5.7f,Tail::LastCoil);
+            } else {
+                draw(Tail::FirstCoil+Tail::Steps,Tail::LastCoil,width);
+            }
         }
     }
 
@@ -1752,7 +2099,7 @@ private:
         return c;
     }
 
-    static void drawTail(Gdiplus::Graphics& g, float seatX, float seatY, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
+    static void drawTail(Gdiplus::Graphics& g, float seatX, float seatY, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false, float tStart = 0.0f, float tEnd = 1.0f) {
         using namespace Gdiplus;
         TailCurve c = tailCurve(seatX, seatY, physics, skin);
         float lie = std::clamp(physics.lieIntensity.value, 0.0f, 1.0f);
@@ -1769,21 +2116,34 @@ private:
             return;
         }
 
+        PointF sRoot = c.root, sC1 = c.c1, sC2 = c.c2, sTip = c.tip;
+        if (tStart > 0.001f || tEnd < 0.999f) {
+            auto seg = partwarp::subCubicBezier(
+                { c.root.X, c.root.Y }, { c.c1.X, c.c1.Y },
+                { c.c2.X, c.c2.Y }, { c.tip.X, c.tip.Y },
+                tStart, tEnd
+            );
+            sRoot = PointF(seg.p0.x, seg.p0.y);
+            sC1   = PointF(seg.p1.x, seg.p1.y);
+            sC2   = PointF(seg.p2.x, seg.p2.y);
+            sTip  = PointF(seg.p3.x, seg.p3.y);
+        }
+
         Pen tailPen(col(skin.palette.tail), width);
         tailPen.SetStartCap(LineCapRound);
         tailPen.SetEndCap(LineCapRound);
         tailPen.SetLineJoin(LineJoinRound);
         if (isTabby(skin)) {
-            tabby::drawTail(g, tailPen, c.root, c.c1, c.c2, c.tip);
+            tabby::drawTail(g, tailPen, sRoot, sC1, sC2, sTip);
             return;
         }
         if (auto tg = skin.partGradients.find("tail"); tg != skin.partGradients.end()) {
             GraphicsPath tailFill;
-            tailFill.AddBezier(c.root, c.c1, c.c2, c.tip);
+            tailFill.AddBezier(sRoot, sC1, sC2, sTip);
             tailFill.Widen(&tailPen);
             fillPartGradient(g, &tailFill, c.root, c.tip, tg->second);
         } else {
-            g.DrawBezier(&tailPen, c.root, c.c1, c.c2, c.tip);
+            g.DrawBezier(&tailPen, sRoot, sC1, sC2, sTip);
         }
 
         if (lieS > 0.35f) {
@@ -1797,13 +2157,14 @@ private:
                 PointF(c.c2.X, c.c2.Y - 5.5f),
                 PointF(c.tip.X + 2.0f, c.tip.Y - 4.5f));
         }
-        if (skin.hasPartArt(SkinSpace::Tail) || skin.palette.tailTip.set) {
+        const SkinPartTexture* tailTex = skin.partTexture("tail");
+        if (skin.hasPartArt(SkinSpace::Tail) || skin.palette.tailTip.set || tailTex != nullptr) {
             GraphicsState state = g.Save();
-            GraphicsPath outline; outline.AddBezier(c.root,c.c1,c.c2,c.tip); outline.Widen(&tailPen);
+            GraphicsPath outline; outline.AddBezier(sRoot, sC1, sC2, sTip); outline.Widen(&tailPen);
             g.SetClip(&outline, CombineModeIntersect);
             auto map = [&](SkinPoint p) { return c.at(p); };
             for (const SkinRegion& r : skin.regions) if (r.space == SkinSpace::Tail) drawRegion(g, r, map);
-            if (skin.palette.tailTip.set) {
+            if (!tailTex && skin.palette.tailTip.set && tEnd >= 0.78f) {
                 // Last 22% of the tail: de Casteljau split at t = 0.78, stroked with the tail width.
                 const float t = 0.78f, u = 1 - t;
                 PointF a(u*c.root.X+t*c.c1.X, u*c.root.Y+t*c.c1.Y), b(u*c.c1.X+t*c.c2.X, u*c.c1.Y+t*c.c2.Y), q(u*c.c2.X+t*c.tip.X, u*c.c2.Y+t*c.tip.Y);
@@ -1814,6 +2175,9 @@ private:
                 g.DrawBezier(&tipPen, s, e, q, c.tip);
             }
             for (const SkinMark& m : skin.marks) if (m.space == SkinSpace::Tail) drawMark(g, m, map, false);
+            if (tailTex) {
+                drawTailPartTexture(g, *tailTex, c, tStart, tEnd, skin.shape.tailThickness);
+            }
             g.Restore(state);
         }
     }
@@ -1905,6 +2269,7 @@ private:
         }
         SkinSpace space = isLeft ? SkinSpace::LeftEar : SkinSpace::RightEar;
         const char* earKey = isLeft ? "leftEar" : "rightEar";
+        const SkinPartTexture* earTex = skin.partTexture(earKey);
         if (auto eg = skin.partGradients.find(earKey); eg != skin.partGradients.end()) {
             Pt earMid = { (innerBase.x + outerBase.x) * 0.5f, (innerBase.y + outerBase.y) * 0.5f };
             fillPartGradient(g, &ear, PointF(earMid.x, earMid.y), PointF(tip3D.x, tip3D.y), eg->second);
@@ -1913,7 +2278,7 @@ private:
             g.FillPath(&b, &ear);
         }
 
-        if (skin.palette.earInner.set) {
+        if (!earTex && skin.palette.earInner.set) {
             Pt inI  = { innerBase.x + (tip3D.x - innerBase.x) * 0.24f + sign * 3.0f, innerBase.y + (tip3D.y - innerBase.y) * 0.16f };
             Pt outI = { outerBase.x + (tip3D.x - outerBase.x) * 0.20f - sign * 3.8f, outerBase.y + (tip3D.y - outerBase.y) * 0.18f };
             Pt tipI = { (innerBase.x + outerBase.x) * 0.16f + tip3D.x * 0.68f, (innerBase.y + outerBase.y) * 0.14f + tip3D.y * 0.72f + 2.5f };
@@ -1937,6 +2302,25 @@ private:
             for (const SkinRegion& r : skin.regions) if (r.space == space) drawRegion(g, r, map);
             for (const SkinMark& mk : skin.marks) if (mk.space == space) drawMark(g, mk, map);
             g.Restore(cs);
+        }
+        if (earTex) {
+            if (Bitmap* earBmp = partTextureBitmap(*earTex)) {
+                Pt m = { (innerBase.x + outerBase.x) * 0.5f, (innerBase.y + outerBase.y) * 0.5f };
+                auto earPt = [&](float px, float py) -> PointF {
+                    float u = px / 100.0f, v = -py / 100.0f;
+                    return PointF(m.x + u * (outerBase.x - innerBase.x) + v * (tip3D.x - m.x),
+                                  m.y + u * (outerBase.y - innerBase.y) + v * (tip3D.y - m.y));
+                };
+                PointF destPts[3] = {
+                    earPt(partwarp::EAR_UV.x0, partwarp::EAR_UV.y0),
+                    earPt(partwarp::EAR_UV.x1, partwarp::EAR_UV.y0),
+                    earPt(partwarp::EAR_UV.x0, partwarp::EAR_UV.y1)
+                };
+                GraphicsState cs = g.Save();
+                g.SetClip(&ear, CombineModeIntersect);
+                g.DrawImage(earBmp, destPts, 3);
+                g.Restore(cs);
+            }
         }
     }
 
@@ -2102,7 +2486,7 @@ private:
                 SolidBrush b(col(pal.body));
                 g.FillPath(&b, &path);
             }
-            if (pal.bodyShade.set || hasHeadBody || skin.partGradients.count("body") || skin.partGradients.count("head") || skin.colorpoint() || hasRegions || hasMarks) {
+            if (pal.bodyShade.set || hasHeadBody || skin.partGradients.count("body") || skin.partGradients.count("head") || skin.colorpoint() || hasRegions || hasMarks || skin.hasPartTexture("body") || skin.hasPartTexture("head")) {
                 GraphicsState cs = g.Save();
                 g.SetClip(&path, CombineModeIntersect);
 
@@ -2183,48 +2567,224 @@ private:
                     g.Restore(ms2);
                 }
 
-                // Curve regions: body regions below the jaw line first, then head/skull above it.
+                // Curve regions & marks: batch jawSide clipping once per part and bake complex/soft-brush
+                // custom skins into cached PARGB bitmaps so GDI+ doesn't re-tessellate every stroke at 60fps.
+                bool hasHeavyBrush = false;
+                bool hasSpecialHeadClip = false;
+                bool hasBodyArt = false;
+                bool hasHeadArt = false;
                 for (const SkinRegion& r : skin.regions) {
-                    if (r.space != SkinSpace::Body) continue;
-                    GraphicsState rs = g.Save();
-                    GraphicsPath side;
-                    jawSide(side, false, skin, headCenter, physics);
-                    g.SetClip(&side, CombineModeIntersect);
-                    drawRegion(g, r, bodyMap);
-                    g.Restore(rs);
+                    if (r.space == SkinSpace::Body) hasBodyArt = true;
+                    else if (r.space == SkinSpace::Head || r.space == SkinSpace::Skull) hasHeadArt = true;
                 }
-                for (const SkinRegion& r : skin.regions) {
-                    if (r.space != SkinSpace::Head && r.space != SkinSpace::Skull) continue;
-                    GraphicsState rs = g.Save();
-                    GraphicsPath side;
-                    jawSide(side, true, skin, headCenter, physics);
-                    g.SetClip(&side, CombineModeIntersect);
-                    if (r.space == SkinSpace::Skull) drawRegion(g, r, skullMap);
-                    else drawRegion(g, r, headMap);
-                    g.Restore(rs);
-                }
-
                 for (const SkinMark& m : skin.marks) {
                     if (m.space == SkinSpace::Body) {
-                        GraphicsState msState = g.Save();
+                        hasBodyArt = true;
+                        if (m.stroke && m.brush != SkinBrush::Round) hasHeavyBrush = true;
+                    } else if (m.space == SkinSpace::Head || m.space == SkinSpace::Skull) {
+                        hasHeadArt = true;
+                        if (m.stroke && m.brush != SkinBrush::Round) hasHeavyBrush = true;
+                        if (shouldSkipJawHeadClip(m)) hasSpecialHeadClip = true;
+                    }
+                }
+                const bool useBakedCustomArt = !isPatternedBuiltIn(skin) && (hasHeavyBrush || (skin.regions.size() + skin.marks.size() >= 8));
+
+                auto getCurrentBakeScale = [&]() -> float {
+                    Matrix mtx;
+                    g.GetTransform(&mtx);
+                    REAL elems[6]{};
+                    mtx.GetElements(elems);
+                    return std::clamp(std::hypot(elems[0], elems[1]), 1.0f, 3.0f);
+                };
+
+                if (hasBodyArt) {
+                    GraphicsState bs = g.Save();
+                    GraphicsPath bodySide;
+                    jawSide(bodySide, false, skin, headCenter, physics);
+                    g.SetClip(&bodySide, CombineModeIntersect);
+
+                    if (useBakedCustomArt && !skin.id.empty()) {
+                        float bakeScale = getCurrentBakeScale();
+                        constexpr float logicSize = 280.0f;
+                        constexpr float halfSize = 140.0f;
+                        int pxSize = std::max(1, (int)std::ceil(logicSize * bakeScale));
+                        std::string bKey = skin.id + "|bodyBake|" + std::to_string((int)std::lround(bw * 100.0f)) +
+                                           "|" + std::to_string((int)std::lround(bakeScale * 100.0f)) +
+                                           "|" + std::to_string(skinArtHash(skin));
+                        auto& cache = cachePool().bakedCoatTextures;
+                        auto it = cache.find(bKey);
+                        if (it == cache.end()) {
+                            if (cache.size() >= 48) cache.clear();
+                            auto bmp = std::make_unique<Bitmap>(pxSize, pxSize, PixelFormat32bppPARGB);
+                            if (bmp->GetLastStatus() == Ok) {
+                                Graphics bg(bmp.get());
+                                bg.Clear(Color(0, 0, 0, 0));
+                                bg.SetSmoothingMode(SmoothingModeHighQuality);
+                                bg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+                                float ratio = (float)pxSize / logicSize;
+                                bg.ScaleTransform(ratio, ratio);
+                                auto localBodyMap = [&](SkinPoint p) -> PointF {
+                                    return PointF(halfSize + p.x * bw, halfSize + p.y);
+                                };
+                                for (const SkinRegion& r : skin.regions) {
+                                    if (r.space == SkinSpace::Body) drawRegion(bg, r, localBodyMap);
+                                }
+                                for (const SkinMark& m : skin.marks) {
+                                    if (m.space == SkinSpace::Body) drawMark(bg, m, localBodyMap);
+                                }
+                                it = cache.emplace(std::move(bKey), std::move(bmp)).first;
+                            }
+                        }
+                        if (it != cache.end() && it->second) {
+                            GraphicsState xformSt = g.Save();
+                            g.TranslateTransform(seatX, seatY);
+                            g.RotateTransform(bTilt * RadToDeg);
+                            g.ScaleTransform(sx, sy);
+                            g.DrawImage(it->second.get(), RectF(-halfSize, -halfSize, logicSize, logicSize),
+                                        0.0f, 0.0f, (REAL)pxSize, (REAL)pxSize, UnitPixel);
+                            g.Restore(xformSt);
+                        } else {
+                            for (const SkinRegion& r : skin.regions) if (r.space == SkinSpace::Body) drawRegion(g, r, bodyMap);
+                            for (const SkinMark& m : skin.marks) if (m.space == SkinSpace::Body) drawMark(g, m, bodyMap);
+                        }
+                    } else {
+                        for (const SkinRegion& r : skin.regions) {
+                            if (r.space == SkinSpace::Body) drawRegion(g, r, bodyMap);
+                        }
+                        for (const SkinMark& m : skin.marks) {
+                            if (m.space == SkinSpace::Body) drawMark(g, m, bodyMap);
+                        }
+                    }
+                    g.Restore(bs);
+                }
+
+                if (hasHeadArt) {
+                    GraphicsPath headSide;
+                    jawSide(headSide, true, skin, headCenter, physics);
+
+                    if (useBakedCustomArt && !hasSpecialHeadClip && !skin.id.empty()) {
+                        float bakeScale = getCurrentBakeScale();
+                        int qYaw = (int)std::lround(yaw * 16.0f);
+                        int qPitch = (int)std::lround(pitch * 16.0f);
+                        constexpr float logicSize = 240.0f;
+                        constexpr float halfSize = 120.0f;
+                        int pxSize = std::max(1, (int)std::ceil(logicSize * bakeScale));
+                        std::string hKey = skin.id + "|headBake|" +
+                                           std::to_string(skin.headSurface == SkinHeadSurface::Dome ? 1 : 0) + "|" +
+                                           std::to_string(qYaw) + "|" + std::to_string(qPitch) + "|" +
+                                           std::to_string((int)std::lround(bakeScale * 100.0f)) + "|" +
+                                           std::to_string(skinArtHash(skin));
+                        auto& cache = cachePool().bakedCoatTextures;
+                        auto it = cache.find(hKey);
+                        if (it == cache.end()) {
+                            if (cache.size() >= 48) cache.clear();
+                            auto bmp = std::make_unique<Bitmap>(pxSize, pxSize, PixelFormat32bppPARGB);
+                            if (bmp->GetLastStatus() == Ok) {
+                                Graphics bg(bmp.get());
+                                bg.Clear(Color(0, 0, 0, 0));
+                                bg.SetSmoothingMode(SmoothingModeHighQuality);
+                                bg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+                                float ratio = (float)pxSize / logicSize;
+                                bg.ScaleTransform(ratio, ratio);
+                                float qYawF = qYaw / 16.0f;
+                                float qPitchF = qPitch / 16.0f;
+                                bool isDome = skin.headSurface == SkinHeadSurface::Dome;
+                                auto localHeadMap = [&](SkinPoint p) -> PointF {
+                                    kurorig::Vec2 q = kurorig::headPoint(p.x, p.y, false, isDome, 1.0f, qYawF, qPitchF, 0.0f, halfSize, halfSize, false);
+                                    return PointF(q.x, q.y);
+                                };
+                                auto localSkullMap = [&](SkinPoint p) -> PointF {
+                                    kurorig::Vec2 q = kurorig::headPoint(p.x, p.y, true, isDome, 1.0f, qYawF, qPitchF, 0.0f, halfSize, halfSize, false);
+                                    return PointF(q.x, q.y);
+                                };
+                                for (const SkinRegion& r : skin.regions) {
+                                    if (r.space == SkinSpace::Skull) drawRegion(bg, r, localSkullMap);
+                                    else if (r.space == SkinSpace::Head) drawRegion(bg, r, localHeadMap);
+                                }
+                                for (const SkinMark& m : skin.marks) {
+                                    if (m.space == SkinSpace::Skull) drawMark(bg, m, localSkullMap);
+                                    else if (m.space == SkinSpace::Head) drawMark(bg, m, localHeadMap);
+                                }
+                                it = cache.emplace(std::move(hKey), std::move(bmp)).first;
+                            }
+                        }
+                        if (it != cache.end() && it->second) {
+                            GraphicsState hsSt = g.Save();
+                            g.SetClip(&headSide, CombineModeIntersect);
+                            g.TranslateTransform(headCenter.x, headCenter.y);
+                            g.RotateTransform(hTilt * RadToDeg);
+                            if (hs != 1.0f) g.ScaleTransform(hs, hs);
+                            g.DrawImage(it->second.get(), RectF(-halfSize, -halfSize, logicSize, logicSize),
+                                        0.0f, 0.0f, (REAL)pxSize, (REAL)pxSize, UnitPixel);
+                            g.Restore(hsSt);
+                        } else {
+                            GraphicsState hsSt = g.Save();
+                            g.SetClip(&headSide, CombineModeIntersect);
+                            for (const SkinRegion& r : skin.regions) {
+                                if (r.space == SkinSpace::Skull) drawRegion(g, r, skullMap);
+                                else if (r.space == SkinSpace::Head) drawRegion(g, r, headMap);
+                            }
+                            for (const SkinMark& m : skin.marks) {
+                                if (m.space == SkinSpace::Skull) drawMark(g, m, skullMap);
+                                else if (m.space == SkinSpace::Head) drawMark(g, m, headMap);
+                            }
+                            g.Restore(hsSt);
+                        }
+                    } else {
+                        GraphicsState hsSt = g.Save();
+                        g.SetClip(&headSide, CombineModeIntersect);
+                        for (const SkinRegion& r : skin.regions) {
+                            if (r.space == SkinSpace::Skull) drawRegion(g, r, skullMap);
+                            else if (r.space == SkinSpace::Head) drawRegion(g, r, headMap);
+                        }
+                        for (const SkinMark& m : skin.marks) {
+                            if (m.space != SkinSpace::Skull && m.space != SkinSpace::Head) continue;
+                            if (shouldSkipJawHeadClip(m)) {
+                                GraphicsState fullSt = g.Save();
+                                g.ResetClip();
+                                g.SetClip(&path, CombineModeReplace);
+                                if (m.space == SkinSpace::Skull) drawMark(g, m, skullMap);
+                                else drawMark(g, m, headMap);
+                                g.Restore(fullSt);
+                            } else {
+                                if (m.space == SkinSpace::Skull) drawMark(g, m, skullMap);
+                                else drawMark(g, m, headMap);
+                            }
+                        }
+                        g.Restore(hsSt);
+                    }
+                }
+                if (const SkinPartTexture* bodyTex = skin.partTexture("body")) {
+                    if (Bitmap* bodyBmp = partTextureBitmap(*bodyTex)) {
+                        GraphicsState bs = g.Save();
                         GraphicsPath bodySide;
                         jawSide(bodySide, false, skin, headCenter, physics);
                         g.SetClip(&bodySide, CombineModeIntersect);
-                        drawMark(g, m, bodyMap);
-                        g.Restore(msState);
-                    } else if (m.space == SkinSpace::Skull || m.space == SkinSpace::Head) {
-                        if (shouldSkipJawHeadClip(m)) {
-                            if (m.space == SkinSpace::Skull) drawMark(g, m, skullMap);
-                            else drawMark(g, m, headMap);
-                        } else {
-                            GraphicsState hsState = g.Save();
-                            GraphicsPath headSide;
-                            jawSide(headSide, true, skin, headCenter, physics);
-                            g.SetClip(&headSide, CombineModeIntersect);
-                            if (m.space == SkinSpace::Skull) drawMark(g, m, skullMap);
-                            else drawMark(g, m, headMap);
-                            g.Restore(hsState);
-                        }
+                        g.TranslateTransform(seatX, seatY);
+                        g.RotateTransform(bTilt * RadToDeg);
+                        g.ScaleTransform(bw * sx, sy);
+                        g.DrawImage(bodyBmp, RectF(partwarp::BODY_UV.x0, partwarp::BODY_UV.y0,
+                                                   partwarp::BODY_UV.x1 - partwarp::BODY_UV.x0,
+                                                   partwarp::BODY_UV.y1 - partwarp::BODY_UV.y0));
+                        g.Restore(bs);
+                    }
+                }
+                if (const SkinPartTexture* headTex = skin.partTexture("head")) {
+                    bool isDome = skin.headSurface == SkinHeadSurface::Dome;
+                    if (Bitmap* headBmp = warpedHeadDomeBitmap(*headTex, isDome,
+                                                               yaw * kurorig::YawPerUnit,
+                                                               pitch * kurorig::PitchPerUnit)) {
+                        GraphicsState hsSt = g.Save();
+                        GraphicsPath headSide;
+                        jawSide(headSide, true, skin, headCenter, physics);
+                        g.SetClip(&headSide, CombineModeIntersect);
+                        g.TranslateTransform(headCenter.x, headCenter.y);
+                        g.RotateTransform(hTilt * RadToDeg);
+                        if (hs != 1.0f) g.ScaleTransform(hs, hs);
+                        g.DrawImage(headBmp, RectF(partwarp::HEAD_WARP_X0, partwarp::HEAD_WARP_Y0,
+                                                   partwarp::HEAD_WARP_X1 - partwarp::HEAD_WARP_X0,
+                                                   partwarp::HEAD_WARP_Y1 - partwarp::HEAD_WARP_Y0));
+                        g.Restore(hsSt);
                     }
                 }
                 g.Restore(cs);
@@ -2248,6 +2808,27 @@ private:
             g.FillEllipse(&pawBrush, rightHindX, rightHindY, hindW, rightHindH);
         }
 
+        const SkinPartTexture* leftHP = skin.partTexture("leftHindPaw");
+        const SkinPartTexture* rightHP = skin.partTexture("rightHindPaw");
+        auto drawSittingHindPawTex = [&](const SkinPartTexture* tex, float hx, float hy, float hh) {
+            if (!tex) return;
+            Bitmap* bmp = partTextureBitmap(*tex);
+            if (!bmp) return;
+            GraphicsPath ep;
+            ep.AddEllipse(hx, hy, hindW, hh);
+            GraphicsState hcs = g.Save();
+            g.SetClip(&ep, CombineModeIntersect);
+            float cx = hx + hindW * 0.5f, cy = hy + hh * 0.5f;
+            float rx = hindW * 0.5f, ry = hh * 0.5f;
+            g.DrawImage(bmp, RectF(cx + partwarp::HIND_PAW_UV.x0 * rx,
+                                   cy + partwarp::HIND_PAW_UV.y0 * ry,
+                                   (partwarp::HIND_PAW_UV.x1 - partwarp::HIND_PAW_UV.x0) * rx,
+                                   (partwarp::HIND_PAW_UV.y1 - partwarp::HIND_PAW_UV.y0) * ry));
+            g.Restore(hcs);
+        };
+        drawSittingHindPawTex(leftHP, leftHindX, leftHindY, leftHindH);
+        if (rightTucked) drawSittingHindPawTex(rightHP, rightHindX, rightHindY, rightHindH);
+
         Pen rimPen(skin.colorpoint()
             ? colMul(pal.body, 0.55f * (1.0f - sharedSleep))
             : colMul(pal.crease, 0.58f * (1.0f - sharedSleep)), 1.3f);
@@ -2259,6 +2840,7 @@ private:
         if (pal.pawPads.set) {
             SolidBrush pad(col(pal.pawPads));
             for (int side = 0; side < (rightTucked ? 2 : 1); ++side) {
+                if ((side == 0 && leftHP) || (side == 1 && rightHP)) continue;
                 float cx = (side ? rightHindX : leftHindX) + hindW * 0.5f;
                 float cy = side ? rightHindY + rightHindH * 0.5f : leftHindY + leftHindH * 0.5f;
                 g.FillEllipse(&pad, cx - 2.7f, cy + 1.6f - 1.9f, 5.4f, 3.8f);
@@ -2538,7 +3120,7 @@ private:
 
         drawEye3D(g, true, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
         drawEye3D(g, false, yawRad, pitchRad, physics, eyeTheme, skin, scruffStartle, scruffWide, overrideSkinIris);
-        if (skin.palette.nose.set) {
+        if (!skin.partTextureOptions.hideDefaultNose && skin.palette.nose.set) {
             Pt nose = projectHead3D(0.0f, 8.2f, 29.0f, yawRad, pitchRad);
             GraphicsPath np;
             addQuadBezier(np, { nose.x - 2.3f, nose.y - 1.1f }, { nose.x, nose.y - 1.6f }, { nose.x + 2.3f, nose.y - 1.1f });
@@ -2548,7 +3130,7 @@ private:
             SolidBrush nb(col(skin.palette.nose));
             g.FillPath(&nb, &np);
         }
-        if (skin.palette.mouth.set && skin.palette.mouth.a >= 0.01 && physics.yawnAmount < 0.15f) {
+        if (!skin.partTextureOptions.hideDefaultMouth && skin.palette.mouth.set && skin.palette.mouth.a >= 0.01 && physics.yawnAmount < 0.15f) {
             Pt mL   = projectHead3D(-4.2f, 12.2f, 28.4f, yawRad, pitchRad);
             Pt mM   = projectHead3D(0.0f, 11.2f, 28.8f, yawRad, pitchRad);
             Pt mR   = projectHead3D(4.2f, 12.2f, 28.4f, yawRad, pitchRad);
@@ -2965,47 +3547,66 @@ private:
                 eg.DrawEllipse(&eyeRim, -rx + .4f, -ry + .4f, 2 * rx - .8f, 2 * ry - .8f);
             }
 
-            // Pupil morphs smoothly from vertical slit -> HUGE round black boba pupil!
             Pt gaze = physics.eyeGaze.point();
             float px = gaze.x * (4.2f - hunt * 1.2f);
             float py = gaze.y * (3.6f - hunt * 1.0f);
-            float pScale = physics.pupilScale.value;
-            float normalW = 5.0f * pScale;
-            float normalH = 13.5f * std::min(1.12f, pScale);
-            float huntDiam = 18.8f;
-            float pupilW = normalW + (huntDiam - normalW) * hunt;
-            float pupilH = normalH + (huntDiam - normalH) * hunt;
-
-            // Reference iris colors, blended only in a narrow ring around the moving pupil.
-            if (!customIris && eyeTheme == EyeColorTheme::ReferenceHazel) {
-                for (int i = 0; i <= 24; ++i) {
-                    float t = i / 24.0f, mix = t*t*(3-2*t), rim = (1-t)*2.2f;
-                    SolidBrush ring(Color(255, (BYTE)std::lround(218-77*mix),
-                        (BYTE)std::lround(178-33*mix), (BYTE)std::lround(87+41*mix)));
-                    eg.FillEllipse(&ring, px-pupilW*0.5f-rim, py-pupilH*0.5f-rim,
-                        pupilW+2*rim, pupilH+2*rim);
+            const SkinPartTexture* irisTex = skin.partTexture(isLeft ? "leftIris" : "rightIris");
+            bool hidePupilOpt = skin.partTextureOptions.hideDefaultPupil;
+            if (irisTex) {
+                if (Bitmap* irisBmp = partTextureBitmap(*irisTex)) {
+                    GraphicsState ist = eg.Save();
+                    if (hidePupilOpt) {
+                        eg.TranslateTransform(px * 0.55f, py * 0.55f);
+                        float irisHuntScale = 1.0f + hunt * 0.12f;
+                        eg.ScaleTransform(irisHuntScale, irisHuntScale);
+                    }
+                    eg.DrawImage(irisBmp, RectF(partwarp::IRIS_UV.x0, partwarp::IRIS_UV.y0,
+                                                partwarp::IRIS_UV.x1 - partwarp::IRIS_UV.x0,
+                                                partwarp::IRIS_UV.y1 - partwarp::IRIS_UV.y0));
+                    eg.Restore(ist);
                 }
             }
-            SolidBrush pupilBrush(activePupil.set ? col(activePupil) : catBlack());
-            eg.FillEllipse(&pupilBrush, px - pupilW * 0.5f, py - pupilH * 0.5f, pupilW, pupilH);
 
-            // Tiny crisp white sparkle glint as boba hunting pupils dilate (and delicate catchlight on Siamese blue eyes!)
-            if (hunt > 0.25f) {
-                BYTE ga = (BYTE)(std::min(1.0f, (hunt - 0.25f) / 0.55f) * 235.0f);
-                float gr = 2.1f + hunt * 0.9f;
-                SolidBrush gb(Color(ga, 255, 255, 255));
-                eg.FillEllipse(&gb, px - pupilW * 0.22f - gr * 0.5f, py - pupilH * 0.22f - gr * 0.5f, gr * 2.0f, gr * 2.0f);
-                // Second crisp lower specular dot when scruff-lifted aloft for extra watery pleading appeal
-                if (scruffWide > 0.25f) {
-                    BYTE sAlpha = (BYTE)(std::min(1.0f, (scruffWide - 0.25f) / 0.45f) * 0.88f * 255.0f);
-                    SolidBrush sb2(Color(sAlpha, 255, 255, 255));
-                    float sr = 1.45f;
-                    eg.FillEllipse(&sb2, px + pupilW * 0.16f - sr, py + pupilH * 0.18f - sr, sr * 2.0f, sr * 2.0f);
+            // Pupil morphs smoothly from vertical slit -> HUGE round black boba pupil!
+            if (!(irisTex && hidePupilOpt)) {
+                float pScale = physics.pupilScale.value;
+                float normalW = 5.0f * pScale;
+                float normalH = 13.5f * std::min(1.12f, pScale);
+                float huntDiam = 18.8f;
+                float pupilW = normalW + (huntDiam - normalW) * hunt;
+                float pupilH = normalH + (huntDiam - normalH) * hunt;
+
+                // Reference iris colors, blended only in a narrow ring around the moving pupil.
+                if (!irisTex && !customIris && eyeTheme == EyeColorTheme::ReferenceHazel) {
+                    for (int i = 0; i <= 24; ++i) {
+                        float t = i / 24.0f, mix = t*t*(3-2*t), rim = (1-t)*2.2f;
+                        SolidBrush ring(Color(255, (BYTE)std::lround(218-77*mix),
+                            (BYTE)std::lround(178-33*mix), (BYTE)std::lround(87+41*mix)));
+                        eg.FillEllipse(&ring, px-pupilW*0.5f-rim, py-pupilH*0.5f-rim,
+                            pupilW+2*rim, pupilH+2*rim);
+                    }
                 }
-            } else if (siameseBlue) {
-                float gr = 1.65f;
-                SolidBrush gb(Color(220, 255, 255, 255));
-                eg.FillEllipse(&gb, px - 2.9f - gr, py - 3.6f - gr, gr * 2.0f, gr * 2.0f);
+                SolidBrush pupilBrush(activePupil.set ? col(activePupil) : catBlack());
+                eg.FillEllipse(&pupilBrush, px - pupilW * 0.5f, py - pupilH * 0.5f, pupilW, pupilH);
+
+                // Tiny crisp white sparkle glint as boba hunting pupils dilate (and delicate catchlight on Siamese blue eyes!)
+                if (hunt > 0.25f) {
+                    BYTE ga = (BYTE)(std::min(1.0f, (hunt - 0.25f) / 0.55f) * 235.0f);
+                    float gr = 2.1f + hunt * 0.9f;
+                    SolidBrush gb(Color(ga, 255, 255, 255));
+                    eg.FillEllipse(&gb, px - pupilW * 0.22f - gr * 0.5f, py - pupilH * 0.22f - gr * 0.5f, gr * 2.0f, gr * 2.0f);
+                    // Second crisp lower specular dot when scruff-lifted aloft for extra watery pleading appeal
+                    if (scruffWide > 0.25f) {
+                        BYTE sAlpha = (BYTE)(std::min(1.0f, (scruffWide - 0.25f) / 0.45f) * 0.88f * 255.0f);
+                        SolidBrush sb2(Color(sAlpha, 255, 255, 255));
+                        float sr = 1.45f;
+                        eg.FillEllipse(&sb2, px + pupilW * 0.16f - sr, py + pupilH * 0.18f - sr, sr * 2.0f, sr * 2.0f);
+                    }
+                } else if (siameseBlue) {
+                    float gr = 1.65f;
+                    SolidBrush gb(Color(220, 255, 255, 255));
+                    eg.FillEllipse(&gb, px - 2.9f - gr, py - 3.6f - gr, gr * 2.0f, gr * 2.0f);
+                }
             }
         }
         g.DrawImage(&eyeBmp, RectF(-kEyeHalf, -kEyeHalf, kEyeHalf * 2.0f, kEyeHalf * 2.0f),
@@ -3126,6 +3727,207 @@ private:
         return 0;
     }
 
+    static Gdiplus::Bitmap* partTextureBitmap(const SkinPartTexture& tex) {
+        using namespace Gdiplus;
+        if (!tex.nativeImage && !tex.png.empty()) {
+            Bitmap* copy = nullptr;
+            if (MemoryStream* stream = new MemoryStream(tex.png)) {
+                Bitmap decoded(stream);
+                if (decoded.GetLastStatus() == Ok && decoded.GetWidth() > 0 && decoded.GetHeight() > 0) {
+                    UINT w = decoded.GetWidth(), h = decoded.GetHeight();
+                    copy = new Bitmap((INT)w, (INT)h, PixelFormat32bppPARGB);
+                    if (copy->GetLastStatus() == Ok) {
+                        Graphics cg(copy);
+                        cg.Clear(Color(0, 0, 0, 0));
+                        cg.SetSmoothingMode(SmoothingModeHighQuality);
+                        cg.DrawImage(&decoded, 0, 0, (INT)w, (INT)h);
+                        BitmapData bd{};
+                        Rect lr(0, 0, (INT)w, (INT)h);
+                        if (copy->LockBits(&lr, ImageLockModeRead, PixelFormat32bppPARGB, &bd) == Ok) {
+                            tex.premulRGBA.resize((size_t)w * (size_t)h * 4);
+                            const uint8_t* base = (const uint8_t*)bd.Scan0;
+                            for (UINT y = 0; y < h; ++y) {
+                                const uint8_t* row = base + (ptrdiff_t)y * bd.Stride;
+                                uint8_t* dstRow = tex.premulRGBA.data() + ((size_t)y * (size_t)w) * 4;
+                                for (UINT x = 0; x < w; ++x) {
+                                    dstRow[x * 4 + 0] = row[x * 4 + 2];
+                                    dstRow[x * 4 + 1] = row[x * 4 + 1];
+                                    dstRow[x * 4 + 2] = row[x * 4 + 0];
+                                    dstRow[x * 4 + 3] = row[x * 4 + 3];
+                                }
+                            }
+                            copy->UnlockBits(&bd);
+                        }
+                        if (tex.cacheTag == 0) {
+                            static uint64_t nextTag = 1;
+                            tex.cacheTag = ++nextTag;
+                        }
+                    } else {
+                        delete copy;
+                        copy = nullptr;
+                    }
+                }
+                stream->Release();
+            }
+            tex.nativeImage = std::shared_ptr<void>(
+                copy ? (void*)copy : (void*)new Bitmap(1, 1, PixelFormat32bppPARGB),
+                [](void* p) { delete (Bitmap*)p; });
+        }
+        Bitmap* bmp = (Bitmap*)tex.nativeImage.get();
+        return (bmp && (bmp->GetWidth() > 1 || tex.pixelWidth == 1) && (bmp->GetHeight() > 1 || tex.pixelHeight == 1)) ? bmp : nullptr;
+    }
+
+    static Gdiplus::Bitmap* warpedHeadDomeBitmap(const SkinPartTexture& tex, bool dome, float yawRad, float pitchRad) {
+        using namespace Gdiplus;
+        if (!partTextureBitmap(tex) || tex.premulRGBA.empty() || tex.pixelWidth <= 0 || tex.pixelHeight <= 0) return nullptr;
+        int qYaw = (int)std::lround((double)yawRad * 54.0);
+        int qPitch = (int)std::lround((double)pitchRad * 54.0);
+        std::string key = std::to_string(tex.cacheTag) + (dome ? "|1|" : "|0|") +
+                          std::to_string(qYaw) + "|" + std::to_string(qPitch);
+        auto& pool = cachePool();
+        auto it = pool.partHeadDomeCache.find(key);
+        if (it != pool.partHeadDomeCache.end()) return it->second.get();
+
+        while (pool.partHeadDomeOrder.size() >= 48) {
+            pool.partHeadDomeCache.erase(pool.partHeadDomeOrder.front());
+            pool.partHeadDomeOrder.erase(pool.partHeadDomeOrder.begin());
+        }
+
+        auto bmp = std::make_unique<Bitmap>(partwarp::HEAD_WARP_W, partwarp::HEAD_WARP_H, PixelFormat32bppPARGB);
+        if (bmp->GetLastStatus() != Ok) return nullptr;
+        BitmapData bd{};
+        Rect lr(0, 0, partwarp::HEAD_WARP_W, partwarp::HEAD_WARP_H);
+        if (bmp->LockBits(&lr, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) != Ok) return nullptr;
+        partwarp::warpHeadDomePixels(
+            tex.premulRGBA.data(), tex.pixelWidth, tex.pixelHeight,
+            dome, yawRad, pitchRad,
+            (uint8_t*)bd.Scan0, (int)bd.Stride, true
+        );
+        bmp->UnlockBits(&bd);
+        Bitmap* ptr = bmp.get();
+        pool.partHeadDomeCache.emplace(key, std::move(bmp));
+        pool.partHeadDomeOrder.push_back(std::move(key));
+        return ptr;
+    }
+
+    static void drawStripMeshPartTexture(Gdiplus::Graphics& g, const SkinPartTexture& tex,
+                                         const std::vector<partwarp::StripSample>& samples, partwarp::UVBox uvBox, bool vertical = false) {
+        using namespace Gdiplus;
+        if (!partTextureBitmap(tex) || tex.premulRGBA.empty() || samples.size() < 2) return;
+        std::vector<uint8_t> dst;
+        auto res = partwarp::rasterizeStripMeshPixels(
+            tex.premulRGBA.data(), tex.pixelWidth, tex.pixelHeight,
+            samples.data(), (int)samples.size(), uvBox, 2.0f, dst, true, vertical
+        );
+        if (!res.valid || dst.empty()) return;
+        Bitmap bmp(res.bmpW, res.bmpH, res.bmpW * 4, PixelFormat32bppPARGB, dst.data());
+        if (bmp.GetLastStatus() != Ok) return;
+        g.DrawImage(&bmp, RectF(res.minX, res.minY, res.width, res.height),
+                    0.0f, 0.0f, (REAL)res.bmpW, (REAL)res.bmpH, UnitPixel);
+    }
+
+    static void drawLimbPartTexture(Gdiplus::Graphics& g, const SkinPartTexture& tex,
+                                    Pt start, Pt ctrl, Pt end, float startW, float endW, float sideSign) {
+        auto quadPt = [&](float t) -> Pt {
+            float u = 1.0f - t;
+            return { u * u * start.x + 2.0f * u * t * ctrl.x + t * t * end.x,
+                     u * u * start.y + 2.0f * u * t * ctrl.y + t * t * end.y };
+        };
+        auto quadTan = [&](float t) -> Pt {
+            float u = 1.0f - t;
+            return { 2.0f * u * (ctrl.x - start.x) + 2.0f * t * (end.x - ctrl.x),
+                     2.0f * u * (ctrl.y - start.y) + 2.0f * t * (end.y - ctrl.y) };
+        };
+        Pt t0 = quadTan(0.0f), t1 = quadTan(1.0f);
+        float l0 = std::max(0.001f, std::hypot(t0.x, t0.y));
+        float l1 = std::max(0.001f, std::hypot(t1.x, t1.y));
+        float u0x = t0.x / l0, u0y = t0.y / l0, u1x = t1.x / l1, u1y = t1.y / l1;
+        float spanEst = std::max(10.0f, std::hypot(end.x - start.x, end.y - start.y));
+        constexpr int kSteps = 18;
+        std::vector<partwarp::StripSample> samples;
+        samples.reserve(kSteps + 1);
+        for (int i = 0; i <= kSteps; ++i) {
+            float xCoord = partwarp::LIMB_UV.x0 + ((float)i / (float)kSteps) * (partwarp::LIMB_UV.x1 - partwarp::LIMB_UV.x0);
+            float tRaw = xCoord / 100.0f;
+            float tC = std::clamp(tRaw, 0.0f, 1.0f);
+            Pt p = quadPt(tC);
+            Pt tan = quadTan(tC);
+            float len = std::max(0.001f, std::hypot(tan.x, tan.y));
+            float px = p.x, py = p.y;
+            if (tRaw < 0.0f) { px += u0x * tRaw * spanEst; py += u0y * tRaw * spanEst; }
+            else if (tRaw > 1.0f) { px += u1x * (tRaw - 1.0f) * spanEst; py += u1y * (tRaw - 1.0f) * spanEst; }
+            float nx = -tan.y / len, ny = tan.x / len;
+            float hw = (startW + (endW - startW) * tC) * 0.5f;
+            float halfSpan = 1.4f * hw * sideSign;
+            samples.push_back({ { px + nx * halfSpan, py + ny * halfSpan },
+                                { px - nx * halfSpan, py - ny * halfSpan }, xCoord });
+        }
+        drawStripMeshPartTexture(g, tex, samples, partwarp::LIMB_UV);
+    }
+
+    static void drawIdleArmPartTexture(Gdiplus::Graphics& g, const SkinPartTexture& tex,
+                                       Pt top, Pt bottom, float sign) {
+        float dx = bottom.x - top.x, dy = bottom.y - top.y;
+        float len = std::max(1.0f, std::hypot(dx, dy));
+        float ux = dx / len, uy = dy / len;
+        constexpr int kSteps = 10;
+        std::vector<partwarp::StripSample> samples;
+        samples.reserve(kSteps + 1);
+        for (int i = 0; i <= kSteps; ++i) {
+            float xCoord = partwarp::LIMB_UV.x0 + ((float)i / (float)kSteps) * (partwarp::LIMB_UV.x1 - partwarp::LIMB_UV.x0);
+            float tRaw = xCoord / 100.0f;
+            float px = top.x + ux * (tRaw * len);
+            float py = top.y + uy * (tRaw * len);
+            float tC = std::clamp(tRaw, 0.0f, 1.0f);
+            float hw = 8.0f - 1.2f * tC;
+            float halfSpan = 1.4f * hw * sign;
+            samples.push_back({ { px + halfSpan, py }, { px - halfSpan, py }, xCoord });
+        }
+        drawStripMeshPartTexture(g, tex, samples, partwarp::LIMB_UV);
+    }
+
+    static void drawTailPartTexture(Gdiplus::Graphics& g, const SkinPartTexture& tex,
+                                    const TailCurve& c, float tStart, float tEnd, float tailThickness) {
+        auto evalCurve = [&](float t, float& px, float& py, float& dx, float& dy, float& len) {
+            float u = 1.0f - t;
+            px = u*u*u*c.root.X + 3*u*u*t*c.c1.X + 3*u*t*t*c.c2.X + t*t*t*c.tip.X;
+            py = u*u*u*c.root.Y + 3*u*u*t*c.c1.Y + 3*u*t*t*c.c2.Y + t*t*t*c.tip.Y;
+            dx = 3*u*u*(c.c1.X - c.root.X) + 6*u*t*(c.c2.X - c.c1.X) + 3*t*t*(c.tip.X - c.c2.X);
+            dy = 3*u*u*(c.c1.Y - c.root.Y) + 6*u*t*(c.c2.Y - c.c1.Y) + 3*t*t*(c.tip.Y - c.c2.Y);
+            len = std::max(0.001f, std::hypot(dx, dy));
+        };
+        float x0, y0, dx0, dy0, l0, x1, y1, dx1, dy1, l1;
+        evalCurve(0.0f, x0, y0, dx0, dy0, l0);
+        evalCurve(1.0f, x1, y1, dx1, dy1, l1);
+        float rootLen = std::max(20.0f, std::hypot(c.tip.X - c.root.X, c.tip.Y - c.root.Y));
+        float xStart = (tStart <= 0.001f) ? partwarp::TAIL_UV.x0 : std::max(partwarp::TAIL_UV.x0, tStart * 100.0f - 4.0f);
+        float xEnd   = (tEnd   >= 0.999f) ? partwarp::TAIL_UV.x1 : std::min(partwarp::TAIL_UV.x1, tEnd   * 100.0f + 4.0f);
+        constexpr int kSteps = 20;
+        float halfSpan = 10.0f * tailThickness;
+        std::vector<partwarp::StripSample> samples;
+        samples.reserve(kSteps + 1);
+        for (int i = 0; i <= kSteps; ++i) {
+            float xCoord = xStart + ((float)i / (float)kSteps) * (xEnd - xStart);
+            float tRaw = xCoord / 100.0f;
+            float px, py, dx, dy, len;
+            if (tRaw < 0.0f) {
+                px = x0 + (dx0 / l0) * tRaw * rootLen;
+                py = y0 + (dy0 / l0) * tRaw * rootLen;
+                dx = dx0; dy = dy0; len = l0;
+            } else if (tRaw > 1.0f) {
+                px = x1 + (dx1 / l1) * (tRaw - 1.0f) * rootLen;
+                py = y1 + (dy1 / l1) * (tRaw - 1.0f) * rootLen;
+                dx = dx1; dy = dy1; len = l1;
+            } else {
+                evalCurve(tRaw, px, py, dx, dy, len);
+            }
+            float nx = -dy / len, ny = dx / len;
+            samples.push_back({ { px + nx * halfSpan, py + ny * halfSpan },
+                                { px - nx * halfSpan, py - ny * halfSpan }, xCoord });
+        }
+        drawStripMeshPartTexture(g, tex, samples, partwarp::TAIL_UV);
+    }
+
     static void drawDecorations(Gdiplus::Graphics& g, float seatX, float seatY, Pt head, const CatPhysics& physics, const SkinSpec& skin,
                                 const Pt* neckOverride = nullptr, const Pt* tailTipOverride = nullptr, int anchorMask = 0xF) {
         using namespace Gdiplus;
@@ -3186,6 +3988,14 @@ private:
     static void drawFrontPaws(Gdiplus::Graphics& g, float seatX, float seatY, float breath, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
         Pt lPos = physics.leftPaw.point();
         Pt rPos = physics.rightPaw.point();
+        const bool gamepad = skin.supportsGamepad() && physics.holdsGamepad();
+        if (gamepad) {
+            const kuropad::Board board(physics.gamepad,physics.time,seatX);
+            const auto left = kuropad::paw(board,physics.gamepad,true,physics.gamepad.leftLift,seatX,seatY);
+            const auto right = kuropad::paw(board,physics.gamepad,false,physics.gamepad.rightLift,seatX,seatY);
+            lPos = {left.x,left.y};
+            rPos = {right.x,right.y};
+        }
 
         float lDist = std::hypot(lPos.x - CatPhysics::LeftPawRest.x, lPos.y - CatPhysics::LeftPawRest.y);
         float rDist = std::hypot(rPos.x - CatPhysics::RightPawRest.x, rPos.y - CatPhysics::RightPawRest.y);
@@ -3223,7 +4033,7 @@ private:
         float idleBotY = std::max(std::max(leftIdleTop.y, rightIdleTop.y) + 14.0f, (seatY + 12.0f + (armLen - 1.0f) * 16.0f) + lieS * 12.0f);
         float elbowFlare = (armLen - 1.0f) * 18.0f;
 
-        if (lDist < 6.0f && !physics.leftPawOnMouse && !physics.leftPawTyping) {
+        if (gamepad ? physics.gamepad.leftLift < 0.055f : (lDist < 6.0f && !physics.leftPawOnMouse && !physics.leftPawTyping)) {
             if (lieS < 0.78f) {
                 auto drawLeftIdle = [&](Gdiplus::Graphics& lg) {
                     drawIdleFrontLeg(lg, leftIdleTop, { seatX - idleBotX, idleBotY }, true, skin, outlineOnly);
@@ -3237,7 +4047,7 @@ private:
             drawLimb(g, leftShoulder, mid, lPos, limbStartW, limbEndW, false, 0.78f, skin, true, outlineOnly);
         }
 
-        if (rDist < 6.0f && !physics.rightPawTyping) {
+        if (gamepad ? physics.gamepad.rightLift < 0.055f : (rDist < 6.0f && !physics.rightPawTyping)) {
             if (lieS < 0.78f) {
                 auto drawRightIdle = [&](Gdiplus::Graphics& lg) {
                     drawIdleFrontLeg(lg, rightIdleTop, { seatX + idleBotX, idleBotY }, false, skin, outlineOnly);
@@ -3265,29 +4075,38 @@ private:
         }
         if (outlineOnly) return;
 
+        GraphicsPath legShape;
+        addQuadBezier(legShape, { top.x + sign * 8.5f, top.y }, { top.x + sign * 9.5f, (top.y + bottom.y) * 0.5f }, { bottom.x + sign * 7.5f, bottom.y - 1.0f });
+        addQuadBezier(legShape, { bottom.x + sign * 7.5f, bottom.y - 1.0f }, { bottom.x + sign * 7.0f, bottom.y + 5.2f }, { bottom.x + sign * 0.8f, bottom.y + 5.2f });
+        addQuadBezier(legShape, { bottom.x + sign * 0.8f, bottom.y + 5.2f }, { bottom.x - sign * 6.2f, bottom.y + 5.2f }, { bottom.x - sign * 6.0f, bottom.y - 1.0f });
+        addQuadBezier(legShape, { bottom.x - sign * 6.0f, bottom.y - 1.0f }, { top.x - sign * 6.5f, (top.y + bottom.y) * 0.5f }, { top.x - sign * 7.0f, top.y + 4.0f });
+        legShape.CloseFigure();
+
         if (skin.colorpoint()) {
-            GraphicsPath lp;
-            addRoundedRect(lp, bottom.x - 7.5f, top.y, 15.0f, bottom.y - top.y + 5.0f, 6.5f);
-            float pad = 10.0f;
-            float span = std::max(1.0f, (bottom.y + 5.0f) - top.y);
-            float total = span + pad * 2.0f;
-            LinearGradientBrush grad(PointF(bottom.x, top.y - pad), PointF(bottom.x, bottom.y + 5.0f + pad), withAlpha(pal.body, 0), withAlpha(pal.points, 255));
-            grad.SetWrapMode(WrapModeTileFlipXY);
-            Color cols[5] = { withAlpha(pal.body, 0), withAlpha(pal.body, 0), withAlpha(pal.pointsMid, 190), withAlpha(pal.points, 255), withAlpha(pal.points, 255) };
-            REAL pos[5] = { 0.0f, pad / total, (pad + span * 0.50f) / total, (pad + span * 0.82f) / total, 1.0f };
-            grad.SetInterpolationColors(cols, pos, 5);
-            g.FillPath(&grad, &lp);
+            const char* armKey = isLeft ? "leftArm" : "rightArm";
+            if (auto ag = skin.partGradients.find(armKey); ag != skin.partGradients.end()) {
+                fillPartGradient(g, &legShape, PointF(top.x, top.y), PointF(bottom.x, bottom.y + 5.0f), ag->second);
+            } else {
+                float pad = 10.0f;
+                float span = std::max(1.0f, (bottom.y + 5.0f) - top.y);
+                float total = span + pad * 2.0f;
+                LinearGradientBrush grad(PointF(bottom.x, top.y - pad), PointF(bottom.x, bottom.y + 5.0f + pad), withAlpha(pal.body, 0), withAlpha(pal.points, 255));
+                grad.SetWrapMode(WrapModeTileFlipXY);
+                Color cols[5] = { withAlpha(pal.body, 0), withAlpha(pal.body, 0), withAlpha(pal.pointsMid, 190), withAlpha(pal.points, 255), withAlpha(pal.points, 255) };
+                REAL pos[5] = { 0.0f, pad / total, (pad + span * 0.50f) / total, (pad + span * 0.82f) / total, 1.0f };
+                grad.SetInterpolationColors(cols, pos, 5);
+                g.FillPath(&grad, &legShape);
+            }
+            if (const SkinPartTexture* armTex = skin.partTexture(armKey)) {
+                GraphicsState acs = g.Save();
+                g.SetClip(&legShape, CombineModeIntersect);
+                drawIdleArmPartTexture(g, *armTex, top, bottom, sign);
+                g.Restore(acs);
+            }
         } else {
-            // Smooth shoulder-fade leg fill so palette.legs shows cleanly on idle sitting legs too
-            // ("idleLegs": "legs"; the built-in coats use "chest" and keep their approved look)
-            GraphicsPath legShape;
-            addQuadBezier(legShape, { top.x + sign * 8.5f, top.y }, { top.x + sign * 9.5f, (top.y + bottom.y) * 0.5f }, { bottom.x + sign * 7.5f, bottom.y - 1.0f });
-            addQuadBezier(legShape, { bottom.x + sign * 7.5f, bottom.y - 1.0f }, { bottom.x + sign * 7.0f, bottom.y + 5.2f }, { bottom.x + sign * 0.8f, bottom.y + 5.2f });
-            addQuadBezier(legShape, { bottom.x + sign * 0.8f, bottom.y + 5.2f }, { bottom.x - sign * 6.2f, bottom.y + 5.2f }, { bottom.x - sign * 6.0f, bottom.y - 1.0f });
-            addQuadBezier(legShape, { bottom.x - sign * 6.0f, bottom.y - 1.0f }, { top.x - sign * 6.5f, (top.y + bottom.y) * 0.5f }, { top.x - sign * 7.0f, top.y + 4.0f });
-            legShape.CloseFigure();
             SkinSpace armSpace = isLeft ? SkinSpace::LeftArm : SkinSpace::RightArm;
             const char* armKey = isLeft ? "leftArm" : "rightArm";
+            const SkinPartTexture* armTex = skin.partTexture(armKey);
             if (auto ag = skin.partGradients.find(armKey); ag != skin.partGradients.end()) {
                 fillPartGradient(g, &legShape, PointF(top.x, top.y), PointF(bottom.x, bottom.y + 5.0f), ag->second);
             } else if (skin.idleLegsTinted) {
@@ -3323,9 +4142,26 @@ private:
                 g.DrawArc(&outPen, bottom.x - 7.2f, bottom.y - 8.7f, 14.4f, 14.4f, 10.0f, 160.0f);
             }
 
-            SolidBrush cuff(col(pal.paws));
-            g.FillRectangle(&cuff, bottom.x-7.5f, bottom.y-13.0f, 15.0f, 13.0f);
-            g.FillEllipse(&cuff, bottom.x-7.5f, bottom.y-5.0f, 15.0f, 10.0f);
+            if (armTex) {
+                GraphicsState acs = g.Save();
+                g.SetClip(&legShape, CombineModeIntersect);
+                drawIdleArmPartTexture(g, *armTex, top, bottom, sign);
+                g.Restore(acs);
+            } else if (auto ag = skin.partGradients.find(armKey); ag != skin.partGradients.end()) {
+                if (!pal.paws.sameAs(ag->second.to)) {
+                    Color cuffCols[3] = { withAlpha(pal.paws, 0), col(pal.paws), col(pal.paws) };
+                    REAL cuffLocs[3] = { 0.58f, 0.78f, 1.0f };
+                    fillClampedLinearGradient(g, &legShape, nullptr, PointF(top.x, top.y), PointF(bottom.x, bottom.y + 5.0f), cuffCols, cuffLocs, 3);
+                }
+            } else if (skin.idleLegsTinted && !pal.paws.sameAs(pal.legs)) {
+                Color cuffCols[3] = { withAlpha(pal.paws, 0), col(pal.paws), col(pal.paws) };
+                REAL cuffLocs[3] = { 0.58f, 0.78f, 1.0f };
+                fillClampedLinearGradient(g, &legShape, nullptr, PointF(top.x, top.y), PointF(bottom.x, bottom.y + 5.0f), cuffCols, cuffLocs, 3);
+            } else {
+                SolidBrush cuff(col(pal.paws));
+                g.FillRectangle(&cuff, bottom.x-7.5f, bottom.y-13.0f, 15.0f, 13.0f);
+                g.FillEllipse(&cuff, bottom.x-7.5f, bottom.y-5.0f, 15.0f, 10.0f);
+            }
         }
         Pen p(isClassicBlackRim(skin) ? blackOutline(190) : col(pal.crease), 1.45f);
         p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
@@ -3461,17 +4297,36 @@ private:
             return;
         }
 
+        const SkinColor& limbPawCol = frontPaw ? pal.paws : (pal.hindPaw.set ? pal.hindPaw : pal.paws);
+        auto drawSmoothPawOverlay = [&](const SkinColor& pawColor, float loc0 = 0.70f, float loc1 = 0.86f) {
+            Region unionReg(&limbPath);
+            GraphicsPath pawPath;
+            pawPath.AddEllipse(pawRect);
+            unionReg.Union(&pawPath);
+            RectF regBounds;
+            unionReg.GetBounds(&regBounds, &g);
+            GraphicsState pcs = g.Save();
+            g.SetClip(&unionReg, CombineModeIntersect);
+            Color cuffCols[3] = { withAlpha(pawColor, 0), col(pawColor), col(pawColor) };
+            REAL cuffLocs[3] = { loc0, loc1, 1.0f };
+            fillClampedLinearGradient(g, nullptr, &regBounds, PointF(start.x, start.y), PointF(end.x, end.y), cuffCols, cuffLocs, 3);
+            g.Restore(pcs);
+        };
+
         if (isTabby(skin)) {
             tabby::drawLimb(g, limbPath, pawRect, start, ctrl, end, startW, endW);
         } else if (!skin.colorpoint()) {
             bool isLeftArm = frontPaw && !outlineOnLeft;
             SkinSpace limbSpace = frontPaw ? (isLeftArm ? SkinSpace::LeftArm : SkinSpace::RightArm) : SkinSpace::HindLeg;
             const char* limbKey = frontPaw ? (isLeftArm ? "leftArm" : "rightArm") : "hindLeg";
+            const SkinPartTexture* limbTex = skin.partTexture(limbKey);
+            float sideSign = isLeftArm ? 1.0f : -1.0f;
             const SkinColor& limbBase = frontPaw ? pal.legs : (pal.hindLeg.set ? pal.hindLeg : pal.legs);
-            const SkinColor& limbPaw = frontPaw ? pal.paws : (pal.hindPaw.set ? pal.hindPaw : pal.paws);
+            const SkinColor& limbPaw = limbPawCol;
+            auto pgIt = skin.partGradients.find(limbKey);
             Color legs = col(limbBase);
             SolidBrush b(legs);
-            if (auto pgIt = skin.partGradients.find(limbKey); pgIt != skin.partGradients.end()) {
+            if (pgIt != skin.partGradients.end()) {
                 fillPartGradient(g, &limbPath, PointF(start.x, start.y), PointF(end.x, end.y), pgIt->second);
             } else if (frontPaw && pal.belly.set && !pal.belly.sameAs(limbBase)) {
                 // White chest fading into the leg colour along the first 30% of the arm.
@@ -3483,7 +4338,6 @@ private:
                 g.FillPath(&gradient,&limbPath);
             } else g.FillPath(&b, &limbPath);
             if (skin.hasPartArt(limbSpace)) {
-                float sideSign = isLeftArm ? 1.0f : -1.0f;
                 auto map = [&](SkinPoint pt) {
                     float t = std::clamp(pt.x / 100.0f, 0.0f, 1.0f);
                     Pt p = quadPoint(start, ctrl, end, t);
@@ -3500,52 +4354,95 @@ private:
                 for (const SkinMark& mk : skin.marks) if (mk.space == limbSpace) drawMark(g, mk, map);
                 g.Restore(cs);
             }
-            if (limbPaw.sameAs(limbBase)) g.FillEllipse(&b, pawRect);
-            else {
-                std::vector<PointF> points; int first = (int)(steps*0.72f);
-                for (int i=first; i<=steps; ++i) points.push_back(leftEdge[i]);
-                for (int i=steps; i>=first; --i) points.push_back(rightEdge[i]);
-                SolidBrush cuff(col(limbPaw));
-                g.FillPolygon(&cuff, points.data(), (INT)points.size()); g.FillEllipse(&cuff, pawRect);
+            if (limbTex) {
+                SolidBrush pawB(col(limbPaw));
+                g.FillEllipse(&pawB, pawRect);
+                GraphicsPath unionClip;
+                unionClip.AddPath(&limbPath, FALSE);
+                unionClip.AddEllipse(pawRect);
+                GraphicsState lcs = g.Save();
+                g.SetClip(&unionClip, CombineModeIntersect);
+                drawLimbPartTexture(g, *limbTex, start, ctrl, end, startW, endW, sideSign);
+                g.Restore(lcs);
+            } else if (pgIt != skin.partGradients.end()) {
+                SolidBrush tipB(col(pgIt->second.to));
+                g.FillEllipse(&tipB, pawRect);
+                if (!limbPaw.sameAs(pgIt->second.to)) {
+                    drawSmoothPawOverlay(limbPaw);
+                }
+            } else if (limbPaw.sameAs(limbBase)) {
+                g.FillEllipse(&b, pawRect);
+            } else {
+                g.FillEllipse(&b, pawRect);
+                drawSmoothPawOverlay(limbPaw);
             }
         } else {
-            // Pad gradient endpoints beyond limb geometry + use WrapModeTileFlipXY so GDI+
-            // NEVER wraps t < 0 shoulder corners around to t = 1.0 dark espresso!
-            float dx = end.x - start.x, dy = end.y - start.y;
-            float span = std::hypot(dx, dy);
-            float ux = (span > 1.0f) ? (dx / span) : 0.0f;
-            float uy = (span > 1.0f) ? (dy / span) : 1.0f;
-            span = std::max(1.0f, span);
-            float padStart = startW + 18.0f;
-            float padEnd = endW + 18.0f;
-            float total = padStart + span + padEnd;
+            bool isLeftArm = frontPaw && !outlineOnLeft;
+            const char* limbKey = frontPaw ? (isLeftArm ? "leftArm" : "rightArm") : "hindLeg";
+            auto pgIt = frontPaw ? skin.partGradients.find(limbKey) : skin.partGradients.end();
+            if (pgIt != skin.partGradients.end()) {
+                GraphicsPath pawPath;
+                pawPath.AddEllipse(pawRect);
+                fillPartGradient(g, &limbPath, PointF(start.x, start.y), PointF(end.x, end.y), pgIt->second);
+                fillPartGradient(g, &pawPath, PointF(start.x, start.y), PointF(end.x, end.y), pgIt->second);
+                if (!limbPawCol.sameAs(pgIt->second.to)) {
+                    drawSmoothPawOverlay(limbPawCol);
+                }
+            } else {
+                // Pad gradient endpoints beyond limb geometry + use WrapModeTileFlipXY so GDI+
+                // NEVER wraps t < 0 shoulder corners around to t = 1.0 dark espresso!
+                float dx = end.x - start.x, dy = end.y - start.y;
+                float span = std::hypot(dx, dy);
+                float ux = (span > 1.0f) ? (dx / span) : 0.0f;
+                float uy = (span > 1.0f) ? (dy / span) : 1.0f;
+                span = std::max(1.0f, span);
+                float padStart = startW + 18.0f;
+                float padEnd = endW + 18.0f;
+                float total = padStart + span + padEnd;
 
-            PointF gStart(start.x - ux * padStart, start.y - uy * padStart);
-            PointF gEnd(end.x + ux * padEnd, end.y + uy * padEnd);
+                PointF gStart(start.x - ux * padStart, start.y - uy * padStart);
+                PointF gEnd(end.x + ux * padEnd, end.y + uy * padEnd);
 
-            LinearGradientBrush grad(gStart, gEnd, withAlpha(pal.body, 0), withAlpha(pal.points, 255));
-            grad.SetWrapMode(WrapModeTileFlipXY);
-            Color cols[6] = {
-                withAlpha(pal.body, 0),
-                withAlpha(pal.body, 0),
-                withAlpha(pal.body, 255),
-                withAlpha(pal.pointsMid, 255),
-                withAlpha(pal.points, 255),
-                withAlpha(pal.points, 255)
-            };
-            REAL pos[6] = {
-                0.0f,
-                padStart / total,
-                (padStart + span * 0.16f) / total,
-                (padStart + span * 0.48f) / total,
-                (padStart + span) / total,
-                1.0f
-            };
-            grad.SetInterpolationColors(cols, pos, 6);
-            g.FillPath(&grad, &limbPath);
+                LinearGradientBrush grad(gStart, gEnd, withAlpha(pal.body, 0), withAlpha(pal.points, 255));
+                grad.SetWrapMode(WrapModeTileFlipXY);
+                Color cols[6] = {
+                    withAlpha(pal.body, 0),
+                    withAlpha(pal.body, 0),
+                    withAlpha(pal.body, 255),
+                    withAlpha(pal.pointsMid, 255),
+                    withAlpha(pal.points, 255),
+                    withAlpha(pal.points, 255)
+                };
+                REAL pos[6] = {
+                    0.0f,
+                    padStart / total,
+                    (padStart + span * 0.16f) / total,
+                    (padStart + span * 0.48f) / total,
+                    (padStart + span * 0.78f) / total,
+                    1.0f
+                };
+                grad.SetInterpolationColors(cols, pos, 6);
+                g.FillPath(&grad, &limbPath);
 
-            SolidBrush pawBrush(col(pal.paws));
-            g.FillEllipse(&pawBrush, pawRect);
+                if (limbPawCol.sameAs(pal.points)) {
+                    SolidBrush pawBrush(col(limbPawCol));
+                    g.FillEllipse(&pawBrush, pawRect);
+                } else {
+                    SolidBrush pawBrush(col(pal.points));
+                    g.FillEllipse(&pawBrush, pawRect);
+                    drawSmoothPawOverlay(limbPawCol);
+                }
+            }
+
+            if (const SkinPartTexture* limbTex = skin.partTexture(limbKey)) {
+                GraphicsPath unionClip;
+                unionClip.AddPath(&limbPath, FALSE);
+                unionClip.AddEllipse(pawRect);
+                GraphicsState lcs = g.Save();
+                g.SetClip(&unionClip, CombineModeIntersect);
+                drawLimbPartTexture(g, *limbTex, start, ctrl, end, startW, endW, isLeftArm ? 1.0f : -1.0f);
+                g.Restore(lcs);
+            }
 
             const auto& outerEdge = outlineOnLeft ? rightEdge : leftEdge;
             Pen op(colMul(lineCol, 0.72f), 1.25f);
@@ -3921,18 +4818,23 @@ private:
         return bmp;
     }
 
-    static void drawBeagleSprite(Gdiplus::Graphics& g, Gdiplus::Bitmap* atlas, beagle_atlas::SpriteId id,
-                                 float cx, float cy, float sc, float rotRad = 0.0f, bool flipX = false) {
+    static void drawBeagleSpritePivot(Gdiplus::Graphics& g, Gdiplus::Bitmap* atlas, beagle_atlas::SpriteId id,
+                                      float px, float py, float ax, float ay, float sc, float rotRad = 0.0f, bool flipX = false) {
         if (!atlas) return;
         const beagle_atlas::Rect& r = beagle_atlas::kRects[id];
         float dw = r.w * sc, dh = r.h * sc;
         Gdiplus::GraphicsState st = g.Save();
-        g.TranslateTransform(cx, cy);
+        g.TranslateTransform(px, py);
         if (rotRad != 0.0f) g.RotateTransform(rotRad * 57.29578f);
         if (flipX) g.ScaleTransform(-1.0f, 1.0f);
-        g.DrawImage(atlas, Gdiplus::RectF(-dw * 0.5f, -dh * 0.5f, dw, dh),
+        g.DrawImage(atlas, Gdiplus::RectF(-dw * ax, -dh * ay, dw, dh),
                     (Gdiplus::REAL)r.x, (Gdiplus::REAL)r.y, (Gdiplus::REAL)r.w, (Gdiplus::REAL)r.h, Gdiplus::UnitPixel);
         g.Restore(st);
+    }
+
+    static void drawBeagleSprite(Gdiplus::Graphics& g, Gdiplus::Bitmap* atlas, beagle_atlas::SpriteId id,
+                                 float cx, float cy, float sc, float rotRad = 0.0f, bool flipX = false) {
+        drawBeagleSpritePivot(g, atlas, id, cx, cy, 0.5f, 0.5f, sc, rotRad, flipX);
     }
 
     static void drawBeagleScene(Gdiplus::Graphics& g, const CatPhysics& physics, const SkinSpec& skin,
@@ -4000,7 +4902,7 @@ private:
                                         mouseBodyColor, kbBevelColor, mouseWheelColor, glowBaseColor, ink, catLW, physics.mousePressMiddle.value);
                 }
                 drawDouniV2Keyboard(lg, physics, kbDeckColor, kbBevelColor, kbKeyColor, kbAccentColor, glowBaseColor,
-                                    settings.keyboardMarquee, ink, kbLW, impY, impT);
+                                    settings.showsKeyboardMarquee(), ink, kbLW, impY, impT);
                 lg.Restore(gs);
             });
         };
@@ -4008,75 +4910,80 @@ private:
         Gdiplus::Bitmap* atlas = getBeagleAtlasBitmap();
         if (!atlas) { if (scruffS < 0.50f) drawV2DeskOnly(1.0f, 0.0f); return; }
 
-        const float S = 0.56f;
-        const float SB = 1.48f;
+        const float S = 0.58f;
+        const float SB = 1.76f;
+        const float pawScale = 1.52f;
         float gazeX = std::clamp(physics.eyeGaze.point().x, -1.0f, 1.0f) * 4.5f;
         float gazeY = std::clamp(physics.eyeGaze.point().y, -1.0f, 1.0f) * 3.5f;
         bool blinking = physics.blinkProgress() > 0.55f;
 
-        auto drawFace = [&](float hx, float hy, float sc, int mode) {
+        auto drawFace = [&](Graphics& dg, float hx, float hy, float sc, int mode) {
             float gx = gazeX * sc, gy = gazeY * sc;
             if (mode == 3) {
-                drawBeagleSprite(g, atlas, SP_EYE_CLOSED, hx - 42*sc, hy + 24*sc, sc);
-                drawBeagleSprite(g, atlas, SP_EYE_CLOSED, hx + 26*sc, hy + 28*sc, sc, 0, true);
-                drawBeagleSprite(g, atlas, SP_NOSE, hx - 12*sc, hy + 46*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_CLOSED, hx - 54*sc, hy + 18*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_CLOSED, hx + 24*sc, hy + 28*sc, sc, 0, true);
+                drawBeagleSprite(dg, atlas, SP_NOSE, hx - 28*sc, hy + 50*sc, sc);
                 float bubSc = sc * (0.88f + 0.18f * std::sin(t * 2.2f));
-                drawBeagleSprite(g, atlas, SP_BUBBLE, hx + 5*sc, hy + 54*sc, bubSc);
+                drawBeagleSprite(dg, atlas, SP_BUBBLE, hx - 1*sc, hy + 51*sc, bubSc);
                 return;
             }
             if (blinking && mode != 2 && mode != 4) {
-                drawBeagleSprite(g, atlas, SP_EYE_CLOSED, hx - 40*sc, hy + 22*sc, sc);
-                drawBeagleSprite(g, atlas, SP_EYE_CLOSED, hx + 26*sc, hy + 26*sc, sc, 0, true);
-                drawBeagleSprite(g, atlas, SP_NOSE, hx - 10*sc, hy + 44*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_CLOSED, hx - 54*sc, hy + 16*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_CLOSED, hx + 26*sc, hy + 26*sc, sc, 0, true);
+                drawBeagleSprite(dg, atlas, SP_NOSE, hx - 28*sc, hy + 50*sc, sc);
                 return;
             }
             if (mode == 2) {
-                drawBeagleSprite(g, atlas, SP_ANGRY_FRAME_R, hx - 38*sc, hy + 18*sc, sc);
-                drawBeagleSprite(g, atlas, SP_ANGRY_FRAME_L, hx + 28*sc, hy + 24*sc, sc);
-                drawBeagleSprite(g, atlas, SP_PUPIL_L, hx - 38*sc + gx*0.6f, hy + 22*sc + gy*0.6f, sc);
-                drawBeagleSprite(g, atlas, SP_PUPIL_R, hx + 28*sc + gx*0.6f, hy + 28*sc + gy*0.6f, sc);
-                drawBeagleSprite(g, atlas, SP_NOSE, hx - 10*sc, hy + 46*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_ANGRY_FRAME_R, hx - 55*sc, hy + 17*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_ANGRY_FRAME_L, hx + 29*sc, hy + 29*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_PUPIL_R, hx - 54*sc + gx*0.6f, hy + 16*sc + gy*0.6f, sc);
+                drawBeagleSprite(dg, atlas, SP_PUPIL_L, hx + 29*sc + gx*0.6f, hy + 27*sc + gy*0.6f, sc);
+                drawBeagleSprite(dg, atlas, SP_NOSE, hx - 28*sc, hy + 50*sc, sc);
                 float pulse = 1.0f + std::sin(t * 14.0f) * 0.10f;
-                drawBeagleSprite(g, atlas, SP_ANGER_MARK, hx + 36*sc, hy - 44*sc, sc * pulse);
-                drawBeagleSprite(g, atlas, SP_SWEAT, hx - 44*sc, hy - 36*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_ANGER_MARK, hx + 40*sc, hy - 41*sc, sc * pulse);
+                if ((((int)std::floor(t * 2.6f)) & 1) == 0) {
+                    drawBeagleSprite(dg, atlas, SP_SWEAT_1, hx - 40*sc, hy - 51*sc, sc);
+                } else {
+                    drawBeagleSprite(dg, atlas, SP_SWEAT, hx - 53*sc, hy - 43*sc, sc);
+                }
                 return;
             }
-            drawBeagleSprite(g, atlas, SP_EYE_FRAME_L, hx - 38*sc, hy + 16*sc, sc);
-            drawBeagleSprite(g, atlas, SP_EYE_FRAME_R, hx + 28*sc, hy + 22*sc, sc);
-            drawBeagleSprite(g, atlas, SP_PUPIL_L, hx - 38*sc + gx, hy + 18*sc + gy, sc);
-            drawBeagleSprite(g, atlas, SP_PUPIL_R, hx + 28*sc + gx, hy + 24*sc + gy, sc);
+            drawBeagleSprite(dg, atlas, SP_EYE_FRAME_R, hx - 55*sc, hy + 16*sc, sc);
+            drawBeagleSprite(dg, atlas, SP_EYE_FRAME_L, hx + 29*sc, hy + 28*sc, sc);
+            drawBeagleSprite(dg, atlas, SP_PUPIL_R, hx - 54*sc + gx, hy + 15*sc + gy, sc);
+            drawBeagleSprite(dg, atlas, SP_PUPIL_L, hx + 29*sc + gx, hy + 26*sc + gy, sc);
             if (mode == 1) {
-                drawBeagleSprite(g, atlas, SP_EYE_HI, hx - 36*sc + gx*0.5f, hy + 12*sc + gy*0.5f, sc);
-                drawBeagleSprite(g, atlas, SP_EYE_HI, hx + 30*sc + gx*0.5f, hy + 18*sc + gy*0.5f, sc);
-                drawBeagleSprite(g, atlas, SP_BLUSH, hx - 60*sc, hy + 44*sc, sc);
-                drawBeagleSprite(g, atlas, SP_BLUSH, hx + 42*sc, hy + 48*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_HI, hx - 52*sc + gx*0.5f, hy + 8*sc + gy*0.5f, sc);
+                drawBeagleSprite(dg, atlas, SP_EYE_HI, hx + 30*sc + gx*0.5f, hy + 18*sc + gy*0.5f, sc);
+                drawBeagleSprite(dg, atlas, SP_BLUSH, hx - 80*sc, hy + 39*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_BLUSH, hx + 43*sc, hy + 54*sc, sc);
             } else if (mode == 4) {
-                drawBeagleSprite(g, atlas, SP_LIFT_EYE_HI, hx - 36*sc + gx*0.4f, hy + 16*sc + gy*0.4f, sc);
-                drawBeagleSprite(g, atlas, SP_LIFT_EYE_HI, hx + 30*sc + gx*0.4f, hy + 22*sc + gy*0.4f, sc);
-                drawBeagleSprite(g, atlas, SP_SWEAT, hx - 44*sc, hy - 36*sc, sc);
+                drawBeagleSprite(dg, atlas, SP_LIFT_EYE_HI, hx - 53*sc + gx*0.4f, hy + 15*sc + gy*0.4f, sc);
+                drawBeagleSprite(dg, atlas, SP_LIFT_EYE_HI, hx + 29*sc + gx*0.4f, hy + 26*sc + gy*0.4f, sc);
             }
-            drawBeagleSprite(g, atlas, SP_NOSE, hx - 10*sc, hy + 44*sc, sc);
+            drawBeagleSprite(dg, atlas, SP_NOSE, hx - 28*sc, hy + 50*sc, sc);
         };
 
         if (scruffS > 0.35f) {
             drawV2DeskOnly(1.0f - smoothstep(0.0f, 0.48f, scruffS), scruffS * 28.0f);
             float swing = std::clamp(physics.scruffSwing.value, -0.5f, 0.5f);
-            float hx = seatX - 10.0f + swing * 18.0f;
-            float hy = 132.0f + std::sin(t * 3.0f) * 3.5f;
-            float wag = std::sin(t * 11.0f) * 0.24f;
-            float legSwing = std::sin(t * 7.5f) * 0.18f + swing * 0.45f;
+            float hx = seatX - 18.0f;
+            float hy = 134.0f;
+            float wag = std::sin(t * 10.5f) * 0.26f;
+            float legSwing = std::sin(t * 6.8f) * 0.20f + swing * 0.35f;
+            float earSwing = std::sin(t * 4.5f) * 0.06f - swing * 0.16f;
             GraphicsState st = g.Save();
             g.TranslateTransform(hx, hy);
-            g.RotateTransform(swing * 0.25f * 57.29578f);
-            drawBeagleSprite(g, atlas, SP_LIFT_TAIL, 124*S, -34*S, S, wag);
-            drawBeagleSprite(g, atlas, SP_LIFT_HIND_PAW, 82*S, 86*S, S, -legSwing * 0.8f);
-            drawBeagleSprite(g, atlas, SP_LIFT_BODY, 34*S, 26*S, S);
-            drawBeagleSprite(g, atlas, SP_LIFT_FRONT_PAW, -52*S, 92*S, S, legSwing);
-            drawBeagleSprite(g, atlas, SP_LIFT_FRONT_PAW, 18*S, 100*S, S, -legSwing * 0.9f);
-            drawBeagleSprite(g, atlas, SP_EAR_L, -74*S, 12*S, S, -swing * 0.35f + std::sin(t * 5.0f) * 0.05f);
+            drawBeagleSpritePivot(g, atlas, SP_LIFT_TAIL, 144*S, 5*S, 0.16f, 0.86f, S, wag);
+            drawBeagleSpritePivot(g, atlas, SP_LIFT_HIND_PAW, 64*S, 39*S, 0.5f, 0.10f, S, -legSwing * 0.85f);
+            drawBeagleSprite(g, atlas, SP_LIFT_BODY, 50*S, 15*S, S);
+            drawBeagleSpritePivot(g, atlas, SP_LIFT_HIND_PAW, 122*S, 47*S, 0.5f, 0.10f, S, legSwing * 0.85f);
+            drawBeagleSpritePivot(g, atlas, SP_LIFT_FRONT_PAW, -39*S, 42*S, 0.5f, 0.10f, S, legSwing);
+            drawBeagleSpritePivot(g, atlas, SP_LIFT_FRONT_PAW, 40*S, 42*S, 0.5f, 0.10f, S, -legSwing * 0.92f);
+            drawBeagleSpritePivot(g, atlas, SP_EAR_R, -70*S, -61*S, 0.5f, 0.10f, S, 0.11f + earSwing);
             drawBeagleSprite(g, atlas, SP_HEAD, 0, 0, S);
-            drawFace(0, 0, S, 4);
-            drawBeagleSprite(g, atlas, SP_EAR_R, 86*S, 22*S, S, -swing * 0.35f - std::sin(t * 5.0f) * 0.05f);
+            drawFace(g, 0, 0, S, 4);
+            drawBeagleSpritePivot(g, atlas, SP_EAR_L, 79*S, -49*S, 0.5f, 0.10f, S, 0.06f - earSwing);
             g.Restore(st);
             if (physics.musicIntensity > 0.01f) drawMusicHeadphones(g, { hx, hy }, physics, eyeTheme, skin);
             return;
@@ -4084,20 +4991,17 @@ private:
         if (sleepS > 0.45f) {
             drawV2DeskOnly(1.0f - smoothstep(0.45f, 0.80f, sleepS), smoothstep(0.45f, 0.80f, sleepS) * 34.0f);
             float slAlpha = smoothstep(0.45f, 0.65f, sleepS);
-            float hx = seatX - 24.0f, hy = 178.0f + breath * 0.7f;
+            float hx = seatX - 30.0f, hy = 176.0f + breath * 0.7f;
             drawWithRectLayerAlpha(g, 0.0f, 0.0f, 360.0f, 320.0f, slAlpha, [&](Graphics& lg) {
-                drawBeagleSprite(lg, atlas, SP_SLEEP_TAIL, hx + 158*S, hy + 44*S, S, std::sin(t * 1.8f) * 0.08f);
-                drawBeagleSprite(lg, atlas, SP_SLEEP_HIND_PAW, hx + 104*S, hy + 68*S, S);
-                drawBeagleSprite(lg, atlas, SP_SLEEP_BODY, hx + 54*S, hy + 22*S + breath * 0.35f, S);
-                drawBeagleSprite(lg, atlas, SP_SLEEP_EAR_L, hx - 68*S, hy + 12*S, S);
-                drawBeagleSprite(lg, atlas, SP_SLEEP_FRONT_PAW, hx - 74*S, hy + 72*S, S);
+                drawBeagleSpritePivot(lg, atlas, SP_SLEEP_TAIL, hx + 132*S, hy + 19*S, 0.12f, 0.32f, S, std::sin(t * 1.8f) * 0.08f);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_HIND_PAW, hx + 144*S, hy + 62*S, S);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_BODY, hx + 49*S, hy + 12*S + breath * 0.35f, S);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_EAR_R, hx - 68*S, hy - 8*S, S);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_FRONT_PAW, hx - 80*S, hy + 68*S, S);
                 drawBeagleSprite(lg, atlas, SP_HEAD, hx, hy, S);
-                drawBeagleSprite(lg, atlas, SP_EYE_CLOSED, hx - 42*S, hy + 24*S, S);
-                drawBeagleSprite(lg, atlas, SP_EYE_CLOSED, hx + 26*S, hy + 28*S, S, 0, true);
-                drawBeagleSprite(lg, atlas, SP_NOSE, hx - 12*S, hy + 46*S, S);
-                drawBeagleSprite(lg, atlas, SP_BUBBLE, hx + 5*S, hy + 54*S, S * (0.88f + 0.18f * std::sin(t * 2.2f)));
-                drawBeagleSprite(lg, atlas, SP_SLEEP_EAR_R, hx + 70*S, hy + 18*S, S);
-                drawBeagleSprite(lg, atlas, SP_SLEEP_FRONT_PAW, hx + 18*S, hy + 74*S, S);
+                drawFace(lg, hx, hy, S, 3);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_EAR_L, hx + 70*S, hy + 13*S, S);
+                drawBeagleSprite(lg, atlas, SP_SLEEP_FRONT_PAW, hx + 38*S, hy + 78*S, S);
             });
             if (physics.musicIntensity > 0.01f) drawMusicHeadphones(g, { hx, hy }, physics, eyeTheme, skin);
             return;
@@ -4106,13 +5010,13 @@ private:
         auto drawBeagleV2Paw = [&](Pt sh, Pt tip) {
             float dx = tip.x - sh.x, dy = tip.y - sh.y;
             float dist = std::max(60.0f, std::hypot(dx, dy));
-            float lenScale = std::clamp(dist / (104.0f * SB), 0.76f, 1.62f);
+            float lenScale = std::clamp(dist / (104.0f * pawScale), 0.72f, 1.24f);
             float angle = std::atan2(dy, dx);
             GraphicsState ps = g.Save();
             g.TranslateTransform(tip.x, tip.y);
             g.RotateTransform((angle - 3.14159265f) * 57.29578f);
             g.ScaleTransform(lenScale, 1.0f);
-            drawBeagleSprite(g, atlas, SP_PAW, 52.0f * SB, 0.0f, SB);
+            drawBeagleSprite(g, atlas, SP_PAW, 52.0f * pawScale, 0.0f, pawScale);
             g.Restore(ps);
         };
 
@@ -4136,27 +5040,23 @@ private:
 
         {
             GraphicsState hs = g.Save();
-            g.TranslateTransform(582.0f + angerShakeX, 248.0f + headBobY);
+            g.TranslateTransform(562.0f + angerShakeX, 236.0f + headBobY);
             g.RotateTransform(headTiltRad * 57.29578f);
-            drawBeagleSprite(g, atlas, SP_BODY, 14*SB, 92*SB, SB);
-            drawBeagleSprite(g, atlas, SP_EAR_L, -74*SB, 12*SB, SB, earBob);
-            drawBeagleSprite(g, atlas, SP_HEAD, 0, 0, SB);
-            drawFace(0, 0, SB, faceMode);
-            drawBeagleSprite(g, atlas, SP_EAR_R, 86*SB, 22*SB, SB, -earBob);
+            drawBeagleSprite(g, atlas, SP_BODY, 12*SB, 98*SB, SB);
             g.Restore(hs);
         }
 
         drawDouniV2Keyboard(g, physics, kbDeckColor, kbBevelColor, kbKeyColor, kbAccentColor, glowBaseColor,
-                            settings.keyboardMarquee, ink, kbLW, impY, impT);
+                            settings.showsKeyboardMarquee(), ink, kbLW, impY, impT);
 
         Pt lTarget = { physics.douniLeftKeyTarget.point().x + impT * 10.0f, physics.douniLeftKeyTarget.point().y + impY * 8.5f };
         Pt leftToolTarget = isTablet
             ? Pt{ v2Nib.x + 14.0f, v2Nib.y - 12.0f + tabletPress * 5.0f }
             : Pt{ mouseCenter.x + 10.0f, mouseCenter.y - 2.0f + mousePress * 8.0f };
-        Pt lIdleSh = { 468.0f, 344.0f }, lIdleTip = { 242.0f, 346.0f };
-        Pt lSlamSh = { 468.0f, 350.0f }, lSlamTip = lTarget;
-        Pt lHighSh = { 468.0f, 302.0f }, lHighTip = { 258.0f, 248.0f };
-        Pt lMouseSh = { 468.0f, 326.0f }, lMouseTip = leftToolTarget;
+        Pt lIdleSh = { 458.0f, 344.0f }, lIdleTip = { 242.0f, 346.0f };
+        Pt lSlamSh = { 458.0f, 350.0f }, lSlamTip = lTarget;
+        Pt lHighSh = { 458.0f, 302.0f }, lHighTip = { 258.0f, 248.0f };
+        Pt lMouseSh = { 458.0f, 326.0f }, lMouseTip = leftToolTarget;
         float lTypT = std::clamp(std::fabs(leftPose), 0.0f, 1.05f);
         Pt lTypSh = leftPose >= 0.0f ? lerpPt(lIdleSh, lHighSh, lTypT) : lerpPt(lIdleSh, lSlamSh, lTypT);
         Pt lTypTip = leftPose >= 0.0f ? lerpPt(lIdleTip, lHighTip, lTypT) : lerpPt(lIdleTip, lSlamTip, lTypT);
@@ -4175,18 +5075,36 @@ private:
             });
         }
 
+        {
+            GraphicsState hs = g.Save();
+            g.TranslateTransform(562.0f + angerShakeX, 236.0f + headBobY);
+            g.RotateTransform(headTiltRad * 57.29578f);
+            drawBeagleSpritePivot(g, atlas, SP_EAR_R, -70*SB, -61*SB, 0.5f, 0.10f, SB, earBob);
+            drawBeagleSprite(g, atlas, SP_HEAD, 0, 0, SB);
+            drawFace(g, 0, 0, SB, faceMode);
+            g.Restore(hs);
+        }
+
         Pt rTarget = { physics.douniRightKeyTarget.point().x + impT * 10.0f, physics.douniRightKeyTarget.point().y + impY * 8.5f };
-        Pt rIdleSh = { 616.0f, 374.0f }, rIdleTip = { 410.0f, 368.0f };
-        Pt rSlamSh = { 604.0f, 372.0f }, rSlamTip = rTarget;
-        Pt rHighSh = { 622.0f, 356.0f }, rHighTip = { 422.0f, 294.0f };
+        Pt rIdleSh = { 588.0f, 374.0f }, rIdleTip = { 408.0f, 368.0f };
+        Pt rSlamSh = { 576.0f, 372.0f }, rSlamTip = rTarget;
+        Pt rHighSh = { 594.0f, 356.0f }, rHighTip = { 422.0f, 294.0f };
         float rTypT = std::clamp(std::fabs(rightPose), 0.0f, 1.05f);
         Pt rSh = rightPose >= 0.0f ? lerpPt(rIdleSh, rHighSh, rTypT) : lerpPt(rIdleSh, rSlamSh, rTypT);
         Pt rTip = rightPose >= 0.0f ? lerpPt(rIdleTip, rHighTip, rTypT) : lerpPt(rIdleTip, rSlamTip, rTypT);
         drawBeagleV2Paw(rSh, rTip);
 
+        {
+            GraphicsState hs = g.Save();
+            g.TranslateTransform(562.0f + angerShakeX, 236.0f + headBobY);
+            g.RotateTransform(headTiltRad * 57.29578f);
+            drawBeagleSpritePivot(g, atlas, SP_EAR_L, 91*SB, -41*SB, 0.5f, 0.10f, SB, -earBob);
+            g.Restore(hs);
+        }
+
         g.Restore(v2st);
         if (physics.musicIntensity > 0.01f) {
-            drawMusicHeadphones(g, { deskTx + (582.0f + angerShakeX) * deskV2Scale, deskTy + (248.0f + headBobY) * deskV2Scale }, physics, eyeTheme, skin);
+            drawMusicHeadphones(g, { deskTx + (562.0f + angerShakeX) * deskV2Scale, deskTy + (236.0f + headBobY) * deskV2Scale }, physics, eyeTheme, skin);
         }
     }
 
@@ -6887,24 +7805,13 @@ private:
                 } else if (auto pgIt = skin.partGradients.find(limbKey); pgIt != skin.partGradients.end()) {
                     fillPartGradient(lg, &fillP, PointF(limb.root.x, limb.root.y), PointF(limb.tip.x, limb.tip.y), pgIt->second);
                 } else if (!limb.isBehindBody) {
-                    const SkinColor& legC = pal.legs;
-                    const SkinColor& pawC = pal.paws;
-                    if (pal.belly.set && !pal.belly.sameAs(legC)) {
-                        if (!pawC.sameAs(legC)) {
-                            Color cols[4] = { col(pal.belly), col(legC), col(legC), col(pawC) };
-                            REAL locs[4] = { 0.0f, 0.30f, 0.68f, 0.84f };
-                            fillClampedLinearGradient(lg, &fillP, nullptr, PointF(limb.root.x, limb.root.y), PointF(limb.tip.x, limb.tip.y), cols, locs, 4);
-                        } else {
-                            Color cols[2] = { col(pal.belly), col(legC) };
-                            REAL locs[2] = { 0.0f, 0.30f };
-                            fillClampedLinearGradient(lg, &fillP, nullptr, PointF(limb.root.x, limb.root.y), PointF(limb.tip.x, limb.tip.y), cols, locs, 2);
-                        }
-                    } else if (!pawC.sameAs(legC)) {
-                        Color cols[3] = { col(legC), col(legC), col(pawC) };
-                        REAL locs[3] = { 0.0f, 0.68f, 0.84f };
+                    // Match seated drawIdleFrontLeg 1:1 (transparent shoulder fade into legs, then arm marks, then paw cuff)
+                    if (skin.idleLegsTinted) {
+                        Color cols[3] = { withAlpha(pal.legs, 0), col(pal.legs), col(pal.legs) };
+                        REAL locs[3] = { 0.04f, 0.32f, 1.0f };
                         fillClampedLinearGradient(lg, &fillP, nullptr, PointF(limb.root.x, limb.root.y), PointF(limb.tip.x, limb.tip.y), cols, locs, 3);
                     } else {
-                        SolidBrush legBrush(col(legC));
+                        SolidBrush legBrush(col(pal.belly.set ? pal.belly : pal.body));
                         lg.FillPath(&legBrush, &fillP);
                     }
                 } else {
@@ -6934,6 +7841,51 @@ private:
                     for (const SkinRegion& region : skin.regions) if (region.space == limbSpace) drawRegion(lg, region, armMap);
                     for (const SkinMark& mark : skin.marks) if (mark.space == limbSpace) drawMark(lg, mark, armMap);
                     lg.Restore(as);
+                }
+
+                const SkinPartTexture* dragLimbTex = !isDazed ? skin.partTexture(limbKey) : nullptr;
+                if (dragLimbTex) {
+                    float dx = limb.tip.x - limb.root.x, dy = limb.tip.y - limb.root.y;
+                    float spanEst = std::max(10.0f, std::hypot(dx, dy));
+                    float ux = dx / spanEst, uy = dy / spanEst;
+                    float sign = (limb.armDir != 0) ? (float)limb.armDir : ((limb.bendX < 0.0f) ? -1.0f : 1.0f);
+                    constexpr int kSteps = 12;
+                    std::vector<partwarp::StripSample> samples;
+                    samples.reserve(kSteps + 1);
+                    for (int i = 0; i <= kSteps; ++i) {
+                        float xCoord = partwarp::LIMB_UV.x0 + ((float)i / (float)kSteps) * (partwarp::LIMB_UV.x1 - partwarp::LIMB_UV.x0);
+                        float tRaw = xCoord / 100.0f;
+                        float tC = std::clamp(tRaw, 0.0f, 1.0f);
+                        float omt = 1.0f - tC;
+                        float lx = omt * omt * geo.p0L.x + 2.0f * omt * tC * geo.midL.x + tC * tC * geo.p1L.x;
+                        float ly = omt * omt * geo.p0L.y + 2.0f * omt * tC * geo.midL.y + tC * tC * geo.p1L.y;
+                        float rx = omt * omt * geo.p0R.x + 2.0f * omt * tC * geo.midR.x + tC * tC * geo.p1R.x;
+                        float ry = omt * omt * geo.p0R.y + 2.0f * omt * tC * geo.midR.y + tC * tC * geo.p1R.y;
+                        if (tRaw < 0.0f) {
+                            float ex = ux * tRaw * spanEst, ey = uy * tRaw * spanEst;
+                            lx += ex; ly += ey; rx += ex; ry += ey;
+                        } else if (tRaw > 1.0f) {
+                            float ex = ux * (tRaw - 1.0f) * spanEst, ey = uy * (tRaw - 1.0f) * spanEst;
+                            lx += ex; ly += ey; rx += ex; ry += ey;
+                        }
+                        float cx = (lx + rx) * 0.5f, cy = (ly + ry) * 0.5f;
+                        float hx = (rx - lx) * 0.5f * 1.4f, hy = (ry - ly) * 0.5f * 1.4f;
+                        samples.push_back({ { cx + hx * sign, cy + hy * sign },
+                                            { cx - hx * sign, cy - hy * sign }, xCoord });
+                    }
+                    GraphicsState dls = lg.Save();
+                    lg.SetClip(&fillP, CombineModeIntersect);
+                    drawStripMeshPartTexture(lg, *dragLimbTex, samples, partwarp::LIMB_UV);
+                    lg.Restore(dls);
+                }
+
+                // Seated-consistent paw cuff overlay AFTER arm marks (matches drawIdleFrontLeg cuff order!)
+                if (!dragLimbTex && !isDazed && !isTabby(skin) && !skin.colorpoint() && !limb.isBehindBody &&
+                    skin.partGradients.find(limbKey) == skin.partGradients.end() &&
+                    !pal.paws.sameAs(pal.legs)) {
+                    Color cuffCols[3] = { withAlpha(pal.paws, 0), col(pal.paws), col(pal.paws) };
+                    REAL cuffLocs[3] = { 0.74f, 0.85f, 1.0f };
+                    fillClampedLinearGradient(lg, &fillP, nullptr, PointF(limb.root.x, limb.root.y), PointF(limb.tip.x, limb.tip.y), cuffCols, cuffLocs, 3);
                 }
 
                 Pen limbPen(limbInk, isBlackRim ? 1.15f : 1.2f);
@@ -7020,7 +7972,8 @@ private:
                             lg.DrawLine(&ringPen, evalTailPt(t0), evalTailPt(t0 + 0.09f));
                         }
                     }
-                    if (!isDazed && pal.tailTip.set) {
+                    const SkinPartTexture* dragTailTex = !isDazed ? skin.partTexture("tail") : nullptr;
+                    if (!dragTailTex && !isDazed && pal.tailTip.set) {
                         // Tail tip = last 22% of the tail curve (de Casteljau split at t = 0.78, same as drawTail's
                         // idle tip). A straight chord only touches the curve at the tip and cuts across the bend, so the
                         // colour ended up outside the silhouette on the convex side and left fur showing on the inside.
@@ -7030,6 +7983,21 @@ private:
                         Pen tipPen(col(pal.tailTip), tailW);
                         setRound(tipPen);
                         lg.DrawBezier(&tipPen, PointF(ts.x, ts.y), PointF(te.x, te.y), PointF(tq.x, tq.y), PointF(tailTip.x, tailTip.y));
+                    }
+                    if (dragTailTex) {
+                        GraphicsPath tailOutline;
+                        tailOutline.AddBezier(PointF(tailRoot.x, tailRoot.y), PointF(tailC1.x, tailC1.y), PointF(tailC2.x, tailC2.y), PointF(tailTip.x, tailTip.y));
+                        tailOutline.Widen(&tailPen);
+                        GraphicsState tcs = lg.Save();
+                        lg.SetClip(&tailOutline, CombineModeIntersect);
+                        TailCurve tc{};
+                        tc.root = PointF(tailRoot.x, tailRoot.y);
+                        tc.c1 = PointF(tailC1.x, tailC1.y);
+                        tc.c2 = PointF(tailC2.x, tailC2.y);
+                        tc.tip = PointF(tailTip.x, tailTip.y);
+                        tc.thickness = skin.shape.tailThickness;
+                        drawTailPartTexture(lg, *dragTailTex, tc, 0.0f, 1.0f, skin.shape.tailThickness);
+                        lg.Restore(tcs);
                     }
                 }
             }
@@ -7203,6 +8171,46 @@ private:
                             }
                         }
                     }
+                    const SkinPartTexture* dragHeadTex = skin.partTexture("head");
+                    if (const SkinPartTexture* bodyTex = skin.partTexture("body")) {
+                        GraphicsState bsState = lg.Save();
+                        GraphicsPath bodySide;
+                        jawSide(bodySide, false, skin, headCenter, physics);
+                        if (dragHeadTex) {
+                            Matrix shiftUp(1.0f, 0.0f, 0.0f, 1.0f, 0.0f, -1.5f);
+                            bodySide.Transform(&shiftUp);
+                        }
+                        lg.SetClip(&bodySide, CombineModeIntersect);
+                        std::vector<partwarp::StripSample> samples;
+                        constexpr int kSteps = 12;
+                        samples.reserve(kSteps + 1);
+                        for (int i = 0; i <= kSteps; ++i) {
+                            float y = partwarp::BODY_UV.y0 + ((float)i / (float)kSteps) * (partwarp::BODY_UV.y1 - partwarp::BODY_UV.y0);
+                            PointF lp = dragBodyMap(SkinPoint{ partwarp::BODY_UV.x0, y });
+                            PointF rp = dragBodyMap(SkinPoint{ partwarp::BODY_UV.x1, y });
+                            samples.push_back({ { lp.X, lp.Y }, { rp.X, rp.Y }, y });
+                        }
+                        drawStripMeshPartTexture(lg, *bodyTex, samples, partwarp::BODY_UV, true);
+                        lg.Restore(bsState);
+                    }
+                    if (dragHeadTex) {
+                        bool isDome = skin.headSurface == SkinHeadSurface::Dome;
+                        if (Bitmap* headBmp = warpedHeadDomeBitmap(*dragHeadTex, isDome,
+                                                                   physics.headYaw.value * kurorig::YawPerUnit,
+                                                                   physics.headPitch.value * kurorig::PitchPerUnit)) {
+                            GraphicsState hsState = lg.Save();
+                            GraphicsPath headSide;
+                            jawSide(headSide, true, skin, headCenter, physics);
+                            lg.SetClip(&headSide, CombineModeIntersect);
+                            lg.TranslateTransform(headCenter.x, headCenter.y);
+                            lg.RotateTransform(physics.headTilt.value * RadToDeg);
+                            if (hs != 1.0f) lg.ScaleTransform(hs, hs);
+                            lg.DrawImage(headBmp, RectF(partwarp::HEAD_WARP_X0, partwarp::HEAD_WARP_Y0,
+                                                        partwarp::HEAD_WARP_X1 - partwarp::HEAD_WARP_X0,
+                                                        partwarp::HEAD_WARP_Y1 - partwarp::HEAD_WARP_Y0));
+                            lg.Restore(hsState);
+                        }
+                    }
                     lg.Restore(bcs);
                 }
 
@@ -7212,18 +8220,20 @@ private:
                     lg.DrawPath(&bp, &longCatPath);
                 }
 
-                // Subtle soft chin shadow curve
-                Pen chinPen(isBlackRim
-                    ? Color(41, 255, 255, 255)
-                    : (pal.outline.set ? colMul(pal.outline, 0.45f) : Color(41, 46, 38, 31)),
-                    isBlackRim ? 1.05f : 1.0f);
-                setRound(chinPen);
-                GraphicsPath chinArc;
-                addQuadBezier(chinArc,
-                              { headCenter.x - cheekHalfW * 0.56f, headCenter.y + chinY - 2.5f * hs },
-                              { headCenter.x, headCenter.y + chinY + 3.5f * hs },
-                              { headCenter.x + cheekHalfW * 0.56f, headCenter.y + chinY - 2.5f * hs });
-                lg.DrawPath(&chinPen, &chinArc);
+                // Subtle soft chin shadow curve (skip when custom head pixel texture is painted)
+                if (!skin.partTexture("head")) {
+                    Pen chinPen(isBlackRim
+                        ? Color(41, 255, 255, 255)
+                        : (pal.outline.set ? colMul(pal.outline, 0.45f) : Color(41, 46, 38, 31)),
+                        isBlackRim ? 1.05f : 1.0f);
+                    setRound(chinPen);
+                    GraphicsPath chinArc;
+                    addQuadBezier(chinArc,
+                                  { headCenter.x - cheekHalfW * 0.56f, headCenter.y + chinY - 2.5f * hs },
+                                  { headCenter.x, headCenter.y + chinY + 3.5f * hs },
+                                  { headCenter.x + cheekHalfW * 0.56f, headCenter.y + chinY - 2.5f * hs });
+                    lg.DrawPath(&chinPen, &chinArc);
+                }
             }
 
             // 5. Native KuroCat Face Features (normal authentic almond eyes — no round bug-eyes!)

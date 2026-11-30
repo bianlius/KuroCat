@@ -2,7 +2,60 @@ import Foundation
 import CoreGraphics
 import AppKit
 
+// MARK: - UI Language
+
+/// UI language. Raw values are persisted in UserDefaults ("KuroCat.Language").
+enum AppLanguage: String, CaseIterable {
+    case zh, en, ru
+}
+
+/// Returns the UI string for the current language. Proper nouns (KuroCat, OBS) stay as-is.
+func L(_ zh: String, _ en: String, _ ru: String) -> String {
+    switch CatSettings.shared.appLanguage {
+    case .zh: return zh
+    case .en: return en
+    case .ru: return ru
+    }
+}
+
 // MARK: - Themes & Settings
+
+extension KeyboardTheme {
+    var localizedName: String {
+        switch self {
+        case .classicMilk: return L(rawValue, "Classic Milk White", "Классическая молочно-белая")
+        case .midnightHacker: return L(rawValue, "Midnight Hacker Black", "Чёрная «Полночный хакер»")
+        case .retroCream: return L(rawValue, "Retro Cream Gray", "Ретро кремово-серая")
+        }
+    }
+}
+
+extension CatCoatTheme {
+    var localizedName: String {
+        switch self {
+        case .classicBlack: return L(rawValue, "Classic Black Cat", "Классический чёрный кот")
+        case .siamese: return L(rawValue, "Siamese Cat", "Сиамский кот")
+        case .shorthair: return L(rawValue, "Silver Tabby Shorthair", "Серебристый табби с белым")
+        case .orangeWhite: return L(rawValue, "Orange & White Cat", "Рыже-белый кот")
+        case .doraemon: return L(rawValue, "Doraemon", "Дораэмон")
+        case .pikachu: return L(rawValue, "Pikachu", "Пикачу")
+        case .gengar: return L(rawValue, "Gengar", "Генгар")
+        }
+    }
+}
+
+extension EyeColorTheme {
+    var localizedName: String {
+        switch self {
+        case .neonChartreuse: return L(rawValue, "Neon Chartreuse", "Неоновый шартрёз")
+        case .siameseBlue: return L(rawValue, "Siamese Ice Blue", "Сиамский ледяной голубой")
+        case .warmAmber: return L(rawValue, "Warm Amber", "Тёплый янтарь")
+        case .iceCyan: return L(rawValue, "Ice Cyan", "Ледяной циан")
+        case .softAmber: return L(rawValue, "Soft Amber", "Мягкий янтарь")
+        case .referenceHazel: return L(rawValue, "Golden Hazel", "Золотисто-ореховый")
+        }
+    }
+}
 
 enum KeyboardTheme: String, CaseIterable {
     case classicMilk = "经典奶白暖黄 (原版)"
@@ -75,6 +128,24 @@ enum EyeColorTheme: String, CaseIterable {
 final class CatSettings {
     static let shared = CatSettings()
 
+    var gamepadMode: Int {
+        get { min(4,max(0,UserDefaults.standard.integer(forKey: "KuroCat.GamepadMode"))) }
+        set { UserDefaults.standard.set(newValue,forKey: "KuroCat.GamepadMode") }
+    }
+    var gamepadDefault: Int {
+        UserDefaults.standard.integer(forKey: "KuroCat.GamepadDefault")
+    }
+    var gamepadLayouts: [String: Int] {
+        UserDefaults.standard.dictionary(forKey: "KuroCat.GamepadLayouts") as? [String: Int] ?? [:]
+    }
+    func confirmGamepad(_ id: String, layout: Int) {
+        guard (1...3).contains(layout) else { return }
+        var layouts = gamepadLayouts
+        layouts[id] = layout
+        UserDefaults.standard.set(layouts,forKey: "KuroCat.GamepadLayouts")
+        UserDefaults.standard.set(layout,forKey: "KuroCat.GamepadDefault")
+    }
+
     var showKeyBadges: Bool {
         didSet { UserDefaults.standard.set(showKeyBadges, forKey: "KuroCat.ShowKeyBadges") }
     }
@@ -95,6 +166,10 @@ final class CatSettings {
     }
     var marqueeMode: KeyboardMarqueeMode {
         didSet { UserDefaults.standard.set(marqueeMode.rawValue, forKey: "KuroCat.MarqueeMode") }
+    }
+    /// 换肤时的动画：新猫从左侧滑入 → 两只猫顶头 → 旧猫从右侧滑出
+    var skinSwapAnimation: Bool {
+        didSet { UserDefaults.standard.set(skinSwapAnimation, forKey: "KuroCat.SkinSwapAnimation") }
     }
     var levelKeyboard: Bool {
         didSet {
@@ -117,6 +192,10 @@ final class CatSettings {
     /// Automatically put on headphones with gentle rhythm & music notes when audio/video/music is playing
     var autoHeadphonesOnMusic: Bool {
         didSet { UserDefaults.standard.set(autoHeadphonesOnMusic, forKey: "KuroCat.AutoHeadphonesOnMusic") }
+    }
+    /// Last app version whose What's New / changelog dialog has been shown to the user
+    var lastSeenChangelogVersion: String {
+        didSet { UserDefaults.standard.set(lastSeenChangelogVersion, forKey: "KuroCat.LastSeenChangelogVersion") }
     }
     /// 0 = Auto-detect graphics tablet/stylus, 1 = Always show tablet, 2 = Always show mouse
     var tabletMode: Int {
@@ -141,11 +220,17 @@ final class CatSettings {
     var enableDragAnimation: Bool {
         didSet { UserDefaults.standard.set(enableDragAnimation, forKey: "KuroCat.EnableDragAnimation") }
     }
-    /// "zh" or "en"
+    /// "zh", "en" or "ru" (see AppLanguage)
     var language: String {
         didSet { UserDefaults.standard.set(language, forKey: "KuroCat.Language") }
     }
-    var isEnglish: Bool { language == "en" }
+    var appLanguage: AppLanguage { AppLanguage(rawValue: language) ?? .zh }
+    var isEnglish: Bool { appLanguage == .en }
+    var alwaysHunt: Bool {
+        didSet { UserDefaults.standard.set(alwaysHunt, forKey: "KuroCat.AlwaysHunt") }
+    }
+    var showsKeyboardMarquee: Bool { keyboardMarquee && obsCaptureMode != 2 }
+
     /// Runtime-only interactive resize & flip bounding box (toggled via double-click or menu)
     var isEditMode: Bool = false
     var petInteraction: Bool {
@@ -237,12 +322,14 @@ final class CatSettings {
         tailEasterEgg = d.object(forKey: "KuroCat.TailEasterEgg") as? Bool ?? true
         keyboardMarquee = d.object(forKey: "KuroCat.KeyboardMarquee") as? Bool ?? true
         marqueeMode = KeyboardMarqueeMode(rawValue: d.object(forKey: "KuroCat.MarqueeMode") as? Int ?? 3) ?? .all
+        skinSwapAnimation = d.object(forKey: "KuroCat.SkinSwapAnimation") as? Bool ?? true
         levelKeyboard = d.object(forKey: "KuroCat.LevelKeyboard") as? Bool ?? true
         KeyboardLayout.levelKeyboard = levelKeyboard
         obsCaptureMode = d.object(forKey: "KuroCat.OBSCaptureMode") as? Int ?? 0
         obsHideDesktop = d.object(forKey: "KuroCat.OBSHideDesktop") as? Bool ?? false
         autoHideFullscreen = d.object(forKey: "KuroCat.AutoHideFullscreen") as? Bool ?? false
         autoHeadphonesOnMusic = d.object(forKey: "KuroCat.AutoHeadphonesOnMusic") as? Bool ?? true
+        lastSeenChangelogVersion = d.string(forKey: "KuroCat.LastSeenChangelogVersion") ?? ""
         tabletMode = d.object(forKey: "KuroCat.TabletMode") as? Int ?? 0
         flipHorizontal = d.object(forKey: "KuroCat.FlipHorizontal") as? Bool ?? false
         rotationDeg = CGFloat(d.object(forKey: "KuroCat.RotationDeg") as? Double ?? 0.0)
@@ -251,6 +338,7 @@ final class CatSettings {
         enableDragAnimation = d.object(forKey: "KuroCat.EnableDragAnimation") as? Bool ?? true
         language = d.string(forKey: "KuroCat.Language") ?? "zh"
         petInteraction = d.object(forKey: "KuroCat.PetInteraction") as? Bool ?? true
+        alwaysHunt = d.bool(forKey: "KuroCat.AlwaysHunt")
         fullClickThrough = d.object(forKey: "KuroCat.FullClickThrough") as? Bool ?? false
         fullScreenOverlay = d.object(forKey: "KuroCat.FullScreenOverlay") as? Bool ?? true
         hourlyAnnouncement = d.object(forKey: "KuroCat.HourlyAnnouncement") as? Bool ?? true
@@ -349,6 +437,115 @@ struct ScriptedFrameInput {
 
 // MARK: - Cat Physics & Procedural Animation State
 
+struct GamepadInput {
+    var keys: UInt32 = 0
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var lt: CGFloat = 0
+    var rt: CGFloat = 0
+}
+
+struct GamepadPose {
+    static let labels = [
+        ["A","B","X","Y","LB","RB","LT","RT","LS","RS","View","Menu","▲","▼","◄","►"],
+        ["✕","○","□","△","L1","R1","L2","R2","L3","R3","Create","Options","▲","▼","◄","►"],
+        ["B","A","Y","X","L","R","ZL","ZR","LS","RS","-","+","▲","▼","◄","►"]
+    ]
+    static let badgeColors = [
+        [0x28724E,0xAA3F4B,0x3F68A2,0x9A6B17],
+        [0x4E70AE,0xAD5269,0x8B5D91,0x428679],
+        [0x4C4965,0x4C4965,0x4C4965,0x4C4965]
+    ]
+    static func left(_ key: Int) -> Bool { key == 4 || key == 6 || key == 8 || key == 10 || key >= 12 }
+    static func bit(_ key: Int) -> UInt32 { 1 << key }
+    var layout = 0
+    private(set) var keys: UInt32 = 0
+    private(set) var x: CGFloat = 0
+    private(set) var y: CGFloat = 0
+    private(set) var leftLift: CGFloat = 0
+    private(set) var rightLift: CGFloat = 0
+    private var recoil: CGFloat = 0
+    private var recoilX: CGFloat = 0
+    private(set) var badges = Array(repeating: CGFloat(0), count: 16)
+    private var order = Array(repeating: 0, count: 16)
+    private var nextOrder = 0
+
+    mutating func update(_ input: GamepadInput, layout selected: Int, dt: CGFloat) {
+        guard (1...3).contains(selected) else { self = GamepadPose(); return }
+        layout = selected
+        let dt = max(0, min(0.15, dt))
+        func ease(_ from: CGFloat, _ to: CGFloat, _ rate: CGFloat) -> CGFloat {
+            from + (to-from)*(1-exp(-dt*rate))
+        }
+        func deadzone(_ value: CGFloat) -> CGFloat {
+            (value < 0 ? -1 : 1) * min(1,max(0,(abs(value)-0.16)/0.84))
+        }
+        x = ease(x,deadzone(input.x),13)
+        y = ease(y,deadzone(input.y),13)
+        var pressed = input.keys
+        if input.lt >= (keys & Self.bit(6) != 0 ? 0.40 : 0.55) { pressed |= Self.bit(6) }
+        if input.rt >= (keys & Self.bit(7) != 0 ? 0.40 : 0.55) { pressed |= Self.bit(7) }
+        let edges = pressed & ~keys
+        var leftCount = 0
+        var count = (pressed & 0xFFF).nonzeroBitCount
+        if pressed & 0xF000 != 0 { count += 1; leftCount += 1 }
+        for key in 0..<16 {
+            let pressedKey = pressed & Self.bit(key) != 0
+            if key < 12 && pressedKey && Self.left(key) { leftCount += 1 }
+            if edges & Self.bit(key) != 0 {
+                nextOrder += 1
+                order[key] = nextOrder
+                recoil = 1
+                recoilX = Self.left(key) ? -1 : 1
+            }
+            badges[key] = ease(badges[key],pressedKey ? 1 : 0,pressedKey ? 32 : 12)
+        }
+        keys = pressed
+        if edges == 0 { recoil = ease(recoil,0,13) }
+        leftLift = ease(leftLift,count >= 2 || leftCount > 0 ? 1 : 0,22)
+        rightLift = ease(rightLift,count >= 2 || count > leftCount ? 1 : 0,22)
+    }
+
+    func newest(onLeft: Bool) -> [Int] {
+        Array((0..<16).filter { Self.left($0) == onLeft && badges[$0] >= 0.035 }
+            .sorted {
+                let a = keys & Self.bit($0) != 0, b = keys & Self.bit($1) != 0
+                return a != b ? a : order[$0] > order[$1]
+            }.prefix(2))
+    }
+
+    func angle(_ time: CGFloat) -> CGFloat {
+        sin(time*2.6)*0.016 + (rightLift-leftLift)*0.075 + x*0.034 + recoilX*recoil*0.043
+    }
+
+    func centerY(_ time: CGFloat) -> CGFloat {
+        KuroRig.gamepadCenterY+sin(time*3.2)*1.8+y*1.2+recoil*2.1
+    }
+
+    var scale: CGFloat { 1+recoil*0.023 }
+
+    func map(_ px: CGFloat, _ py: CGFloat, time: CGFloat, seatX: CGFloat) -> CGPoint {
+        let turn = angle(time)
+        return CGPoint(x: seatX + (px*cos(turn)-py*sin(turn))*scale,
+                       y: centerY(time) + (px*sin(turn)+py*cos(turn))*scale)
+    }
+
+    func paw(onLeft: Bool, time: CGFloat, seatX: CGFloat, seatY: CGFloat) -> CGPoint {
+        let sign: CGFloat = onLeft ? -1 : 1
+        let amount = onLeft ? leftLift : rightLift
+        var x = sign*KuroRig.gamepadPawX, y = KuroRig.gamepadPawY
+        if let key = newest(onLeft:onLeft).first, keys & Self.bit(key) != 0 {
+            if key == 1 || key == 14 { x += sign*KuroRig.gamepadPawStepX }
+            if [2,15,10,11].contains(key) { x -= sign*KuroRig.gamepadPawStepX }
+            if [0,13,8,9].contains(key) { y += KuroRig.gamepadPawStepY }
+            if [3,12,6,7].contains(key) { y -= KuroRig.gamepadPawStepY }
+        }
+        let target = map(x,y,time:time,seatX:seatX)
+        let restX = seatX+sign*KuroRig.gamepadPawRestX, restY = seatY+KuroRig.gamepadPawRestY
+        return CGPoint(x: restX+(target.x-restX)*amount,y: restY+(target.y-restY)*amount)
+    }
+}
+
 final class CatPhysics {
     // Logical canvas dimensions
     static let canvasSize = CGSize(width: 360, height: 320)
@@ -387,6 +584,53 @@ final class CatPhysics {
         guard selected == .all else { return selected }
         let rotation = KeyboardMarqueeMode.rotation
         return rotation[marqueeRotationIndex % rotation.count]
+    }
+
+    // MARK: - 换肤过渡动画
+
+    enum SkinSwapPhase { case incoming, bump, outgoing }
+
+    /// 一次换肤过渡的进行状态；旧皮肤快照保存在结构里，方便同帧画两只猫。
+    struct SkinSwapState {
+        var phase: SkinSwapPhase = .incoming
+        var elapsed: CGFloat = 0
+        var fromSkin: SkinSpec
+    }
+
+    /// 三段时长：新猫滑入 / 顶头 / 旧猫滑出，合计约 2 秒。
+    static let skinSwapIncomingDuration: CGFloat = 0.90
+    static let skinSwapBumpDuration: CGFloat = 0.50
+    static let skinSwapOutgoingDuration: CGFloat = 0.60
+    static let skinSwapTotalDuration = skinSwapIncomingDuration + skinSwapBumpDuration + skinSwapOutgoingDuration
+
+    private(set) var skinSwap: SkinSwapState?
+    var isSkinSwapping: Bool { skinSwap != nil }
+    /// 上一帧使用的皮肤，用来侦测换肤并保留旧外观。
+    private var lastRenderSkin: SkinSpec?
+
+    /// 推进或启动换肤过渡：皮肤 id 变化时记录旧皮肤，动画走完后自动回到 idle。
+    private func updateSkinSwap(_ skin: SkinSpec, dt: CGFloat) {
+        if var swap = skinSwap {
+            swap.elapsed += dt
+            if swap.elapsed >= Self.skinSwapTotalDuration {
+                skinSwap = nil
+            } else {
+                let bumpEnd = Self.skinSwapIncomingDuration + Self.skinSwapBumpDuration
+                swap.phase = swap.elapsed < Self.skinSwapIncomingDuration
+                    ? .incoming
+                    : (swap.elapsed < bumpEnd ? .bump : .outgoing)
+                skinSwap = swap
+            }
+        }
+        defer { lastRenderSkin = skin }
+        guard let previous = lastRenderSkin, previous.id != skin.id else { return }
+        guard CatSettings.shared.skinSwapAnimation,
+              previous.supportsSkinSwap, skin.supportsSkinSwap
+        else {
+            skinSwap = nil
+            return
+        }
+        skinSwap = SkinSwapState(phase: .incoming, elapsed: 0, fromSkin: previous)
     }
 
     var bodyShiftX = Spring1D(0)
@@ -507,6 +751,13 @@ final class CatPhysics {
     // Sleepy idle state
     private(set) var sleepiness: CGFloat = 0 // 0 = awake, 1 = napping
     var isMusicPlaying: Bool = false
+    var gamepad = GamepadPose()
+    private var lastGamepadActivity: CFTimeInterval = 0
+    private var hadGamepad = false
+    var gamepadConnected: Bool { gamepad.layout != 0 }
+    var holdsGamepad: Bool {
+        gamepadConnected && scruffDrag.value <= 0.005 && lieIntensity.value <= 0.22 && sleepiness < 0.45 && dizzyIntensity.value <= 0.10
+    }
     private(set) var musicIntensity: CGFloat = 0 // 0 = no headphones, 1 = wearing headphones & vibing
     private(set) var musicPhase: CGFloat = 0     // continuous beat phase (~112 BPM)
     private(set) var yawnAmount: CGFloat = 0 // 0 = closed, 1 = peak wide yawn before sleep
@@ -559,7 +810,7 @@ final class CatPhysics {
 
     // MARK: - Input Hooks
 
-    func triggerKeyDown(_ key: PhysicalKey, at timestamp: CFTimeInterval? = nil) {
+    func triggerKeyDown(_ key: PhysicalKey, at timestamp: CFTimeInterval? = nil, badgeLabel: String? = nil) {
         let now = timestamp ?? CACurrentMediaTime()
         let vk = key.visualKey
         keyGlow[vk] = 1.0
@@ -652,7 +903,7 @@ final class CatPhysics {
 
         // Spawn floating keycap badge
         if CatSettings.shared.showKeyBadges {
-            spawnFloatingKeycap(label: key.badgeLabel, near: pt, now: now)
+            spawnFloatingKeycap(label: badgeLabel ?? key.badgeLabel, near: pt, now: now)
         }
     }
 
@@ -683,8 +934,7 @@ final class CatPhysics {
             pupilScale.target = 1.12
             earTwitch.velocity -= 2.2
             if CatSettings.shared.showMouseBadges {
-                let en = CatSettings.shared.isEnglish
-                let label = button == 0 ? (en ? "LMB" : "左键") : (button == 1 ? (en ? "RMB" : "右键") : (en ? "MMB" : "中键"))
+                let label = button == 0 ? L("左键", "LMB", "ЛКМ") : (button == 1 ? L("右键", "RMB", "ПКМ") : L("中键", "MMB", "СКМ"))
                 let pt = CGPoint(
                     x: CatPhysics.mouseBaseCenter.x + mouseOffset.point.x,
                     y: CatPhysics.mouseBaseCenter.y + mouseOffset.point.y - 6
@@ -877,6 +1127,7 @@ final class CatPhysics {
         let engine = InputEngine.shared
         let kpm = CGFloat(engine.currentKPM)
         let activeSkin = CatSettings.shared.activeSkin
+        updateSkinSwap(activeSkin, dt: dt)
         let activeKeys = scripted?.activeKeys ?? engine.activeKeys
         let orderedKeys = scripted?.orderedKeys ?? engine.pressedOrder
         let curMouseVel = scripted?.mouseVelocity ?? engine.mouseVelocity
@@ -911,8 +1162,13 @@ final class CatPhysics {
         }
 
         // 2. Sleepy idle detection (+ cute yawn right before drifting off to sleep!)
-        let lastAnyActivity = max(curLastKeyTime, max(curLastMouseMove, lastPetTime))
-        let idleSeconds = lastAnyActivity > 0 ? (now - lastAnyActivity) : 0
+        if gamepadConnected && (!hadGamepad || gamepad.keys != 0 || abs(gamepad.x)+abs(gamepad.y) > 0.04) {
+            lastGamepadActivity = now
+        }
+        hadGamepad = gamepadConnected
+        let lastAnyActivity = max(max(curLastKeyTime, curLastMouseMove), max(lastPetTime,lastGamepadActivity))
+        let alwaysHunt = CatSettings.shared.alwaysHunt
+        let idleSeconds = !alwaysHunt && lastAnyActivity > 0 ? (now - lastAnyActivity) : 0
         if activeKeys.isEmpty && idleSeconds > 42 && !isYawning && !hasYawnedThisIdle {
             isYawning = true
             hasYawnedThisIdle = true
@@ -960,7 +1216,11 @@ final class CatPhysics {
         // 2b. Fast Mouse Movement -> Hunting / Stalking Mode (dilated round boba pupils + low crouch!)
         // Sustained > 10s of rapid mouse shaking -> Dizzy spiral eyes & slump beside keyboard!
         let mouseSpeed = hypot(curMouseVel.dx, curMouseVel.dy)
-        if !isScruffDragging && dizzyTimer <= 0 && mouseSpeed > 1500 && petHeadIntensity < 0.25 && petBodyIntensity < 0.25 {
+        if alwaysHunt {
+            huntIntensity.target = 1
+            fastMouseDuration = 0
+            dizzyTimer = 0
+        } else if !isScruffDragging && dizzyTimer <= 0 && mouseSpeed > 1500 && petHeadIntensity < 0.25 && petBodyIntensity < 0.25 {
             // Only rapid mouse shaking/flicking triggers hunting dilation (ignore casual movement)
             let boost = min(1.0, (mouseSpeed - 1500) / 1800.0)
             huntIntensity.target = min(1.0, huntIntensity.target + (0.40 + boost * 1.25) * dt)
@@ -972,7 +1232,7 @@ final class CatPhysics {
         huntIntensity.step(dt: dt, stiffness: 85, damping: 16)
         let hunt = max(0, min(1, huntIntensity.value))
 
-        if !isScruffDragging && dizzyTimer <= 0 && hunt > 0.42 {
+        if !alwaysHunt && !isScruffDragging && dizzyTimer <= 0 && hunt > 0.42 {
             fastMouseDuration += dt
             if fastMouseDuration >= 10.0 {
                 dizzyTimer = 6.0
@@ -1356,7 +1616,7 @@ final class CatPhysics {
         tailTyping.target = tailActiveNow ? 1 : 0
         tailTyping.step(dt: dt, stiffness: 180, damping: 24)
         // Marquee chase across the keyboard deck: steady sweep, faster while many keys are held.
-        if CatSettings.shared.keyboardMarquee {
+        if CatSettings.shared.showsKeyboardMarquee {
             marqueeBoost.target = max(0, min(1, (CGFloat(activeKeys.count) - 2) / 5))
             marqueeBoost.step(dt: dt, stiffness: 90, damping: 20)
             marqueePhase = (marqueePhase + dt * (0.42 + 0.40 * marqueeBoost.value)).truncatingRemainder(dividingBy: 1.0)
@@ -1456,8 +1716,8 @@ final class CatPhysics {
         let cursorNX = curMag > 0.001 ? (curDx / curMag) * clampedCur : 0
         let cursorNY = curMag > 0.001 ? (curDy / curMag) * clampedCur : 0
 
-        let lookTargetX: CGFloat
-        let lookTargetY: CGFloat
+        var lookTargetX: CGFloat
+        var lookTargetY: CGFloat
         if typingRecently && !mouseMovedRecently, let keyPt = lastTypedPoint {
             let kdx = max(-0.85, min(0.85, (keyPt.x - eyeOriginCanvas.x) / 95.0))
             let kdy = max(-0.3, min(0.92, (keyPt.y - eyeOriginCanvas.y) / 125.0))
@@ -1491,7 +1751,12 @@ final class CatPhysics {
         let musicNod = abs(sin(musicPhase)) * 0.14 * musicRhythm
         let musicSway = sin(musicPhase * 0.5) * 0.068 * musicRhythm
 
-        if sleepiness > 0.45 {
+        if holdsGamepad {
+            lookTargetX = gamepad.x * 0.34
+            lookTargetY = 0.23 + gamepad.y * 0.21
+            headYaw.target = lookTargetX
+            headPitch.target = lookTargetY
+        } else if sleepiness > 0.45 {
             headYaw.target = 0
             headPitch.target = 0.45 * sleepiness * (1.0 - classicSleepBlend)
         } else {
@@ -1617,6 +1882,11 @@ enum SkinBuild: String { case standard, sleek }
 enum SkinHeadSurface: String { case dome, plane }
 enum SkinAnchorPoint: String { case headTop, face, neck, tailTip }
 enum SkinRenderStyle: String { case standard, douni, dazed, beagle }
+
+extension SkinRenderStyle {
+    /// 只有走通用绘制流程的皮肤才能同帧画两只猫（小豆泥 / 比格犬有各自独立场景）。
+    var supportsSkinSwap: Bool { self != .douni && self != .beagle }
+}
 enum SkinTypingStyle: String { case standard, douni }
 
 /// One pen-tool anchor; in/out are absolute handle positions in the same part space.
@@ -1666,6 +1936,21 @@ struct SkinDecoration {
     var offsetX: CGFloat = 0, offsetY: CGFloat = 0, scale: CGFloat = 1, rotation: CGFloat = 0 // degrees
 }
 
+struct SkinPartTexture {
+    var image: CGImage
+    var width: Int
+    var height: Int
+    /// Premultiplied RGBA8888 pixel buffer (`width * height * 4` bytes) for CPU 3D dome & curved-strip warping.
+    var premulRGBA: [UInt8]
+    var cacheTag: UInt64
+}
+
+struct SkinPartTextureOptions: Hashable {
+    var hideDefaultPupil: Bool = false
+    var hideDefaultNose: Bool = false
+    var hideDefaultMouth: Bool = false
+}
+
 struct SkinPalette: Hashable {
     var body = SkinColor.rgba(0, 0, 0)
     var headBody: SkinColor?
@@ -1681,6 +1966,23 @@ struct SkinPalette: Hashable {
     var tailTip: SkinColor?, stripes: SkinColor?
     var whiskers = SkinColor.rgba(0, 0, 0), crease = SkinColor.rgba(0, 0, 0)
     var outline: SkinColor?, points: SkinColor?, pointsMid: SkinColor?
+}
+
+extension SkinSpec {
+    /// Name shown in the UI. Built-in coats are translated; imported skins keep their author-given name.
+    var localizedName: String {
+        guard builtIn else { return name }
+        switch id {
+        case "builtin:0": return L(name, "Classic Black Cat", "Классический чёрный кот")
+        case "builtin:1": return L(name, "Siamese Cat", "Сиамский кот")
+        case "builtin:2": return L(name, "Silver Tabby Shorthair", "Серебристый табби с белым")
+        case "builtin:3": return L(name, "Orange & White Cat", "Рыже-белый кот")
+        case "builtin:doraemon": return CatCoatTheme.doraemon.localizedName
+        case "builtin:pikachu": return CatCoatTheme.pikachu.localizedName
+        case "builtin:gengar": return CatCoatTheme.gengar.localizedName
+        default: return name
+        }
+    }
 }
 
 struct SkinError: LocalizedError {
@@ -1705,11 +2007,12 @@ struct SkinSpec {
     /// chest-coloured like the built-in coats.
     var idleLegsTinted = true
     var decorations: [SkinDecoration] = []
+    var partTextures: [String: SkinPartTexture] = [:]
+    var partTextureOptions = SkinPartTextureOptions()
     var preview: Data?
 
     static let maxFileBytes = 2 * 1024 * 1024
-    // formatVersion 2 = same fields as 1, written by the workshop when the skin needs an app newer than 1.5.2
-    // (the last release that only knew formatVersion 1); `minAppVersion` says which one.
+    // formatVersion 2 = written by the workshop when the skin needs an app newer than 1.5.2; `minAppVersion` says which one.
     static let formatVersion = 2
     static let maxMarks = 1024 // 256 up to 1.5.2
 
@@ -1723,9 +2026,29 @@ struct SkinSpec {
         return 0
     }
 
+    var isCharacterSkin: Bool {
+        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar")
+    }
+    var supportsGamepad: Bool { !isCharacterSkin && renderStyle != .douni && renderStyle != .beagle }
+    var supportsSkinSwap: Bool { !isCharacterSkin && renderStyle.supportsSkinSwap }
     var colorpoint: Bool { palette.points != nil }
+    func partTexture(_ key: String) -> SkinPartTexture? { partTextures[key] }
+    static func partSpaceTextureKey(_ space: SkinSpace) -> String? {
+        switch space {
+        case .head: return "head"
+        case .body: return "body"
+        case .tail: return "tail"
+        case .leftEar: return "leftEar"
+        case .rightEar: return "rightEar"
+        case .leftArm: return "leftArm"
+        case .rightArm: return "rightArm"
+        case .hindLeg: return "hindLeg"
+        case .skull: return nil
+        }
+    }
     func hasPartArt(_ space: SkinSpace) -> Bool {
-        regions.contains { $0.space == space } || marks.contains { $0.space == space }
+        if let tk = SkinSpec.partSpaceTextureKey(space), partTextures[tk] != nil { return true }
+        return regions.contains { $0.space == space } || marks.contains { $0.space == space }
     }
 
     // MARK: Built-in coats (exact colours of the pre-SkinSpec CoreGraphics renderer)
@@ -1822,34 +2145,34 @@ struct SkinSpec {
 
     static func load(contentsOf url: URL) throws -> SkinSpec {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        if let size = attrs?[.size] as? NSNumber, size.intValue > maxFileBytes { throw SkinError(message: "皮肤文件超过 2 MB 上限") }
-        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: "无法打开这个文件") }
+        if let size = attrs?[.size] as? NSNumber, size.intValue > maxFileBytes { throw SkinError(message: L("皮肤文件超过 2 MB 上限", "The skin file is larger than the 2 MB limit", "Файл скина больше допустимых 2 МБ")) }
+        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: L("无法打开这个文件", "Couldn't open this file", "Не удалось открыть файл")) }
         return try parse(data)
     }
 
     static func parse(_ data: Data) throws -> SkinSpec {
         func fail(_ message: String) -> SkinError { SkinError(message: message) }
-        if data.count > maxFileBytes { throw fail("皮肤文件超过 2 MB 上限") }
-        if data.isEmpty { throw fail("皮肤文件是空的") }
+        if data.count > maxFileBytes { throw fail(L("皮肤文件超过 2 MB 上限", "The skin file is larger than the 2 MB limit", "Файл скина больше допустимых 2 МБ")) }
+        if data.isEmpty { throw fail(L("皮肤文件是空的", "The skin file is empty", "Файл скина пустой")) }
         let rootAny: Any
         do { rootAny = try JSONSerialization.jsonObject(with: data, options: []) }
-        catch { throw fail("不是有效的 JSON（请检查逗号、引号和括号）") }
-        guard let root = rootAny as? [String: Any] else { throw fail("皮肤文件最外层必须是 JSON 对象 { … }") }
+        catch { throw fail(L("不是有效的 JSON（请检查逗号、引号和括号）", "Not valid JSON (check commas, quotes and brackets)", "Некорректный JSON (проверьте запятые, кавычки и скобки)")) }
+        guard let root = rootAny as? [String: Any] else { throw fail(L("皮肤文件最外层必须是 JSON 对象 { … }", "The top level of a skin file must be a JSON object { … }", "Верхний уровень файла скина должен быть JSON-объектом { … }")) }
 
         func isBool(_ v: Any) -> Bool { (v as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false }
         func numberValue(_ v: Any) -> Double? { isBool(v) ? nil : (v as? NSNumber)?.doubleValue }
         func isNull(_ v: Any?) -> Bool { v == nil || v is NSNull }
         func number(_ v: Any?, _ field: String, _ lo: Double, _ hi: Double, _ def: CGFloat) throws -> CGFloat {
             if isNull(v) { return def }
-            guard let n = numberValue(v!), n.isFinite else { throw fail("\(field) 必须是数字") }
+            guard let n = numberValue(v!), n.isFinite else { throw fail(L("\(field) 必须是数字", "\(field) must be a number", "\(field) должно быть числом")) }
             return CGFloat(min(hi, max(lo, n)))
         }
         func color(_ v: Any?, _ field: String) throws -> SkinColor? {
             if isNull(v) { return nil }
-            guard let s = v as? String else { throw fail("\(field) 必须是 \"#RRGGBB\" 或 \"#RRGGBBAA\" 颜色字符串") }
+            guard let s = v as? String else { throw fail(L("\(field) 必须是 \"#RRGGBB\" 或 \"#RRGGBBAA\" 颜色字符串", "\(field) must be a \"#RRGGBB\" or \"#RRGGBBAA\" color string", "\(field) должно быть строкой цвета \"#RRGGBB\" или \"#RRGGBBAA\"")) }
             let chars = Array(s.utf8)
             guard (chars.count == 7 || chars.count == 9), chars[0] == UInt8(ascii: "#") else {
-                throw fail("\(field) 颜色格式应为 #RRGGBB 或 #RRGGBBAA，现在是 \"\(String(s.prefix(16)))\"")
+                throw fail(L("\(field) 颜色格式应为 #RRGGBB 或 #RRGGBBAA，现在是 \"\(String(s.prefix(16)))\"", "\(field) color must be #RRGGBB or #RRGGBBAA, got \"\(String(s.prefix(16)))\"", "Цвет \(field) должен быть в формате #RRGGBB или #RRGGBBAA, а сейчас \"\(String(s.prefix(16)))\""))
             }
             var vals: [Int] = [0, 0, 0, 255]
             for i in 1..<chars.count {
@@ -1859,7 +2182,7 @@ struct SkinSpec {
                 case UInt8(ascii: "0")...UInt8(ascii: "9"): d = Int(c) - 48
                 case UInt8(ascii: "a")...UInt8(ascii: "f"): d = Int(c) - 87
                 case UInt8(ascii: "A")...UInt8(ascii: "F"): d = Int(c) - 55
-                default: throw fail("\(field) 颜色里有非十六进制字符：\"\(s)\"")
+                default: throw fail(L("\(field) 颜色里有非十六进制字符：\"\(s)\"", "\(field) color has non-hex characters: \"\(s)\"", "В цвете \(field) есть не шестнадцатеричные символы: \"\(s)\""))
                 }
                 let k = (i - 1) / 2
                 if (i - 1) % 2 == 0 { vals[k] = 0 }
@@ -1870,7 +2193,7 @@ struct SkinSpec {
         /// Returns nil for unrecognized future space names so newer Workshop skins remain forward-compatible.
         func space(_ v: Any?, _ field: String) throws -> SkinSpace? {
             guard let s = v as? String, !s.isEmpty else {
-                throw fail("\(field) 缺失：必须是 head / skull / body / tail / leftEar / rightEar / leftArm / rightArm / hindLeg 之一")
+                throw fail(L("\(field) 缺失：必须是 head / skull / body / tail / leftEar / rightEar / leftArm / rightArm / hindLeg 之一", "\(field) is missing: must be one of head / skull / body / tail / leftEar / rightEar / leftArm / rightArm / hindLeg", "\(field) не указано: должно быть одним из head / skull / body / tail / leftEar / rightEar / leftArm / rightArm / hindLeg"))
             }
             return SkinSpace(rawValue: s)
         }
@@ -1879,31 +2202,31 @@ struct SkinSpec {
             return String(String.UnicodeScalarView(t.prefix(maxChars)))
         }
 
-        guard let ver = root["formatVersion"] else { throw fail("缺少 formatVersion，这不是 KuroCat 皮肤文件") }
-        guard let vn = numberValue(ver), vn == vn.rounded() else { throw fail("formatVersion 必须是整数") }
-        if vn > Double(formatVersion) { throw fail("这个皮肤使用了更新的格式（formatVersion \(Int(vn))），请先升级 KuroCat") }
-        if vn < 1 { throw fail("formatVersion 无效") }
+        guard let ver = root["formatVersion"] else { throw fail(L("缺少 formatVersion，这不是 KuroCat 皮肤文件", "formatVersion is missing; this is not a KuroCat skin file", "Нет formatVersion — это не файл скина KuroCat")) }
+        guard let vn = numberValue(ver), vn == vn.rounded() else { throw fail(L("formatVersion 必须是整数", "formatVersion must be an integer", "formatVersion должно быть целым числом")) }
+        if vn > Double(formatVersion) { throw fail(L("这个皮肤使用了更新的格式（formatVersion \(Int(vn))），请先升级 KuroCat", "This skin uses a newer format (formatVersion \(Int(vn))). Please update KuroCat first", "Скин использует более новый формат (formatVersion \(Int(vn))). Сначала обновите KuroCat")) }
+        if vn < 1 { throw fail(L("formatVersion 无效", "formatVersion is invalid", "Недопустимое значение formatVersion")) }
         if let minApp = root["minAppVersion"] {
             guard let v = minApp as? String, v.count <= 16,
                   v.range(of: #"^[0-9]+(\.[0-9]+)*$"#, options: .regularExpression) != nil
-            else { throw fail("minAppVersion 必须是形如 \"1.5.3\" 的版本号") }
+            else { throw fail(L("minAppVersion 必须是形如 \"1.5.3\" 的版本号", "minAppVersion must be a version number like \"1.5.3\"", "minAppVersion должно быть номером версии вида \"1.5.3\"")) }
             // Unset in tests and other bundles without a version: skip the check there.
             if let app = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, compareVersions(v, app) > 0 {
-                throw fail("这个皮肤需要 KuroCat \(v) 或更新版本（当前 \(app)），请先升级 KuroCat")
+                throw fail(L("这个皮肤需要 KuroCat \(v) 或更新版本（当前 \(app)），请先升级 KuroCat", "This skin needs KuroCat \(v) or newer (you have \(app)). Please update KuroCat first", "Для этого скина нужен KuroCat \(v) или новее (у вас \(app)). Сначала обновите KuroCat"))
             }
         }
 
         var spec = SkinSpec()
-        guard let name = root["name"] as? String else { throw fail("缺少皮肤名称 name") }
+        guard let name = root["name"] as? String else { throw fail(L("缺少皮肤名称 name", "The skin name (name) is missing", "Не указано название скина (name)")) }
         spec.name = trimmed(name, 40)
-        if spec.name.isEmpty { throw fail("皮肤名称 name 不能为空") }
+        if spec.name.isEmpty { throw fail(L("皮肤名称 name 不能为空", "The skin name (name) can't be empty", "Название скина (name) не может быть пустым")) }
         if let author = root["author"], !isNull(author) {
-            guard let a = author as? String else { throw fail("author 必须是字符串") }
+            guard let a = author as? String else { throw fail(L("author 必须是字符串", "author must be a string", "author должно быть строкой")) }
             spec.author = trimmed(a, 40)
         }
 
         // Palette
-        guard let pal = root["palette"] as? [String: Any] else { throw fail("缺少调色板 palette") }
+        guard let pal = root["palette"] as? [String: Any] else { throw fail(L("缺少调色板 palette", "The palette is missing", "Нет палитры (palette)")) }
         func pc(_ key: String) throws -> SkinColor? { try color(pal[key], "palette.\(key)") }
         let body = try pc("body"), headBody = try pc("headBody"), bodyShade = try pc("bodyShade"), belly = try pc("belly"), legs = try pc("legs")
         let paws = try pc("paws"), pawPads = try pc("pawPads"), earOuter = try pc("earOuter"), earInner = try pc("earInner")
@@ -1914,7 +2237,7 @@ struct SkinSpec {
         let tail = try pc("tail")
         let tailTip = try pc("tailTip"), stripes = try pc("stripes"), whiskers = try pc("whiskers"), crease = try pc("crease")
         let outline = try pc("outline"), points = try pc("points"), pointsMid = try pc("pointsMid")
-        guard let bodyColor = body else { throw fail("调色板缺少主体颜色 palette.body") }
+        guard let bodyColor = body else { throw fail(L("调色板缺少主体颜色 palette.body", "The palette is missing the main color palette.body", "В палитре нет основного цвета palette.body")) }
         var p = SkinPalette()
         p.body = bodyColor; p.headBody = headBody; p.bodyShade = bodyShade; p.belly = belly
         p.legs = legs ?? bodyColor
@@ -1936,9 +2259,9 @@ struct SkinSpec {
 
         // Shape
         if let shAny = root["shape"], !isNull(shAny) {
-            guard let sh = shAny as? [String: Any] else { throw fail("shape 必须是对象") }
+            guard let sh = shAny as? [String: Any] else { throw fail(L("shape 必须是对象", "shape must be an object", "shape должно быть объектом")) }
             if let b = sh["build"], !isNull(b) {
-                guard let bs = b as? String, let build = SkinBuild(rawValue: bs) else { throw fail("shape.build 必须是 \"standard\" 或 \"sleek\"") }
+                guard let bs = b as? String, let build = SkinBuild(rawValue: bs) else { throw fail(L("shape.build 必须是 \"standard\" 或 \"sleek\"", "shape.build must be \"standard\" or \"sleek\"", "shape.build должно быть \"standard\" или \"sleek\"")) }
                 spec.shape.build = build
             }
             spec.shape.bodyWidth = try number(sh["bodyWidth"], "shape.bodyWidth", 0.85, 1.35, 1)
@@ -1975,12 +2298,12 @@ struct SkinSpec {
             }
         }
         if let hs = root["headSurface"], !isNull(hs) {
-            guard let hss = hs as? String, let surface = SkinHeadSurface(rawValue: hss) else { throw fail("headSurface 必须是 \"dome\" 或 \"plane\"") }
+            guard let hss = hs as? String, let surface = SkinHeadSurface(rawValue: hss) else { throw fail(L("headSurface 必须是 \"dome\" 或 \"plane\"", "headSurface must be \"dome\" or \"plane\"", "headSurface должно быть \"dome\" или \"plane\"")) }
             spec.headSurface = surface
         }
 
         if let il = root["idleLegs"], !isNull(il) {
-            guard let ils = il as? String, ils == "legs" || ils == "chest" else { throw fail("idleLegs 必须是 \"legs\" 或 \"chest\"") }
+            guard let ils = il as? String, ils == "legs" || ils == "chest" else { throw fail(L("idleLegs 必须是 \"legs\" 或 \"chest\"", "idleLegs must be \"legs\" or \"chest\"", "idleLegs должно быть \"legs\" или \"chest\"")) }
             spec.idleLegsTinted = ils == "legs"
         }
         if let rs = root["renderStyle"] as? String, let style = SkinRenderStyle(rawValue: rs) {
@@ -1992,22 +2315,22 @@ struct SkinSpec {
 
         // Regions (pen-tool curve areas)
         if let regsAny = root["regions"], !isNull(regsAny) {
-            guard let regs = regsAny as? [Any] else { throw fail("regions 必须是数组") }
-            if regs.count > 64 { throw fail("regions 最多 64 个分区") }
+            guard let regs = regsAny as? [Any] else { throw fail(L("regions 必须是数组", "regions must be an array", "regions должно быть массивом")) }
+            if regs.count > 64 { throw fail(L("regions 最多 64 个分区", "regions can have at most 64 entries", "В regions не больше 64 областей")) }
             for (i, rAny) in regs.enumerated() {
                 let f = "regions[\(i)]"
-                guard let r = rAny as? [String: Any] else { throw fail("\(f) 必须是对象") }
+                guard let r = rAny as? [String: Any] else { throw fail(L("\(f) 必须是对象", "\(f) must be an object", "\(f) должно быть объектом")) }
                 guard let sp = try space(r["space"], "\(f).space") else { continue }
-                guard let parsedFill = try color(r["fill"], "\(f).fill") else { throw fail("\(f).fill 缺失") }
+                guard let parsedFill = try color(r["fill"], "\(f).fill") else { throw fail(L("\(f).fill 缺失", "\(f).fill is missing", "Не указано \(f).fill")) }
                 var fill = parsedFill
                 fill.a *= try number(r["alpha"], "\(f).alpha", 0, 1, 1)
-                guard let anchorsAny = r["anchors"] as? [Any] else { throw fail("\(f).anchors 必须是锚点数组") }
-                if anchorsAny.count < 2 || anchorsAny.count > 128 { throw fail("\(f).anchors 需要 2–128 个锚点") }
+                guard let anchorsAny = r["anchors"] as? [Any] else { throw fail(L("\(f).anchors 必须是锚点数组", "\(f).anchors must be an array of anchor points", "\(f).anchors должно быть массивом опорных точек")) }
+                if anchorsAny.count < 2 || anchorsAny.count > 128 { throw fail(L("\(f).anchors 需要 2–128 个锚点", "\(f).anchors needs 2–128 anchor points", "В \(f).anchors нужно от 2 до 128 опорных точек")) }
                 var anchors: [SkinBezierAnchor] = []
                 for (k, aAny) in anchorsAny.enumerated() {
                     let af = "\(f).anchors[\(k)]"
-                    guard let a = aAny as? [String: Any] else { throw fail("\(af) 必须是 {x, y, inX, inY, outX, outY} 对象") }
-                    if isNull(a["x"]) || isNull(a["y"]) { throw fail("\(af) 缺少 x / y") }
+                    guard let a = aAny as? [String: Any] else { throw fail(L("\(af) 必须是 {x, y, inX, inY, outX, outY} 对象", "\(af) must be an {x, y, inX, inY, outX, outY} object", "\(af) должно быть объектом {x, y, inX, inY, outX, outY}")) }
+                    if isNull(a["x"]) || isNull(a["y"]) { throw fail(L("\(af) 缺少 x / y", "\(af) is missing x / y", "В \(af) нет x / y")) }
                     let x = try number(a["x"], "\(af).x", -400, 400, 0)
                     let y = try number(a["y"], "\(af).y", -400, 400, 0)
                     let inX = try number(a["inX"], "\(af).inX", -400, 400, x)
@@ -2031,26 +2354,26 @@ struct SkinSpec {
 
         // Marks (polygons / strokes, same model as the built-in CoatMark artwork)
         if let marksAny = root["marks"], !isNull(marksAny) {
-            guard let marks = marksAny as? [Any] else { throw fail("marks 必须是数组") }
-            if marks.count > maxMarks { throw fail("marks 最多 \(maxMarks) 条") }
+            guard let marks = marksAny as? [Any] else { throw fail(L("marks 必须是数组", "marks must be an array", "marks должно быть массивом")) }
+            if marks.count > maxMarks { throw fail(L("marks 最多 \(maxMarks) 条", "marks can have at most \(maxMarks) entries", "В marks не больше \(maxMarks) элементов")) }
             for (i, mAny) in marks.enumerated() {
                 let f = "marks[\(i)]"
-                guard let m = mAny as? [String: Any] else { throw fail("\(f) 必须是对象") }
+                guard let m = mAny as? [String: Any] else { throw fail(L("\(f) 必须是对象", "\(f) must be an object", "\(f) должно быть объектом")) }
                 guard let sp = try space(m["space"], "\(f).space") else { continue }
-                guard let kind = m["kind"] as? String, kind == "polygon" || kind == "stroke" else { throw fail("\(f).kind 必须是 \"polygon\" 或 \"stroke\"") }
+                guard let kind = m["kind"] as? String, kind == "polygon" || kind == "stroke" else { throw fail(L("\(f).kind 必须是 \"polygon\" 或 \"stroke\"", "\(f).kind must be \"polygon\" or \"stroke\"", "\(f).kind должно быть \"polygon\" или \"stroke\"")) }
                 let stroke = kind == "stroke"
                 let parsedColor = try color(m["color"], "\(f).color")
-                guard var c = parsedColor ?? p.stripes else { throw fail("\(f).color 缺失，且调色板没有 stripes 可作默认色") }
+                guard var c = parsedColor ?? p.stripes else { throw fail(L("\(f).color 缺失，且调色板没有 stripes 可作默认色", "\(f).color is missing and the palette has no stripes color to use as a default", "Не указано \(f).color, а в палитре нет stripes для цвета по умолчанию")) }
                 c.a *= try number(m["alpha"], "\(f).alpha", 0, 1, 1)
                 var width: CGFloat = 0
                 if stroke { width = try number(m["width"], "\(f).width", 0.2, 24, 2) }
-                guard let ptsAny = m["points"] as? [Any] else { throw fail("\(f).points 必须是 [[x, y], …] 数组") }
+                guard let ptsAny = m["points"] as? [Any] else { throw fail(L("\(f).points 必须是 [[x, y], …] 数组", "\(f).points must be an [[x, y], …] array", "\(f).points должно быть массивом [[x, y], …]")) }
                 let minPts = stroke ? 2 : 3
-                if ptsAny.count < minPts || ptsAny.count > 512 { throw fail("\(f).points 需要 \(minPts)–512 个点") }
+                if ptsAny.count < minPts || ptsAny.count > 512 { throw fail(L("\(f).points 需要 \(minPts)–512 个点", "\(f).points needs \(minPts)–512 points", "В \(f).points нужно от \(minPts) до 512 точек")) }
                 var pts: [CGPoint] = []
                 for (k, ptAny) in ptsAny.enumerated() {
                     guard let pair = ptAny as? [Any], pair.count == 2, let x = numberValue(pair[0]), let y = numberValue(pair[1]), x.isFinite, y.isFinite else {
-                        throw fail("\(f).points[\(k)] 必须是 [x, y]")
+                        throw fail(L("\(f).points[\(k)] 必须是 [x, y]", "\(f).points[\(k)] must be [x, y]", "\(f).points[\(k)] должно быть [x, y]"))
                     }
                     pts.append(CGPoint(x: min(400, max(-400, x)), y: min(400, max(-400, y))))
                 }
@@ -2063,21 +2386,21 @@ struct SkinSpec {
 
         // Decorations (anchored PNG stickers)
         if let decosAny = root["decorations"], !isNull(decosAny) {
-            guard let decos = decosAny as? [Any] else { throw fail("decorations 必须是数组") }
-            if decos.count > 8 { throw fail("decorations 最多 8 个贴纸") }
+            guard let decos = decosAny as? [Any] else { throw fail(L("decorations 必须是数组", "decorations must be an array", "decorations должно быть массивом")) }
+            if decos.count > 8 { throw fail(L("decorations 最多 8 个贴纸", "decorations can have at most 8 stickers", "В decorations не больше 8 стикеров")) }
             for (i, dAny) in decos.enumerated() {
                 let f = "decorations[\(i)]"
-                guard let d = dAny as? [String: Any] else { throw fail("\(f) 必须是对象") }
-                guard let b64 = d["png"] as? String, let png = decodeBase64PNG(b64) else { throw fail("\(f).png 必须是 base64 编码的 PNG") }
-                if png.count > 1024 * 1024 { throw fail("\(f).png 超过 1 MB") }
+                guard let d = dAny as? [String: Any] else { throw fail(L("\(f) 必须是对象", "\(f) must be an object", "\(f) должно быть объектом")) }
+                guard let b64 = d["png"] as? String, let png = decodeBase64PNG(b64) else { throw fail(L("\(f).png 必须是 base64 编码的 PNG", "\(f).png must be a base64-encoded PNG", "\(f).png должно быть PNG в кодировке base64")) }
+                if png.count > 1024 * 1024 { throw fail(L("\(f).png 超过 1 MB", "\(f).png is larger than 1 MB", "\(f).png больше 1 МБ")) }
                 guard let size = pngSize(png), size.0 <= 1024, size.1 <= 1024,
                       let provider = CGDataProvider(data: png as CFData),
                       let rawImage = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
-                    throw fail("\(f).png 不是有效的 PNG（或尺寸超过 1024×1024）")
+                    throw fail(L("\(f).png 不是有效的 PNG（或尺寸超过 1024×1024）", "\(f).png is not a valid PNG (or is larger than 1024×1024)", "\(f).png — некорректный PNG (или больше 1024×1024)"))
                 }
                 let image = predecodeCGImage(rawImage)
                 guard let anchorName = d["anchor"] as? String, !anchorName.isEmpty else {
-                    throw fail("\(f).anchor 必须是 headTop / face / neck / tailTip 之一")
+                    throw fail(L("\(f).anchor 必须是 headTop / face / neck / tailTip 之一", "\(f).anchor must be one of headTop / face / neck / tailTip", "\(f).anchor должно быть одним из headTop / face / neck / tailTip"))
                 }
                 guard let anchor = SkinAnchorPoint(rawValue: anchorName) else { continue }
                 let offsetX = try number(d["offsetX"], "\(f).offsetX", -120, 120, 0)
@@ -2089,9 +2412,44 @@ struct SkinSpec {
             }
         }
 
+        // Per-part transparent pixel textures (1.6.0+)
+        if let ptAny = root["partTextures"], !isNull(ptAny) {
+            guard let ptDict = ptAny as? [String: Any] else { throw fail(L("partTextures 必须是对象", "partTextures must be an object", "partTextures должно быть объектом")) }
+            let validKeys = [
+                "head", "body", "leftEar", "rightEar", "leftArm", "rightArm", "hindLeg", "tail",
+                "leftIris", "rightIris", "leftHindPaw", "rightHindPaw"
+            ]
+            for k in validKeys {
+                guard let val = ptDict[k], !isNull(val) else { continue }
+                let f = "partTextures.\(k)"
+                guard let b64 = val as? String else { throw fail(L("\(f) 必须是 base64 编码的 PNG", "\(f) must be a base64-encoded PNG", "\(f) должно быть PNG в кодировке base64")) }
+                if b64.isEmpty { continue }
+                guard let png = decodeBase64PNG(b64) else { throw fail(L("\(f) 必须是 base64 编码的 PNG", "\(f) must be a base64-encoded PNG", "\(f) должно быть PNG в кодировке base64")) }
+                if png.count > 512 * 1024 { throw fail(L("\(f) 超过 512 KB", "\(f) is larger than 512 KB", "\(f) больше 512 КБ")) }
+                guard let size = pngSize(png), size.0 >= 1, size.1 >= 1, size.0 <= 512, size.1 <= 512,
+                      let provider = CGDataProvider(data: png as CFData),
+                      let rawImage = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+                      let decoded = predecodePartTexture(rawImage, pngBytes: png) else {
+                    throw fail(L("\(f) 不是有效的 PNG（或尺寸超过 512×512）", "\(f) is not a valid PNG (or is larger than 512×512)", "\(f) — некорректный PNG (или больше 512×512)"))
+                }
+                spec.partTextures[k] = decoded
+            }
+        }
+        if let ptoAny = root["partTextureOptions"], !isNull(ptoAny) {
+            guard let pto = ptoAny as? [String: Any] else { throw fail(L("partTextureOptions 必须是对象", "partTextureOptions must be an object", "partTextureOptions должно быть объектом")) }
+            func optBool(_ key: String) throws -> Bool {
+                guard let v = pto[key], !isNull(v) else { return false }
+                guard isBool(v), let b = v as? Bool else { throw fail(L("partTextureOptions.\(key) 必须是布尔值", "partTextureOptions.\(key) must be a boolean", "partTextureOptions.\(key) должно быть логическим значением")) }
+                return b
+            }
+            spec.partTextureOptions.hideDefaultPupil = try optBool("hideDefaultPupil")
+            spec.partTextureOptions.hideDefaultNose = try optBool("hideDefaultNose")
+            spec.partTextureOptions.hideDefaultMouth = try optBool("hideDefaultMouth")
+        }
+
         if let prev = root["preview"], !isNull(prev) {
             guard let s = prev as? String, let png = decodeBase64PNG(s), pngSize(png) != nil, png.count <= 512 * 1024 else {
-                throw fail("preview 必须是不超过 512 KB 的 base64 PNG")
+                throw fail(L("preview 必须是不超过 512 KB 的 base64 PNG", "preview must be a base64 PNG no larger than 512 KB", "preview должно быть PNG в base64 не больше 512 КБ"))
             }
             spec.preview = png
         }
@@ -2110,6 +2468,28 @@ struct SkinSpec {
         }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         return ctx.makeImage() ?? image
+    }
+
+    private static func predecodePartTexture(_ image: CGImage, pngBytes: Data) -> SkinPartTexture? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let bpr = w * 4
+        var rgba = [UInt8](repeating: 0, count: h * bpr)
+        let ok: Bool = rgba.withUnsafeMutableBytes { buf in
+            guard let ptr = buf.baseAddress,
+                  let ctx = CGContext(data: ptr, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bpr,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
+                return false
+            }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else { return nil }
+        let decodedImg = predecodeCGImage(image)
+        var tag: UInt64 = 1469598103934665603
+        for b in pngBytes { tag ^= UInt64(b); tag = tag &* 1099511628211 }
+        return SkinPartTexture(image: decodedImg, width: w, height: h, premulRGBA: rgba, cacheTag: tag)
     }
 
     private static func decodeBase64PNG(_ s: String) -> Data? {
@@ -2177,14 +2557,14 @@ final class SkinLibrary {
     /// Validates `url`, copies it into the skins folder and returns the new skin's id.
     func importFile(_ url: URL) throws -> String {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        if let size = attrs?[.size] as? NSNumber, size.intValue > SkinSpec.maxFileBytes { throw SkinError(message: "皮肤文件超过 2 MB 上限") }
-        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: "无法打开这个文件") }
+        if let size = attrs?[.size] as? NSNumber, size.intValue > SkinSpec.maxFileBytes { throw SkinError(message: L("皮肤文件超过 2 MB 上限", "The skin file is larger than the 2 MB limit", "Файл скина больше допустимых 2 МБ")) }
+        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: L("无法打开这个文件", "Couldn't open this file", "Не удалось открыть файл")) }
         let spec = try SkinSpec.parse(data)
         do {
             try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
             try data.write(to: Self.directory.appendingPathComponent("\(spec.id).kurocat"), options: .atomic)
         } catch {
-            throw SkinError(message: "保存皮肤失败：无法写入 \(Self.directory.path)")
+            throw SkinError(message: L("保存皮肤失败：无法写入 \(Self.directory.path)", "Couldn't save the skin: can't write to \(Self.directory.path)", "Не удалось сохранить скин: нет записи в \(Self.directory.path)"))
         }
         reload()
         return spec.id
@@ -2232,22 +2612,22 @@ final class SkinLibrary {
     /// removing the old file, and returning the new skin id.
     func rename(id: String, newName: String) throws -> String {
         guard id.count == 16, id.allSatisfy({ "0123456789abcdef".contains($0) }) else {
-            throw SkinError(message: "无效的皮肤 ID")
+            throw SkinError(message: L("无效的皮肤 ID", "Invalid skin ID", "Недопустимый ID скина"))
         }
         let cleanedScalars = newName.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.filter { $0.value >= 0x20 }
         let cleaned = String(String.UnicodeScalarView(cleanedScalars.prefix(40)))
-        if cleaned.isEmpty { throw SkinError(message: "皮肤名称不能为空") }
+        if cleaned.isEmpty { throw SkinError(message: L("皮肤名称不能为空", "The skin name can't be empty", "Название скина не может быть пустым")) }
 
         let oldURL = Self.directory.appendingPathComponent("\(id).kurocat")
         guard let data = try? Data(contentsOf: oldURL) else {
-            throw SkinError(message: "找不到原始皮肤文件")
+            throw SkinError(message: L("找不到原始皮肤文件", "Couldn't find the original skin file", "Не найден исходный файл скина"))
         }
         guard var obj = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any] else {
-            throw SkinError(message: "皮肤 JSON 解析失败")
+            throw SkinError(message: L("皮肤 JSON 解析失败", "Couldn't parse the skin JSON", "Не удалось разобрать JSON скина"))
         }
         obj["name"] = cleaned
         guard let newData = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]) else {
-            throw SkinError(message: "写入皮肤 JSON 失败")
+            throw SkinError(message: L("写入皮肤 JSON 失败", "Couldn't write the skin JSON", "Не удалось записать JSON скина"))
         }
         let newSpec = try SkinSpec.parse(newData)
         let newURL = Self.directory.appendingPathComponent("\(newSpec.id).kurocat")
@@ -2258,7 +2638,7 @@ final class SkinLibrary {
                 try? FileManager.default.removeItem(at: oldURL)
             }
         } catch {
-            throw SkinError(message: "保存重命名后的皮肤失败")
+            throw SkinError(message: L("保存重命名后的皮肤失败", "Couldn't save the renamed skin", "Не удалось сохранить переименованный скин"))
         }
         reload()
         return newSpec.id
@@ -2332,28 +2712,28 @@ struct KeyboardSkinSpec: Equatable {
     static func load(contentsOf url: URL) throws -> KeyboardSkinSpec {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         if let size = attrs?[.size] as? NSNumber, size.intValue > maxFileBytes {
-            throw SkinError(message: "键盘皮肤文件超过 256 KB 上限")
+            throw SkinError(message: L("键盘皮肤文件超过 256 KB 上限", "The keyboard skin file is larger than the 256 KB limit", "Файл скина клавиатуры больше допустимых 256 КБ"))
         }
-        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: "无法打开这个键盘皮肤文件") }
+        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: L("无法打开这个键盘皮肤文件", "Couldn't open this keyboard skin file", "Не удалось открыть файл скина клавиатуры")) }
         return try parse(data)
     }
 
     static func parse(_ data: Data) throws -> KeyboardSkinSpec {
         func fail(_ message: String) -> SkinError { SkinError(message: message) }
-        if data.count > maxFileBytes { throw fail("键盘皮肤文件超过 256 KB 上限") }
-        if data.isEmpty { throw fail("键盘皮肤文件是空的") }
+        if data.count > maxFileBytes { throw fail(L("键盘皮肤文件超过 256 KB 上限", "The keyboard skin file is larger than the 256 KB limit", "Файл скина клавиатуры больше допустимых 256 КБ")) }
+        if data.isEmpty { throw fail(L("键盘皮肤文件是空的", "The keyboard skin file is empty", "Файл скина клавиатуры пустой")) }
         let rootAny: Any
         do { rootAny = try JSONSerialization.jsonObject(with: data, options: []) }
-        catch { throw fail("不是有效的 JSON（请检查逗号、引号和括号）") }
-        guard let root = rootAny as? [String: Any] else { throw fail("键盘皮肤最外层必须是 JSON 对象 { … }") }
+        catch { throw fail(L("不是有效的 JSON（请检查逗号、引号和括号）", "Not valid JSON (check commas, quotes and brackets)", "Некорректный JSON (проверьте запятые, кавычки и скобки)")) }
+        guard let root = rootAny as? [String: Any] else { throw fail(L("键盘皮肤最外层必须是 JSON 对象 { … }", "The top level of a keyboard skin must be a JSON object { … }", "Верхний уровень скина клавиатуры должен быть JSON-объектом { … }")) }
 
         func isNull(_ v: Any?) -> Bool { v == nil || v is NSNull }
         func color(_ v: Any?, _ field: String) throws -> SkinColor? {
             if isNull(v) { return nil }
-            guard let s = v as? String else { throw fail("\(field) 必须是 \"#RRGGBB\" 或 \"#RRGGBBAA\" 颜色字符串") }
+            guard let s = v as? String else { throw fail(L("\(field) 必须是 \"#RRGGBB\" 或 \"#RRGGBBAA\" 颜色字符串", "\(field) must be a \"#RRGGBB\" or \"#RRGGBBAA\" color string", "\(field) должно быть строкой цвета \"#RRGGBB\" или \"#RRGGBBAA\"")) }
             let chars = Array(s.utf8)
             guard (chars.count == 7 || chars.count == 9), chars[0] == UInt8(ascii: "#") else {
-                throw fail("\(field) 颜色格式应为 #RRGGBB 或 #RRGGBBAA")
+                throw fail(L("\(field) 颜色格式应为 #RRGGBB 或 #RRGGBBAA", "\(field) color must be #RRGGBB or #RRGGBBAA", "Цвет \(field) должен быть в формате #RRGGBB или #RRGGBBAA"))
             }
             var vals = [0, 0, 0, 255]
             for i in 1..<chars.count {
@@ -2363,7 +2743,7 @@ struct KeyboardSkinSpec: Equatable {
                 case UInt8(ascii: "0")...UInt8(ascii: "9"): d = Int(c) - 48
                 case UInt8(ascii: "a")...UInt8(ascii: "f"): d = Int(c) - 87
                 case UInt8(ascii: "A")...UInt8(ascii: "F"): d = Int(c) - 55
-                default: throw fail("\(field) 颜色里有非十六进制字符")
+                default: throw fail(L("\(field) 颜色里有非十六进制字符", "\(field) color has non-hex characters", "В цвете \(field) есть не шестнадцатеричные символы"))
                 }
                 let k = (i - 1) / 2
                 if (i - 1) % 2 == 0 { vals[k] = 0 }
@@ -2377,18 +2757,18 @@ struct KeyboardSkinSpec: Equatable {
         }
 
         if let ver = root["formatVersion"], !isNull(ver) {
-            guard let vn = (ver as? NSNumber)?.doubleValue, vn == vn.rounded() else { throw fail("formatVersion 必须是整数") }
-            if vn > Double(formatVersion) { throw fail("这个键盘皮肤使用了更新的格式，请先升级 KuroCat") }
-            if vn < 1 { throw fail("formatVersion 无效") }
+            guard let vn = (ver as? NSNumber)?.doubleValue, vn == vn.rounded() else { throw fail(L("formatVersion 必须是整数", "formatVersion must be an integer", "formatVersion должно быть целым числом")) }
+            if vn > Double(formatVersion) { throw fail(L("这个键盘皮肤使用了更新的格式，请先升级 KuroCat", "This keyboard skin uses a newer format. Please update KuroCat first", "Скин клавиатуры использует более новый формат. Сначала обновите KuroCat")) }
+            if vn < 1 { throw fail(L("formatVersion 无效", "formatVersion is invalid", "Недопустимое значение formatVersion")) }
         }
-        guard let nameRaw = root["name"] as? String else { throw fail("缺少键盘皮肤名称 name") }
+        guard let nameRaw = root["name"] as? String else { throw fail(L("缺少键盘皮肤名称 name", "The keyboard skin name (name) is missing", "Не указано название скина клавиатуры (name)")) }
         let name = trimmed(nameRaw, 40)
-        if name.isEmpty { throw fail("键盘皮肤名称 name 不能为空") }
+        if name.isEmpty { throw fail(L("键盘皮肤名称 name 不能为空", "The keyboard skin name (name) can't be empty", "Название скина клавиатуры (name) не может быть пустым")) }
         var author = ""
         if let aRaw = root["author"] as? String { author = trimmed(aRaw, 40) }
 
-        guard let cols = root["colors"] as? [String: Any] else { throw fail("缺少键盘配色对象 colors") }
-        guard let key = try color(cols["key"], "colors.key") else { throw fail("缺少键帽颜色 colors.key") }
+        guard let cols = root["colors"] as? [String: Any] else { throw fail(L("缺少键盘配色对象 colors", "The colors object is missing", "Нет объекта цветов (colors)")) }
+        guard let key = try color(cols["key"], "colors.key") else { throw fail(L("缺少键帽颜色 colors.key", "The keycap color colors.key is missing", "Не указан цвет клавиш colors.key")) }
         let deck = try color(cols["deck"], "colors.deck") ?? .rgba(0.14, 0.14, 0.16)
         let base = try color(cols["base"], "colors.base") ?? .rgba(deck.r * 0.72, deck.g * 0.72, deck.b * 0.72)
         let keyBorder = try color(cols["keyBorder"], "colors.keyBorder") ?? .rgba(deck.r, deck.g, deck.b, 0.78)
@@ -2448,15 +2828,15 @@ final class KeyboardSkinLibrary {
     func importFile(_ url: URL) throws -> String {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         if let size = attrs?[.size] as? NSNumber, size.intValue > KeyboardSkinSpec.maxFileBytes {
-            throw SkinError(message: "键盘皮肤文件超过 256 KB 上限")
+            throw SkinError(message: L("键盘皮肤文件超过 256 KB 上限", "The keyboard skin file is larger than the 256 KB limit", "Файл скина клавиатуры больше допустимых 256 КБ"))
         }
-        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: "无法打开这个文件") }
+        guard let data = try? Data(contentsOf: url) else { throw SkinError(message: L("无法打开这个文件", "Couldn't open this file", "Не удалось открыть файл")) }
         let spec = try KeyboardSkinSpec.parse(data)
         do {
             try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
             try data.write(to: Self.directory.appendingPathComponent("\(spec.id).kurokb"), options: .atomic)
         } catch {
-            throw SkinError(message: "保存键盘皮肤失败：无法写入 \(Self.directory.path)")
+            throw SkinError(message: L("保存键盘皮肤失败：无法写入 \(Self.directory.path)", "Couldn't save the keyboard skin: can't write to \(Self.directory.path)", "Не удалось сохранить скин клавиатуры: нет записи в \(Self.directory.path)"))
         }
         reload()
         return spec.id
@@ -2551,5 +2931,76 @@ enum KuroRig {
     static let gengarHeadHitY: CGFloat = 120.0
     static let gengarArmLeftLightWidth: CGFloat = 3.0
     static let gengarArmRightShadowWidth: CGFloat = 8.0
+
+    static let gamepadHitHalfWidth: CGFloat = 62.0
+    static let gamepadHitTop: CGFloat = -28.0
+    static let gamepadHitBottom: CGFloat = 30.0
+    static let gamepadCenterY: CGFloat = 174.0
+    static let gamepadTailWidth: CGFloat = 8.6
+    static let gamepadTailRadiusX: CGFloat = 1.5
+    static let gamepadTailRadiusY: CGFloat = 18.0
+    static let gamepadTailHalfSpan: CGFloat = 19.0
+    static let gamepadTailRootX: CGFloat = 30.0
+    static let gamepadTailRootY: CGFloat = -5.0
+    static let gamepadTailBendX: CGFloat = 66.0
+    static let gamepadTailBendY: CGFloat = -23.0
+    static let gamepadPawX: CGFloat = 51.0
+    static let gamepadPawY: CGFloat = -21.0
+    static let gamepadBadgeX: CGFloat = 67.0
+    static let gamepadBadgeY: CGFloat = -49.0
+    static let gamepadTailFirstX: CGFloat = 75.0
+    static let gamepadTailFirstY: CGFloat = 7.0
+    static let gamepadTailSecondX: CGFloat = 91.0
+    static let gamepadTailSecondY: CGFloat = 16.0
+    static let gamepadTailReturnX: CGFloat = -13.0
+    static let gamepadTailReturnY: CGFloat = -17.0
+    static let gamepadTailBridgeX: CGFloat = 30.0
+    static let gamepadTailBridgeY: CGFloat = -20.0
+    static let gamepadTailTipC1X: CGFloat = -23.0
+    static let gamepadTailTipC1Y: CGFloat = -21.0
+    static let gamepadTailTipC2X: CGFloat = -27.0
+    static let gamepadTailTipC2Y: CGFloat = -12.0
+    static let gamepadTailTipX: CGFloat = -22.0
+    static let gamepadTailTipY: CGFloat = -11.0
+    static let gamepadPawStepX: CGFloat = 3.4
+    static let gamepadPawStepY: CGFloat = 2.2
+    static let gamepadPawRestX: CGFloat = 16.0
+    static let gamepadPawRestY: CGFloat = 12.0
+    static let gamepadShapes: [(color: UInt32, outline: Bool, layouts: Int, path: [[CGFloat]])] = [
+        (0x535866, false, 7, [[-29.0, -19.6, 11.0, 5.0]]),
+        (0x535866, false, 7, [[18.0, -19.6, 11.0, 5.0]]),
+        (0x272A32, false, 4, [[-39.0, -18.0], [39.0, -18.0], [42.0, -18.0, 42.0, -18.0, 42.0, -15.0], [42.0, -13.0], [42.0, -10.0, 42.0, -10.0, 39.0, -10.0], [-39.0, -10.0], [-42.0, -10.0, -42.0, -10.0, -42.0, -13.0], [-42.0, -15.0], [-42.0, -18.0, -42.0, -18.0, -39.0, -18.0]]),
+        (0x7F8595, false, 4, [[-36.6, -16.9], [36.6, -16.9], [37.0, -16.9, 37.0, -16.9, 37.0, -16.5], [37.0, -16.499999999999996], [37.0, -16.099999999999998, 37.0, -16.099999999999998, 36.6, -16.099999999999998], [-36.6, -16.099999999999998], [-37.0, -16.099999999999998, -37.0, -16.099999999999998, -37.0, -16.499999999999996], [-37.0, -16.5], [-37.0, -16.9, -37.0, -16.9, -36.6, -16.9]]),
+        (0x414552, true, 5, [[-44.0, -25.0], [-32.0, -25.0], [-29.0, -25.0, -29.0, -25.0, -29.0, -22.0], [-29.0, -15.0], [-29.0, -12.0, -29.0, -12.0, -32.0, -12.0], [-44.0, -12.0], [-47.0, -12.0, -47.0, -12.0, -47.0, -15.0], [-47.0, -22.0], [-47.0, -25.0, -47.0, -25.0, -44.0, -25.0]]),
+        (0x414552, true, 5, [[44.0, -25.0], [32.0, -25.0], [29.0, -25.0, 29.0, -25.0, 29.0, -22.0], [29.0, -15.0], [29.0, -12.0, 29.0, -12.0, 32.0, -12.0], [44.0, -12.0], [47.0, -12.0, 47.0, -12.0, 47.0, -15.0], [47.0, -22.0], [47.0, -25.0, 47.0, -25.0, 44.0, -25.0]]),
+        (0x393D46, true, 2, [[-44.0, -25.0], [-34.0, -25.0], [-29.0, -25.0, -29.0, -25.0, -29.0, -20.0], [-29.0, -17.0], [-29.0, -12.0, -29.0, -12.0, -34.0, -12.0], [-44.0, -12.0], [-49.0, -12.0, -49.0, -12.0, -49.0, -17.0], [-49.0, -20.0], [-49.0, -25.0, -49.0, -25.0, -44.0, -25.0]]),
+        (0x393D46, true, 2, [[44.0, -25.0], [34.0, -25.0], [29.0, -25.0, 29.0, -25.0, 29.0, -20.0], [29.0, -17.0], [29.0, -12.0, 29.0, -12.0, 34.0, -12.0], [44.0, -12.0], [49.0, -12.0, 49.0, -12.0, 49.0, -17.0], [49.0, -20.0], [49.0, -25.0, 49.0, -25.0, 44.0, -25.0]]),
+        (0x656C7D, false, 3, [[-46.0, -20.4], [-30.0, -20.4], [-27.0, -20.4, -27.0, -20.4, -27.0, -17.4], [-27.0, -13.399999999999999], [-27.0, -10.399999999999999, -27.0, -10.399999999999999, -30.0, -10.399999999999999], [-46.0, -10.399999999999999], [-49.0, -10.399999999999999, -49.0, -10.399999999999999, -49.0, -13.399999999999999], [-49.0, -17.4], [-49.0, -20.4, -49.0, -20.4, -46.0, -20.4]]),
+        (0x656C7D, false, 3, [[46.0, -20.4], [30.0, -20.4], [27.0, -20.4, 27.0, -20.4, 27.0, -17.4], [27.0, -13.399999999999999], [27.0, -10.399999999999999, 27.0, -10.399999999999999, 30.0, -10.399999999999999], [46.0, -10.399999999999999], [49.0, -10.399999999999999, 49.0, -10.399999999999999, 49.0, -13.399999999999999], [49.0, -17.4], [49.0, -20.4, 49.0, -20.4, 46.0, -20.4]]),
+        (0x454B57, false, 4, [[-46.0, -20.4], [-30.0, -20.4], [-27.0, -20.4, -27.0, -20.4, -27.0, -17.4], [-27.0, -13.399999999999999], [-27.0, -10.399999999999999, -27.0, -10.399999999999999, -30.0, -10.399999999999999], [-46.0, -10.399999999999999], [-49.0, -10.399999999999999, -49.0, -10.399999999999999, -49.0, -13.399999999999999], [-49.0, -17.4], [-49.0, -20.4, -49.0, -20.4, -46.0, -20.4]]),
+        (0x454B57, false, 4, [[46.0, -20.4], [30.0, -20.4], [27.0, -20.4, 27.0, -20.4, 27.0, -17.4], [27.0, -13.399999999999999], [27.0, -10.399999999999999, 27.0, -10.399999999999999, 30.0, -10.399999999999999], [46.0, -10.399999999999999], [49.0, -10.399999999999999, 49.0, -10.399999999999999, 49.0, -13.399999999999999], [49.0, -17.4], [49.0, -20.4, 49.0, -20.4, 46.0, -20.4]]),
+        (0x8F96A5, false, 7, [[-43.7, -23.5], [-33.3, -23.5], [-33.0, -23.5, -33.0, -23.5, -33.0, -23.2], [-33.0, -23.1], [-33.0, -22.8, -33.0, -22.8, -33.3, -22.8], [-43.7, -22.8], [-44.0, -22.8, -44.0, -22.8, -44.0, -23.1], [-44.0, -23.2], [-44.0, -23.5, -44.0, -23.5, -43.7, -23.5]]),
+        (0x8F96A5, false, 7, [[43.7, -23.5], [33.3, -23.5], [33.0, -23.5, 33.0, -23.5, 33.0, -23.2], [33.0, -23.1], [33.0, -22.8, 33.0, -22.8, 33.3, -22.8], [43.7, -22.8], [44.0, -22.8, 44.0, -22.8, 44.0, -23.1], [44.0, -23.2], [44.0, -23.5, 44.0, -23.5, 43.7, -23.5]]),
+        (0xA0A7B9, true, 3, [[-31.0, -14.0], [-13.0, -17.0, 13.0, -17.0, 31.0, -14.0], [47.0, -17.0, 52.0, -7.0, 57.0, 13.0], [63.0, 32.0, 52.0, 33.0, 43.0, 25.0], [37.0, 21.0, 34.0, 16.0, 28.0, 12.0], [12.0, 14.0, -12.0, 14.0, -28.0, 12.0], [-34.0, 16.0, -37.0, 21.0, -43.0, 25.0], [-52.0, 33.0, -63.0, 32.0, -57.0, 13.0], [-52.0, -7.0, -47.0, -17.0, -31.0, -14.0]]),
+        (0xE3E5EE, false, 3, [[-30.0, -13.0], [-12.0, -16.0, 12.0, -16.0, 30.0, -13.0], [46.0, -16.0, 51.0, -6.0, 56.0, 13.0], [61.0, 30.0, 52.0, 31.0, 44.0, 24.0], [38.0, 20.0, 34.0, 15.0, 28.0, 11.0], [12.0, 13.0, -12.0, 13.0, -28.0, 11.0], [-34.0, 15.0, -38.0, 20.0, -44.0, 24.0], [-52.0, 31.0, -61.0, 30.0, -56.0, 13.0], [-51.0, -6.0, -46.0, -16.0, -30.0, -13.0]]),
+        (0x4A4C59, true, 4, [[-31.0, -14.0], [-13.0, -17.0, 13.0, -17.0, 31.0, -14.0], [47.0, -17.0, 52.0, -7.0, 57.0, 13.0], [63.0, 32.0, 52.0, 33.0, 43.0, 25.0], [37.0, 21.0, 34.0, 16.0, 28.0, 12.0], [12.0, 14.0, -12.0, 14.0, -28.0, 12.0], [-34.0, 16.0, -37.0, 21.0, -43.0, 25.0], [-52.0, 33.0, -63.0, 32.0, -57.0, 13.0], [-52.0, -7.0, -47.0, -17.0, -31.0, -14.0]]),
+        (0x606473, false, 4, [[-30.0, -13.0], [-12.0, -16.0, 12.0, -16.0, 30.0, -13.0], [46.0, -16.0, 51.0, -6.0, 56.0, 13.0], [61.0, 30.0, 52.0, 31.0, 44.0, 24.0], [38.0, 20.0, 34.0, 15.0, 28.0, 11.0], [12.0, 13.0, -12.0, 13.0, -28.0, 11.0], [-34.0, 15.0, -38.0, 20.0, -44.0, 24.0], [-52.0, 31.0, -61.0, 30.0, -56.0, 13.0], [-51.0, -6.0, -46.0, -16.0, -30.0, -13.0]]),
+        (0x353946, false, 2, [[-40.0, -13.0], [40.0, -13.0], [38.0, -10.0, 36.0, -8.0, 34.0, -5.0], [29.0, 1.0, 26.0, 9.0, 24.0, 12.0], [-24.0, 12.0], [-26.0, 9.0, -29.0, 1.0, -34.0, -5.0], [-36.0, -8.0, -38.0, -10.0, -40.0, -13.0]]),
+        (0x3D404E, false, 4, [[-40.0, -13.0], [40.0, -13.0], [38.0, -10.0, 36.0, -8.0, 34.0, -5.0], [29.0, 1.0, 26.0, 9.0, 24.0, 12.0], [-24.0, 12.0], [-26.0, 9.0, -29.0, 1.0, -34.0, -5.0], [-36.0, -8.0, -38.0, -10.0, -40.0, -13.0]]),
+        (0x629DD3, false, 2, [[-35.0, -11.0], [-24.0, -14.0, 24.0, -14.0, 35.0, -11.0], [31.0, -9.0], [-22.0, -12.0, -29.0, -9.0, -31.0, -9.0], [-35.0, -11.0]]),
+        (0xACDFF8, false, 2, [[-33.0, -11.0], [-18.0, -14.0, 18.0, -14.0, 33.0, -11.0], [31.0, -10.0], [-19.0, -12.8, -22.0, -12.8, -31.0, -10.0]]),
+        (0xA6ADBF, false, 1, [[-24.5, -10.6], [24.5, -10.6], [27.5, -10.6, 27.5, -10.6, 27.5, -7.6], [27.5, 7.4], [27.5, 10.4, 27.5, 10.4, 24.5, 10.4], [-24.5, 10.4], [-27.5, 10.4, -27.5, 10.4, -27.5, 7.4], [-27.5, -7.6], [-27.5, -10.6, -27.5, -10.6, -24.5, -10.6]]),
+        (0xD5D9E6, false, 1, [[-24.400000000000002, -9.8], [24.400000000000002, -9.8], [26.6, -9.8, 26.6, -9.8, 26.6, -7.6000000000000005], [26.6, 7.399999999999998], [26.6, 9.599999999999998, 26.6, 9.599999999999998, 24.400000000000002, 9.599999999999998], [-24.400000000000002, 9.599999999999998], [-26.6, 9.599999999999998, -26.6, 9.599999999999998, -26.6, 7.399999999999998], [-26.6, -7.6000000000000005], [-26.6, -9.8, -26.6, -9.8, -24.400000000000002, -9.8]]),
+        (0xE9EBF3, false, 1, [[-22.6, 7.4], [22.6, 7.4], [23.0, 7.4, 23.0, 7.4, 23.0, 7.800000000000001], [23.0, 7.9], [23.0, 8.3, 23.0, 8.3, 22.6, 8.3], [-22.6, 8.3], [-23.0, 8.3, -23.0, 8.3, -23.0, 7.9], [-23.0, 7.800000000000001], [-23.0, 7.4, -23.0, 7.4, -22.6, 7.4]]),
+        (0x9EA5B6, false, 1, [[-3.15, -7.4], [3.15, -7.4], [4.0, -7.4, 4.0, -7.4, 4.0, -6.550000000000001], [4.0, -6.45], [4.0, -5.6000000000000005, 4.0, -5.6000000000000005, 3.15, -5.6000000000000005], [-3.15, -5.6000000000000005], [-4.0, -5.6000000000000005, -4.0, -5.6000000000000005, -4.0, -6.45], [-4.0, -6.550000000000001], [-4.0, -7.4, -4.0, -7.4, -3.15, -7.4]]),
+        (0xF4F4FA, false, 3, [[-45.0, -8.0], [-50.0, -2.0, -55.0, 14.0, -53.0, 21.0], [-51.0, 21.0], [-52.0, 14.0, -48.0, 0.0, -44.0, -7.0]]),
+        (0xF4F4FA, false, 3, [[45.0, -8.0], [50.0, -2.0, 55.0, 14.0, 53.0, 21.0], [51.0, 21.0], [52.0, 14.0, 48.0, 0.0, 44.0, -7.0]]),
+        (0x858C9F, false, 4, [[-45.0, -8.0], [-50.0, -2.0, -55.0, 14.0, -53.0, 21.0], [-51.0, 21.0], [-52.0, 14.0, -48.0, 0.0, -44.0, -7.0]]),
+        (0x858C9F, false, 4, [[45.0, -8.0], [50.0, -2.0, 55.0, 14.0, 53.0, 21.0], [51.0, 21.0], [52.0, 14.0, 48.0, 0.0, 44.0, -7.0]]),
+        (0xA3AABD, false, 3, [[-47.0, 6.4, 1.7, 1.7]]),
+        (0xA3AABD, false, 3, [[45.3, 6.4, 1.7, 1.7]]),
+        (0xA0A7BD, false, 4, [[-47.0, 6.4, 1.7, 1.7]]),
+        (0xA0A7BD, false, 4, [[45.3, 6.4, 1.7, 1.7]]),
+    ]
 }
 // </rig:generated>

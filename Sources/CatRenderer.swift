@@ -172,7 +172,21 @@ enum CatRenderer {
         mark.clipToBib || (mark.space == .head && !mark.stroke && isMilkMark(mark) && mark.points.contains { abs($0.x) > 46 })
     }
 
-    static let permissionPillRect = CGRect(x: 92, y: 294, width: 176, height: 22)
+    /// Permission pill: centred under the cat and wide enough for its (localised) text, never wider than
+    /// the canvas. Long translations shrink the font a little instead of overflowing the outline.
+    static func permissionPillLayout(for text: String) -> (rect: CGRect, font: NSFont) {
+        let minW: CGFloat = 176, maxW = CatPhysics.canvasSize.width - 8, padding: CGFloat = 24
+        var size: CGFloat = 10.5
+        var font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        var textW = (text as NSString).size(withAttributes: [.font: font]).width
+        while textW + padding > maxW && size > 8 {
+            size -= 0.5
+            font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            textW = (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let w = max(minW, min(maxW, ceil(textW) + padding))
+        return (CGRect(x: CatPhysics.canvasSize.width / 2 - w / 2, y: 294, width: w, height: 22), font)
+    }
     static let editRotateHandle = CGPoint(x: 180, y: 12)
     static let editCorners: [CGPoint] = [
         CGPoint(x: 10, y: 26),   // 0: top-left
@@ -277,7 +291,8 @@ enum CatRenderer {
 
     /// Hit test in 360x320 logical canvas coordinates for smart click-through & petting.
     static func hitTest(point p: CGPoint, physics: CatPhysics, showPermissionPill: Bool) -> CatHitZone {
-        if showPermissionPill && permissionPillRect.insetBy(dx: -4, dy: -4).contains(p) {
+        if showPermissionPill,
+           permissionPillLayout(for: InputEngine.shared.status.permissionPillText).rect.insetBy(dx: -4, dy: -4).contains(p) {
             return .permissionPill
         }
 
@@ -343,6 +358,12 @@ enum CatRenderer {
             return .body
         }
 
+        if skin.supportsGamepad && physics.holdsGamepad {
+            let y = p.y - physics.gamepad.centerY(physics.time)
+            return abs(p.x - cx) <= KuroRig.gamepadHitHalfWidth &&
+                y >= KuroRig.gamepadHitTop && y <= KuroRig.gamepadHitBottom ? .body : .none
+        }
+
         // Mini keyboard & mouse area (allows dragging by grabbing keyboard too)
         if keyboardRect.contains(p) {
             return .body
@@ -352,7 +373,8 @@ enum CatRenderer {
     }
 
     static func canSplitLayers(physics: CatPhysics, skin: SkinSpec) -> Bool {
-        CatSettings.shared.characterCoat == nil && skin.renderStyle != .douni && skin.renderStyle != .beagle && physics.scruffDrag.value <= 0.005
+        !skin.isCharacterSkin && skin.renderStyle != .douni && skin.renderStyle != .beagle &&
+            physics.scruffDrag.value <= 0.005 && !physics.holdsGamepad && !physics.isSkinSwapping
     }
 
     /// Backdrop only (optional green screen + mouse/tablet + keyboard) for split-layer marquee caching.
@@ -385,7 +407,7 @@ enum CatRenderer {
             drawMouse(in: ctx, physics: physics, kbSkin: kbSkin)
         }
         drawKeyboard(in: ctx, physics: physics, kbSkin: kbSkin, eyeTheme: settings.eyeTheme,
-                     showLegends: settings.showKeyLegends, flipped: flipped, marquee: settings.keyboardMarquee)
+                     showLegends: settings.showKeyLegends, flipped: flipped, marquee: settings.showsKeyboardMarquee)
         ctx.restoreGState()
     }
 
@@ -483,7 +505,7 @@ enum CatRenderer {
                 eyeTheme: settings.eyeTheme,
                 showLegends: settings.showKeyLegends,
                 flipped: flipped,
-                marquee: settings.keyboardMarquee
+                marquee: settings.showsKeyboardMarquee
             )
             drawSparkles(in: ctx, physics: physics, eyeTheme: settings.eyeTheme, flipped: flipped)
             if !physics.floatingKeycaps.isEmpty {
@@ -504,7 +526,7 @@ enum CatRenderer {
                 kbSkin: kbSkin,
                 eyeTheme: settings.eyeTheme,
                 flipped: flipped,
-                marquee: settings.keyboardMarquee
+                marquee: settings.showsKeyboardMarquee
             )
             if !physics.floatingKeycaps.isEmpty {
                 drawFloatingKeycaps(in: ctx, physics: physics, flipped: flipped)
@@ -526,7 +548,7 @@ enum CatRenderer {
             drawNativeScruffDragCat(in: ctx, physics: physics, skin: skin, eyeTheme: settings.eyeTheme, lift: scruff,
                                     kbSkin: kbSkin, keyboardTheme: settings.keyboardTheme,
                                     showKeyLegends: settings.showKeyLegends, flipped: flipped,
-                                    keyboardMarquee: settings.keyboardMarquee,
+                                    keyboardMarquee: settings.showsKeyboardMarquee,
                                     overrideSkinIris: settings.overrideSkinIris)
             if !physics.floatingKeycaps.isEmpty {
                 drawFloatingKeycaps(in: ctx, physics: physics, flipped: flipped)
@@ -542,6 +564,7 @@ enum CatRenderer {
             return
         }
 
+        let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
         let characterDrag = CharacterDragPose(physics)
         let hands = characterDrag.lift > 0
             ? (isGengar ? GengarRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) }))
@@ -563,19 +586,22 @@ enum CatRenderer {
             }
             if hands != nil { ctx.restoreGState() }
         }
-        if !pointerInFrontOfFeet { drawPointer() }
+        if !holdingGamepad && !pointerInFrontOfFeet { drawPointer() }
 
         // 2. Mini Angled 65% Mechanical Keyboard + Dynamic Keycap Glow
-        var keyboardTransform = hands.map { characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
-        if hands != nil {
-            ctx.saveGState()
-            ctx.concatenate(keyboardTransform)
+        var keyboardDeck: CGPath = CGMutablePath()
+        if !holdingGamepad {
+            var keyboardTransform = hands.map { characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
+            if hands != nil {
+                ctx.saveGState()
+                ctx.concatenate(keyboardTransform)
+            }
+            let deck = drawKeyboard(in: ctx, physics: physics, kbSkin: kbSkin,
+                                            eyeTheme: settings.eyeTheme, showLegends: settings.showKeyLegends,
+                                            flipped: flipped, marquee: settings.showsKeyboardMarquee)
+            if hands != nil { ctx.restoreGState() }
+            keyboardDeck = keyboardTransform.isIdentity ? deck : (deck.copy(using: &keyboardTransform) ?? deck)
         }
-        let deck = drawKeyboard(in: ctx, physics: physics, kbSkin: kbSkin,
-                                        eyeTheme: settings.eyeTheme, showLegends: settings.showKeyLegends,
-                                        flipped: flipped, marquee: settings.keyboardMarquee)
-        if hands != nil { ctx.restoreGState() }
-        let keyboardDeck = keyboardTransform.isIdentity ? deck : (deck.copy(using: &keyboardTransform) ?? deck)
         if isGengar {
             GengarRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                 keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
@@ -585,6 +611,13 @@ enum CatRenderer {
         } else if let doraemon {
             doraemon.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                           keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+        } else if let swap = physics.skinSwap, scruff <= 0.005, !physics.holdsGamepad,
+           swap.fromSkin.supportsSkinSwap, skin.supportsSkinSwap {
+            drawSkinSwap(in: ctx, physics: physics, swap: swap, newSkin: skin,
+                         eyeTheme: settings.eyeTheme, keyboardTheme: settings.keyboardTheme,
+                         whiteOutline: settings.whiteOutline,
+                         flipped: flipped,
+                         overrideSkinIris: settings.overrideSkinIris)
         } else {
             drawStandardCatAndEffects(in: ctx, physics: physics, skin: skin,
                                       eyeTheme: settings.eyeTheme, keyboardTheme: settings.keyboardTheme,
@@ -612,6 +645,328 @@ enum CatRenderer {
         ctx.restoreGState()
     }
 
+    private static let gamepadArtwork = KuroRig.gamepadShapes.map { shape in
+        let path = CGMutablePath()
+        let start = shape.path[0]
+        if shape.path.count == 1 {
+            path.addEllipse(in: CGRect(x: start[0], y: start[1], width: start[2], height: start[3]))
+        } else {
+            path.move(to: CGPoint(x: start[0], y: start[1]))
+            for node in shape.path.dropFirst() {
+                if node.count == 2 {
+                    path.addLine(to: CGPoint(x: node[0], y: node[1]))
+                } else {
+                    path.addCurve(to: CGPoint(x: node[4], y: node[5]),
+                                  control1: CGPoint(x: node[0], y: node[1]),
+                                  control2: CGPoint(x: node[2], y: node[3]))
+                }
+            }
+            path.closeSubpath()
+        }
+        return (path: path, color: SkinColor.hex(Int(shape.color)).ns.cgColor, outline: shape.outline,
+                layouts: shape.layouts)
+    }
+
+    private static func drawGamepad(in ctx: CGContext, seatX: CGFloat, physics: CatPhysics, outline: Bool) {
+        let pad = physics.gamepad
+        guard pad.layout > 0 else { return }
+        ctx.saveGState()
+        ctx.translateBy(x:seatX,y:pad.centerY(physics.time))
+        ctx.rotate(by:pad.angle(physics.time))
+        ctx.scaleBy(x:pad.scale,y:pad.scale)
+        let layout = 1 << (pad.layout-1)
+        for shape in gamepadArtwork where shape.layouts & layout != 0 {
+            if outline && shape.outline {
+                ctx.setStrokeColor(NSColor.white.cgColor)
+                ctx.setLineJoin(.round)
+                ctx.setLineWidth(3.2)
+                ctx.addPath(shape.path)
+                ctx.strokePath()
+            }
+            ctx.setFillColor(shape.color)
+            ctx.addPath(shape.path)
+            ctx.fillPath()
+        }
+        ctx.restoreGState()
+    }
+
+    private struct GamepadTailPath {
+        static let steps = 18
+        static let firstCoil = 2 * steps
+        static let lastCoil = 8 * steps
+        static let tip = 9 * steps
+        static let joinOverlap = steps / 6
+        let points: [CGPoint]
+        let tangents: [CGPoint]
+        let lengths: [CGFloat]
+
+        // Both passes use the same centerline near the exposed bend.
+        var frontLayerCut: CGPoint {
+            CGPoint(x:(points[Self.steps].x+points[Self.firstCoil].x)/2,
+                    y:floor(points[Self.steps-1].y))
+        }
+
+        init(seatX: CGFloat, seatY: CGFloat, physics: CatPhysics) {
+            let pad = physics.gamepad, time = physics.time
+            let centerY = pad.centerY(time)
+            let steps = Self.steps
+            func map(_ x: CGFloat, _ y: CGFloat) -> CGPoint { pad.map(x,y,time:time,seatX:seatX) }
+            func coil(_ turn: CGFloat) -> CGPoint {
+                map(KuroRig.gamepadTailHalfSpan*(1-turn/(3 * .pi))+sin(turn)*KuroRig.gamepadTailRadiusX,
+                    -cos(turn)*KuroRig.gamepadTailRadiusY)
+            }
+
+            var points = [CGPoint(x:seatX+KuroRig.gamepadTailRootX,y:seatY+KuroRig.gamepadTailRootY)]
+            points.reserveCapacity(Self.tip+1)
+            func cubic(_ b: CGPoint, _ c: CGPoint, _ d: CGPoint) {
+                let a = points.last!
+                for i in 1...steps {
+                    let t = CGFloat(i)/CGFloat(steps), u = 1-t
+                    let wa = u*u*u, wb = 3*u*u*t, wc = 3*u*t*t, wd = t*t*t
+                    points.append(CGPoint(x:wa*a.x+wb*b.x+wc*c.x+wd*d.x,
+                                          y:wa*a.y+wb*b.y+wc*c.y+wd*d.y))
+                }
+            }
+            let bend = CGPoint(x:seatX+KuroRig.gamepadTailBendX,
+                               y:centerY+KuroRig.gamepadTailBendY+sin(time*3)*1.2)
+            cubic(CGPoint(x:seatX+KuroRig.gamepadTailFirstX,y:seatY+KuroRig.gamepadTailFirstY),
+                  CGPoint(x:seatX+KuroRig.gamepadTailSecondX,y:centerY+KuroRig.gamepadTailSecondY),bend)
+            cubic(CGPoint(x:bend.x+KuroRig.gamepadTailReturnX,y:bend.y+KuroRig.gamepadTailReturnY),
+                  map(KuroRig.gamepadTailBridgeX,KuroRig.gamepadTailBridgeY),coil(0))
+            for i in 1...6*steps { points.append(coil(CGFloat(i)/CGFloat(steps) * .pi)) }
+            cubic(map(KuroRig.gamepadTailTipC1X,KuroRig.gamepadTailTipC1Y),
+                  map(KuroRig.gamepadTailTipC2X,KuroRig.gamepadTailTipC2Y),
+                  map(KuroRig.gamepadTailTipX,KuroRig.gamepadTailTipY))
+
+            var lengths: [CGFloat] = [0]
+            var edges: [CGPoint] = []
+            for i in 0..<Self.tip {
+                let dx = points[i+1].x-points[i].x, dy = points[i+1].y-points[i].y
+                let length = max(0.0001,hypot(dx,dy))
+                edges.append(CGPoint(x:dx/length,y:dy/length))
+                lengths.append(lengths[i]+length)
+            }
+            self.points = points
+            self.lengths = lengths
+            self.tangents = points.indices.map { i in
+                let a = edges[max(0,i-1)], b = edges[min(i,Self.tip-1)]
+                let length = max(0.0001,hypot(a.x+b.x,a.y+b.y))
+                return CGPoint(x:(a.x+b.x)/length,y:(a.y+b.y)/length)
+            }
+        }
+    }
+
+    private static let gamepadFurWidth = 496
+    private static let gamepadFurHeight = 80
+    private static var gamepadFurCache: (id: String, pixels: [UInt8])?
+
+    private static func gamepadTailFur(_ skin: SkinSpec) -> [UInt8]? {
+        if let cached = gamepadFurCache, cached.id == skin.id { return cached.pixels }
+        let w = gamepadFurWidth, h = gamepadFurHeight
+        guard let ink = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                                  space:srgbColorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = ink.data else { return nil }
+        let uv = uvTail
+        let rect = CGRect(x:uv.x0,y:uv.y0,width:uv.x1-uv.x0,height:uv.y1-uv.y0)
+        let srgb = usesSRGB(skin)
+        ink.translateBy(x:0,y:CGFloat(h))
+        ink.scaleBy(x:4,y:-4)
+        ink.translateBy(x:-uv.x0,y:-uv.y0)
+        if let gradient = skin.partGradients["tail"] {
+            drawClampedPartGradient(in:ink,gradient,start:.zero,end:CGPoint(x:100,y:0),srgb:srgb)
+        } else {
+            ink.setFillColor(sc(skin.palette.tail,skin).cgColor)
+            ink.fill(rect)
+        }
+        for region in skin.regions where region.space == .tail {
+            drawRegion(in:ink,region,srgb:srgb,map:{ $0 })
+        }
+        let texture = skin.partTexture("tail")
+        if texture == nil, let tip = skin.palette.tailTip {
+            ink.setFillColor(sc(tip,skin).cgColor)
+            ink.fill(CGRect(x:78,y:uv.y0,width:uv.x1-78,height:rect.height))
+        }
+        for mark in skin.marks where mark.space == .tail {
+            drawMark(in:ink,mark,cap:.butt,srgb:srgb,map:{ $0 })
+        }
+        if let texture { drawFlippedImage(in:ink,texture.image,rect:rect) }
+        let result = Array(UnsafeBufferPointer(start:pixels.assumingMemoryBound(to:UInt8.self),count:w*h*4))
+        gamepadFurCache = (skin.id,result)
+        return result
+    }
+
+    /// Sample the closest point on this layer of the tail. All layers share arc lengths and
+    /// tangents, so texture coordinates stay continuous where the coils pass behind the gamepad.
+    private static func drawWarpedGamepadTail(in ctx: CGContext, tail: GamepadTailPath,
+                                             range: ClosedRange<Int>, width: CGFloat,
+                                             thickness: CGFloat, fur: [UInt8]) {
+        let radius = width/2, scale: CGFloat = 2
+        let pad = radius+1
+        let points = tail.points[range]
+        let left = floor(points.map(\.x).min()!-pad), top = floor(points.map(\.y).min()!-pad)
+        let w = Int(ceil(points.map(\.x).max()!+pad-left)*scale)
+        let h = Int(ceil(points.map(\.y).max()!+pad-top)*scale)
+        var nearest = [CGFloat](repeating:(radius+0.25)*(radius+0.25),count:w*h)
+        var pixels = [UInt8](repeating:0,count:w*h*4)
+        let uv = uvTail
+        let uvScale = 100/tail.lengths.last!
+        for i in range.lowerBound..<range.upperBound {
+            let a = tail.points[i], b = tail.points[i+1]
+            let dx = b.x-a.x, dy = b.y-a.y
+            let invLength2 = 1/max(1e-8,dx*dx+dy*dy)
+            let x0 = max(0,Int(floor((min(a.x,b.x)-pad-left)*scale)))
+            let y0 = max(0,Int(floor((min(a.y,b.y)-pad-top)*scale)))
+            let x1 = min(w,Int(ceil((max(a.x,b.x)+pad-left)*scale)))
+            let y1 = min(h,Int(ceil((max(a.y,b.y)+pad-top)*scale)))
+            let n0 = tail.tangents[i], n1 = tail.tangents[i+1]
+            let along = tail.lengths[i], length = tail.lengths[i+1]-along
+            for y in y0..<y1 {
+                let ay = top+(CGFloat(y)+0.5)/scale-a.y
+                for x in x0..<x1 {
+                    let ax = left+(CGFloat(x)+0.5)/scale-a.x
+                    let t = min(1,max(0,(ax*dx+ay*dy)*invLength2))
+                    let rx = ax-t*dx, ry = ay-t*dy
+                    let distance2 = rx*rx+ry*ry, j = y*w+x
+                    if distance2 >= nearest[j] { continue }
+                    nearest[j] = distance2
+                    let coverage = min(1,max(0,(radius-sqrt(distance2))*scale+0.5))
+                    let tx = n0.x+(n1.x-n0.x)*t, ty = n0.y+(n1.y-n0.y)*t
+                    let u = ((along+length*t+rx*tx+ry*ty)*uvScale-uv.x0)/(uv.x1-uv.x0)
+                    let v = ((ry*tx-rx*ty)/thickness-uv.y0)/(uv.y1-uv.y0)
+                    let (r,g,b,a) = samplePremulBilinearRGBA(fur,w:gamepadFurWidth,h:gamepadFurHeight,
+                        u:min(1,max(0,u)),v:min(1,max(0,v))) ?? (0,0,0,0)
+                    pixels[j*4] = UInt8((r*coverage).rounded())
+                    pixels[j*4+1] = UInt8((g*coverage).rounded())
+                    pixels[j*4+2] = UInt8((b*coverage).rounded())
+                    pixels[j*4+3] = UInt8((a*coverage).rounded())
+                }
+            }
+        }
+        if let image = makeCGImageFromPremulRGBA(pixels,width:w,height:h) {
+            drawFlippedImage(in:ctx,image,rect:CGRect(x:left,y:top,width:CGFloat(w)/scale,height:CGFloat(h)/scale))
+        }
+    }
+
+    private static func drawGamepadTail(in ctx: CGContext, seatX: CGFloat, seatY: CGFloat,
+                                        physics: CatPhysics, skin: SkinSpec,
+                                        front: Bool, outlineOnly: Bool = false) {
+        let tail = GamepadTailPath(seatX:seatX,seatY:seatY,physics:physics)
+        let width = KuroRig.gamepadTailWidth
+        let furColor = skin.palette.tail
+        let gradient = skin.partGradients["tail"]
+        let fur = !outlineOnly && (gradient != nil || skin.palette.tailTip != nil || skin.hasPartArt(.tail))
+            ? gamepadTailFur(skin) : nil
+        let brightness = max(furColor.luminance,skin.palette.tailTip?.luminance ?? 0,
+                             gradient?.from.luminance ?? 0,gradient?.to.luminance ?? 0)
+        let lighting = 1-0.63*brightness
+        let shadow = CGColor(srgbRed:0.125,green:0.125,blue:0.137,alpha:0.30*lighting)
+        let highlight = CGColor(srgbRed:0.737,green:0.737,blue:0.737,alpha:0.255*lighting)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        func stroke(_ range: ClosedRange<Int>, _ w: CGFloat, _ color: CGColor) {
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(w)
+            ctx.addLines(between:Array(tail.points[range]))
+            ctx.strokePath()
+        }
+        func draw(_ range: ClosedRange<Int>, _ w: CGFloat, shadeFrom: Int? = nil) {
+            if outlineOnly {
+                stroke(range,w+3.6,NSColor.white.cgColor)
+                return
+            }
+            let shaded = shadeFrom.map { $0...range.upperBound }
+            if let shaded { stroke(shaded,w+2.1,shadow) }
+            if let fur {
+                drawWarpedGamepadTail(in:ctx,tail:tail,range:range,width:w,thickness:skin.shape.tailThickness,fur:fur)
+            } else {
+                stroke(range,w,sc(furColor,skin).cgColor)
+            }
+            if let shaded {
+                ctx.saveGState()
+                ctx.translateBy(x:-1.5,y:0)
+                stroke(shaded,1.22,highlight)
+                ctx.restoreGState()
+            }
+        }
+        let bend = GamepadTailPath.steps
+        let firstCoil = GamepadTailPath.firstCoil
+        let overlap = GamepadTailPath.joinOverlap
+        if outlineOnly {
+            draw(0...GamepadTailPath.lastCoil,width)
+            draw(GamepadTailPath.lastCoil...GamepadTailPath.tip,5.7)
+        } else {
+            let cut = tail.frontLayerCut
+            let canvas = CatPhysics.canvasSize
+            ctx.saveGState()
+            // Complementary clips keep the two passes from blending at the join.
+            ctx.setShouldAntialias(false)
+            if front {
+                ctx.clip(to: [
+                    CGRect(x:0,y:0,width:canvas.width,height:cut.y),
+                    CGRect(x:0,y:cut.y,width:cut.x,height:canvas.height-cut.y)
+                ])
+                ctx.setShouldAntialias(true)
+                draw((bend-overlap)...(firstCoil+bend),width,shadeFrom:firstCoil)
+            } else {
+                ctx.clip(to:CGRect(x:0,y:cut.y,width:canvas.width,height:canvas.height-cut.y))
+                ctx.setShouldAntialias(true)
+                draw(0...(bend+overlap),width)
+            }
+            ctx.restoreGState()
+            if front {
+                for half in [2,4] {
+                    let from = firstCoil+half*bend
+                    draw(from...(from+bend),width,shadeFrom:from)
+                }
+                draw(GamepadTailPath.lastCoil...GamepadTailPath.tip,5.7,shadeFrom:GamepadTailPath.lastCoil)
+            } else {
+                draw((firstCoil+bend)...GamepadTailPath.lastCoil,width)
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    private static func drawGamepadBadges(in ctx: CGContext, seatX: CGFloat, physics: CatPhysics, flipped: Bool) {
+        let pad = physics.gamepad
+        guard CatSettings.shared.showKeyBadges, pad.layout > 0 else { return }
+        for left in [true,false] {
+            let sign: CGFloat = left ? -1 : 1
+            for (index,key) in pad.newest(onLeft:left).enumerated() {
+                let center = pad.map(sign*(KuroRig.gamepadBadgeX+CGFloat(index)*31),
+                                     KuroRig.gamepadBadgeY-CGFloat(index)*9,time:physics.time,seatX:seatX)
+                let label = GamepadPose.labels[pad.layout-1][key]
+                let cached = cachedKeycapLabel(label)
+                let w: CGFloat = max(21,cached.size.width+12)
+                let front = CGRect(x:-w/2,y:-9,width:w,height:18)
+                ctx.saveGState()
+                ctx.translateBy(x:center.x,y:center.y+6*(1-pad.badges[key]))
+                let pop = 0.82+0.18*pad.badges[key]
+                ctx.scaleBy(x:flipped ? -pop : pop,y:pop)
+                ctx.setAlpha(pad.badges[key])
+                ctx.setFillColor(SkinColor.hex(0xB5BBCA).ns.cgColor)
+                ctx.addPath(CGPath(roundedRect:front.offsetBy(dx:0,dy:2),cornerWidth:5,cornerHeight:5,transform:nil))
+                ctx.fillPath()
+                let path = CGPath(roundedRect:front,cornerWidth:5,cornerHeight:5,transform:nil)
+                ctx.setFillColor(SkinColor.hex(0xFFFEF8).ns.cgColor)
+                ctx.setStrokeColor(SkinColor.hex(0xB5BBCA).ns.cgColor)
+                ctx.setLineWidth(0.75)
+                ctx.addPath(path)
+                ctx.drawPath(using:.fillStroke)
+                let attributed = NSMutableAttributedString(attributedString:cached.attr)
+                if key < 4 {
+                    attributed.addAttribute(.foregroundColor, value: SkinColor.hex(GamepadPose.badgeColors[pad.layout-1][key]).ns,
+                                            range: NSRange(location:0,length:attributed.length))
+                }
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:true)
+                attributed.draw(at:CGPoint(x:-cached.size.width*0.5,y:-cached.size.height*0.5))
+                NSGraphicsContext.restoreGraphicsState()
+                ctx.restoreGState()
+            }
+        }
+    }
+
     private static func drawStandardCatAndEffects(in ctx: CGContext, physics: CatPhysics,
                                                   skin: SkinSpec, eyeTheme: EyeColorTheme,
                                                   keyboardTheme: KeyboardTheme, whiteOutline: Bool,
@@ -636,7 +991,8 @@ enum CatRenderer {
         let sharedSleepHead = ["builtin:0", "builtin:1", "builtin:2", "builtin:3"].contains(skin.id)
             ? (standardBuild.headLift - build(skin).headLift) * lieS : 0
         let localHeadCenter = CGPoint(x: baseHead.x - lieS * 4.0, y: baseHead.y + lieS * 60.0 + sharedSleepHead)
-        let tailInFront = (physics.tailTyping.value > 0.05) || (lieS >= 0.45)
+        let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
+        let tailInFront = !holdingGamepad && (physics.tailTyping.value > 0.05 || lieS >= 0.45)
 
         ctx.saveGState()
         if dizzy > 0.01 {
@@ -649,7 +1005,11 @@ enum CatRenderer {
         // Pass 1: optional unified sticker-style outer white outline for ALL cat skins
         if showWhiteOutline {
             // Outline connected parts before any fills so the tail root and reaching shoulders have no white seam.
-            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, outlineOnly: true)
+            if holdingGamepad {
+                drawGamepadTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, front: false, outlineOnly: true)
+            } else {
+                drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, outlineOnly: true)
+            }
             drawEarsLayer(in: ctx, center: localHeadCenter, physics: physics, skin: skin, outlineOnly: true)
             drawUnifiedSilhouette(
                 in: ctx,
@@ -661,21 +1021,35 @@ enum CatRenderer {
                 skin: skin,
                 outlineOnly: true
             )
-            if physics.hindFootActive.value > 0.03 {
-                drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, outlineOnly: true)
+            if !holdingGamepad {
+                if physics.hindFootActive.value > 0.03 {
+                    drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, outlineOnly: true)
+                }
+                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true)
+            } else {
+                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true)
             }
-            drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true)
         }
 
         if skin.renderStyle == .dazed {
             drawDazedSword(in: ctx, seatX: seatX, seatY: seatY, physics: physics)
         }
 
-        if !tailInFront {
-            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+        let tcSplit = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+        let tailSplitT: CGFloat = tailInFront
+            ? findTailFrontSplitT(root: tcSplit.root, c1: tcSplit.c1, c2: tcSplit.c2, tip: tcSplit.tip,
+                                  seatX: seatX, bodyWidth: skin.shape.bodyWidth, lieIntensity: physics.lieIntensity.value)
+            : 1.0
+
+        if holdingGamepad {
+            drawGamepadTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, front: false)
+        } else if !tailInFront {
+            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, tStart: 0, tEnd: 1)
             if !skin.decorations.isEmpty {
                 drawDecorations(in: ctx, seatX: seatX, seatY: seatY, head: localHeadCenter, physics: physics, skin: skin, anchors: [.tailTip])
             }
+        } else if tailSplitT > 0.01 {
+            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, tStart: 0, tEnd: tailSplitT)
         }
 
         // 4. 3D-Projected Ears (behind crown silhouette so seal-point ears emerge cleanly from cream skull!)
@@ -693,16 +1067,23 @@ enum CatRenderer {
         )
 
         // 6. Hind Foot (3rd simultaneous key easter egg!)
-        if physics.hindFootActive.value > 0.03 {
-            drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin)
-        }
-
-        // 7. Front Arms / Paws (over torso & keyboard/mouse with crisp separation outlines / colour-point socks!)
-        drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin)
-
-        // 7b. Held Stylus gripped cleanly in the cat's paw when drawing on the graphics tablet!
-        if physics.isTabletActive && physics.leftPawOnMouse && scruff <= 0.25 && dizzy <= 0.35 && lie <= 0.45 {
-            drawHeldStylus(in: ctx, physics: physics, theme: keyboardTheme, eyeTheme: eyeTheme)
+        if holdingGamepad {
+            drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin)
+            drawGamepad(in: ctx, seatX: seatX, physics: physics, outline: showWhiteOutline)
+            drawGamepadTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, front: true)
+            if !skin.decorations.isEmpty {
+                let tip = physics.gamepad.map(KuroRig.gamepadTailTipX,KuroRig.gamepadTailTipY,time:physics.time,seatX:seatX)
+                drawDecorations(in: ctx, seatX: seatX, seatY: seatY, head: localHeadCenter,
+                                physics: physics, skin: skin, tailTipOverride: tip, anchors: [.tailTip])
+            }
+        } else {
+            if physics.hindFootActive.value > 0.03 {
+                drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+            }
+            drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin)
+            if physics.isTabletActive && physics.leftPawOnMouse && scruff <= 0.25 && dizzy <= 0.35 && lie <= 0.45 {
+                drawHeldStylus(in: ctx, physics: physics, theme: keyboardTheme, eyeTheme: eyeTheme)
+            }
         }
 
         // 7c. Neck stickers (collar/scarf/bowtie) over chest & arm roots, cleanly behind head features
@@ -725,7 +1106,7 @@ enum CatRenderer {
         }
 
         if tailInFront {
-            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+            drawTail(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, tStart: tailSplitT, tEnd: 1)
             if !skin.decorations.isEmpty {
                 drawDecorations(in: ctx, seatX: seatX, seatY: seatY, head: localHeadCenter, physics: physics, skin: skin, anchors: [.tailTip])
             }
@@ -767,12 +1148,16 @@ enum CatRenderer {
             ctx.restoreGState()
         }
 
-        drawSceneEffects(in: ctx, physics: physics, eyeTheme: eyeTheme, flipped: flipped)
+        drawSceneEffects(in: ctx, physics: physics, eyeTheme: eyeTheme, flipped: flipped,
+                         gamepadSeatX: holdingGamepad ? seatX : nil)
     }
 
-    private static func drawSceneEffects(in ctx: CGContext, physics: CatPhysics, eyeTheme: EyeColorTheme, flipped: Bool) {
+    private static func drawSceneEffects(in ctx: CGContext, physics: CatPhysics, eyeTheme: EyeColorTheme, flipped: Bool,
+                                         gamepadSeatX: CGFloat? = nil) {
         // 8. Floating Mechanical Keycap Badges (keyboard + mouse clicks)
-        if !physics.floatingKeycaps.isEmpty && !seatedOnlyPass {
+        if let gamepadSeatX {
+            drawGamepadBadges(in: ctx, seatX: gamepadSeatX, physics: physics, flipped: flipped)
+        } else if !physics.floatingKeycaps.isEmpty && !seatedOnlyPass {
             drawFloatingKeycaps(in: ctx, physics: physics, flipped: flipped)
         }
 
@@ -780,6 +1165,115 @@ enum CatRenderer {
         if !physics.sparkles.isEmpty {
             drawSparkles(in: ctx, physics: physics, eyeTheme: eyeTheme, flipped: flipped)
         }
+    }
+
+    // MARK: - 换肤过渡（新猫从左侧入场 → 顶头 → 旧猫从右侧离场）
+
+    private struct SkinSwapPose {
+        var newX: CGFloat = 0
+        var oldX: CGFloat = 0
+        var newLiftY: CGFloat = 0
+        var oldLiftY: CGFloat = 0
+        var newScale: CGFloat = 1
+        var oldScale: CGFloat = 1
+        var oldAlpha: CGFloat = 1
+    }
+
+    private static func skinSwapPose(_ swap: CatPhysics.SkinSwapState) -> SkinSwapPose {
+        let inD = CatPhysics.skinSwapIncomingDuration
+        let bumpD = CatPhysics.skinSwapBumpDuration
+        let outD = CatPhysics.skinSwapOutgoingDuration
+        let t = swap.elapsed
+        var pose = SkinSwapPose()
+
+        func clamp01(_ v: CGFloat) -> CGFloat { max(0, min(1, v)) }
+        func easeOut(_ v: CGFloat) -> CGFloat { let u = clamp01(v); return 1 - pow(1 - u, 3) }
+        func easeIn(_ v: CGFloat) -> CGFloat { let u = clamp01(v); return u * u * u }
+        func smooth(_ v: CGFloat) -> CGFloat { let u = clamp01(v); return u * u * (3 - 2 * u) }
+
+        // 新猫从画面左侧外滑入，停在旧猫左边；两头在顶头阶段刚好抵住。
+        let startX: CGFloat = -250
+        let meetNew: CGFloat = -66
+        let meetOld: CGFloat = 4
+
+        if t < inD {
+            let u = t / inD
+            pose.newX = startX + (meetNew - startX) * smooth(u)
+            pose.oldX = meetOld * smooth(u)
+            pose.newLiftY = -6 * sin(.pi * u) // 小碎步的上下起伏
+        } else if t < inD + bumpD {
+            let u = (t - inD) / bumpD
+            // 0..0.3 撞上去，之后回弹
+            let hit: CGFloat = u < 0.30 ? easeOut(u / 0.30) : 1 - smooth((u - 0.30) / 0.70)
+            pose.newX = meetNew + 10 * hit
+            pose.oldX = meetOld + 8 * hit
+            pose.newLiftY = 2 * hit
+            pose.oldLiftY = 2 * hit
+            pose.newScale = 1 - 0.03 * hit
+            pose.oldScale = 1 - 0.03 * hit
+        } else {
+            let u = (t - inD - bumpD) / outD
+            pose.newX = meetNew + (0 - meetNew) * easeOut(u)
+            pose.oldX = meetOld + 330 * easeIn(u)
+            pose.oldAlpha = 1 - smooth((u - 0.50) / 0.50)
+            pose.newLiftY = -3 * sin(.pi * u)
+        }
+        return pose
+    }
+
+    private static func drawSkinSwap(in ctx: CGContext, physics: CatPhysics,
+                                     swap: CatPhysics.SkinSwapState, newSkin: SkinSpec,
+                                     eyeTheme: EyeColorTheme, keyboardTheme: KeyboardTheme,
+                                     whiteOutline: Bool, flipped: Bool, overrideSkinIris: Bool) {
+        let pose = skinSwapPose(swap)
+
+        // 气泡/闪光只需要画一次，先暂时清空，避免两只猫各画一遍。
+        let badges = physics.floatingKeycaps
+        let sparkles = physics.sparkles
+        physics.floatingKeycaps = []
+        physics.sparkles = []
+
+        drawSwapCat(in: ctx, physics: physics, skin: swap.fromSkin,
+                    offsetX: pose.oldX, liftY: pose.oldLiftY,
+                    scale: pose.oldScale, alpha: pose.oldAlpha,
+                    eyeTheme: eyeTheme, keyboardTheme: keyboardTheme,
+                    whiteOutline: whiteOutline, flipped: flipped,
+                    overrideSkinIris: overrideSkinIris)
+
+        drawSwapCat(in: ctx, physics: physics, skin: newSkin,
+                    offsetX: pose.newX, liftY: pose.newLiftY,
+                    scale: pose.newScale, alpha: 1,
+                    eyeTheme: eyeTheme, keyboardTheme: keyboardTheme,
+                    whiteOutline: whiteOutline, flipped: flipped,
+                    overrideSkinIris: overrideSkinIris)
+
+        physics.floatingKeycaps = badges
+        physics.sparkles = sparkles
+        if !badges.isEmpty { drawFloatingKeycaps(in: ctx, physics: physics, flipped: flipped) }
+        if !sparkles.isEmpty { drawSparkles(in: ctx, physics: physics, eyeTheme: eyeTheme, flipped: flipped) }
+    }
+
+    private static func drawSwapCat(in ctx: CGContext, physics: CatPhysics, skin: SkinSpec,
+                                    offsetX: CGFloat, liftY: CGFloat,
+                                    scale: CGFloat, alpha: CGFloat,
+                                    eyeTheme: EyeColorTheme, keyboardTheme: KeyboardTheme,
+                                    whiteOutline: Bool, flipped: Bool, overrideSkinIris: Bool) {
+        guard alpha > 0.02 else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: offsetX, y: liftY)
+        if abs(scale - 1) > 0.001 {
+            let anchor = CatPhysics.seatAnchor
+            ctx.translateBy(x: anchor.x, y: anchor.y)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -anchor.x, y: -anchor.y)
+        }
+        if alpha < 0.999 { ctx.setAlpha(alpha) }
+        drawStandardCatAndEffects(in: ctx, physics: physics, skin: skin,
+                                  eyeTheme: eyeTheme, keyboardTheme: keyboardTheme,
+                                  whiteOutline: whiteOutline,
+                                  flipped: flipped,
+                                  overrideSkinIris: overrideSkinIris)
+        ctx.restoreGState()
     }
 
     private static func drawEditOverlay(in ctx: CGContext, isEnglish: Bool, scale: CGFloat, rotationDeg: CGFloat = 0, flipped: Bool = false) {
@@ -841,7 +1335,7 @@ enum CatRenderer {
         let roundedDeg = Int(rotationDeg.rounded())
         if roundedDeg != 0 { statusStr += " · \(roundedDeg)°" }
         if flipped { statusStr += " · ⇄" }
-        statusStr += isEnglish ? " · Edit (2× exit)" : " · 编辑框 (双击退出)"
+        statusStr += L(" · 编辑框 (双击退出)", " · Edit (2× exit)", " · Правка (2× — выход)")
         let sAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
             .foregroundColor: NSColor.white
@@ -1868,7 +2362,7 @@ enum CatRenderer {
     }
 
     private struct BodyTransform {
-        let sxTotal: CGFloat, sy: CGFloat
+        let sxUnit: CGFloat, sxTotal: CGFloat, sy: CGFloat
         let c: CGFloat, s: CGFloat
 
         init(bodyWidth: CGFloat, bodySquash: CGFloat, lieIntensity: CGFloat, bodyTilt: CGFloat) {
@@ -1876,6 +2370,7 @@ enum CatRenderer {
             let lieS = lie * lie * (3.0 - 2.0 * lie)
             self.sy = bodySquash * (1.0 - lieS * KuroRig.lieSquash)
             let sx = (1.0 + (1.0 - bodySquash) * KuroRig.squashWiden) * (1.0 + lieS * KuroRig.lieWiden)
+            self.sxUnit = sx
             self.sxTotal = bodyWidth * sx
             self.c = cos(bodyTilt)
             self.s = sin(bodyTilt)
@@ -1968,6 +2463,385 @@ enum CatRenderer {
         marqueeCycleCache = nil
         marqueeGradientCache.removeAll(keepingCapacity: false)
         headMarksBakedCache.removeAll(keepingCapacity: false)
+        partHeadDomeCache.removeAll(keepingCapacity: false)
+        partHeadDomeOrder.removeAll(keepingCapacity: false)
+    }
+
+    // MARK: - KuroCat 1.6.0 Per-Part Transparent Pixel Texture Helpers & 3D Dome Warper
+
+    private struct PartUVBox {
+        let x0: CGFloat, y0: CGFloat, x1: CGFloat, y1: CGFloat
+    }
+    private static let uvHead    = PartUVBox(x0: -76,  y0: -66,  x1: 76,  y1: 66)
+    private static let uvBody    = PartUVBox(x0: -72,  y0: -132, x1: 72,  y1: 24)
+    private static let uvEar     = PartUVBox(x0: -75,  y0: -125, x1: 75,  y1: 25)
+    private static let uvLimb    = PartUVBox(x0: -8,   y0: -14,  x1: 122, y1: 14)
+    private static let uvTail    = PartUVBox(x0: -10,  y0: -10,  x1: 114, y1: 10)
+    private static let uvIris    = PartUVBox(x0: -14,  y0: -13,  x1: 14,  y1: 13)
+    private static let uvHindPaw = PartUVBox(x0: -1.1, y0: -1.1, x1: 1.1, y1: 1.1)
+
+    private struct PartHeadDomeCacheKey: Hashable {
+        let tag: UInt64
+        let dome: Bool
+        let qYaw: Int
+        let qPitch: Int
+    }
+    private static var partHeadDomeCache: [PartHeadDomeCacheKey: CGImage] = [:]
+    private static var partHeadDomeOrder: [PartHeadDomeCacheKey] = []
+
+    /// Canvas is top-down flipped; draw CGImage upright into top-down `rect`.
+    private static func drawFlippedImage(in ctx: CGContext, _ image: CGImage, rect: CGRect) {
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+        ctx.restoreGState()
+    }
+
+    private static func makeCGImageFromPremulRGBA(_ rgba: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0 else { return nil }
+        let data = Data(rgba)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: width * 4, space: cs, bitmapInfo: bitmapInfo,
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    private static func samplePremulBilinearRGBA(_ src: [UInt8], w: Int, h: Int, u: CGFloat, v: CGFloat) -> (CGFloat, CGFloat, CGFloat, CGFloat)? {
+        guard u >= 0, u <= 1, v >= 0, v <= 1 else { return nil }
+        let sx = u * CGFloat(w - 1)
+        let sy = v * CGFloat(h - 1)
+        let x0 = Int(floor(sx)), y0 = Int(floor(sy))
+        let x1 = min(w - 1, x0 + 1), y1 = min(h - 1, y0 + 1)
+        let fx = sx - CGFloat(x0), fy = sy - CGFloat(y0)
+        let w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy)
+        let w01 = (1 - fx) * fy,       w11 = fx * fy
+        let i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4
+        let i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4
+        let a = CGFloat(src[i00 + 3]) * w00 + CGFloat(src[i10 + 3]) * w10 + CGFloat(src[i01 + 3]) * w01 + CGFloat(src[i11 + 3]) * w11
+        if a <= 0.25 { return nil }
+        let r = CGFloat(src[i00]) * w00 + CGFloat(src[i10]) * w10 + CGFloat(src[i01]) * w01 + CGFloat(src[i11]) * w11
+        let g = CGFloat(src[i00 + 1]) * w00 + CGFloat(src[i10 + 1]) * w10 + CGFloat(src[i01 + 1]) * w01 + CGFloat(src[i11 + 1]) * w11
+        let b = CGFloat(src[i00 + 2]) * w00 + CGFloat(src[i10 + 2]) * w10 + CGFloat(src[i01 + 2]) * w01 + CGFloat(src[i11 + 2]) * w11
+        return (r, g, b, a)
+    }
+
+    private static let headWarpW = 256
+    private static let headWarpH = 232
+    private static let headWarpX0: CGFloat = -64
+    private static let headWarpY0: CGFloat = -58
+    private static let headWarpX1: CGFloat = 64
+    private static let headWarpY1: CGFloat = 58
+
+    private static func warpHeadDomeCGImage(_ tex: SkinPartTexture, dome: Bool, yawRad: CGFloat, pitchRad: CGFloat) -> CGImage? {
+        let qYaw = Int((yawRad * 120).rounded())
+        let qPitch = Int((pitchRad * 120).rounded())
+        let key = PartHeadDomeCacheKey(tag: tex.cacheTag, dome: dome, qYaw: qYaw, qPitch: qPitch)
+        if let hit = partHeadDomeCache[key] { return hit }
+
+        let yr = CGFloat(qYaw) / 120.0
+        let pr = CGFloat(qPitch) / 120.0
+        let W = headWarpW, H = headWarpH
+        var dst = [UInt8](repeating: 0, count: W * H * 4)
+
+        let cy = cos(yr), sy = sin(yr)
+        let cp = cos(pr), sp = sin(pr)
+        let dx = -sy * cp, dy = -sp, dz = cy * cp
+        let invDz = abs(dz) > 1e-4 ? 1.0 / dz : 1e4
+        let invA2 = 1.0 / (KuroRig.domeRadiusX * KuroRig.domeRadiusX)
+        let invB2 = 1.0 / (KuroRig.domeRadiusY * KuroRig.domeRadiusY)
+        let invC2 = 1.0 / (KuroRig.domeDepth   * KuroRig.domeDepth)
+        let quadA = dx * dx * invA2 + dy * dy * invB2 + dz * dz * invC2
+        let invQuadA = 1.0 / max(1e-6, quadA)
+        let invU = 1.0 / (uvHead.x1 - uvHead.x0)
+        let invV = 1.0 / (uvHead.y1 - uvHead.y0)
+        let invCy = abs(cy) > 1e-4 ? 1.0 / cy : 1.0
+        let invCp = abs(cp) > 1e-4 ? 1.0 / cp : 1.0
+
+        let srcW = tex.width, srcH = tex.height
+        tex.premulRGBA.withUnsafeBufferPointer { srcPtr in
+            guard let src = srcPtr.baseAddress else { return }
+            for pyIdx in 0..<H {
+                let py = headWarpY0 + ((CGFloat(pyIdx) + 0.5) / CGFloat(H)) * (headWarpY1 - headWarpY0)
+                let oBaseY = py * cp
+                let oBaseX = -py * sy * sp
+                let oBaseZ = py * cy * sp
+                for pxIdx in 0..<W {
+                    let px = headWarpX0 + ((CGFloat(pxIdx) + 0.5) / CGFloat(W)) * (headWarpX1 - headWarpX0)
+                    var hx: CGFloat = 0, hy: CGFloat = 0
+                    if !dome {
+                        let z = KuroRig.planeDepth
+                        hx = (px - z * sy) * invCy
+                        hy = (py - (-hx * sy + z * cy) * sp) * invCp
+                    } else {
+                        let ox = px * cy + oBaseX
+                        let oy = oBaseY
+                        let oz = px * sy + oBaseZ
+                        let quadB = ox * dx * invA2 + oy * dy * invB2 + oz * dz * invC2
+                        let quadC = ox * ox * invA2 + oy * oy * invB2 + oz * oz * invC2 - 1.0
+                        let disc = quadB * quadB - quadA * quadC
+                        var hitDome = false
+                        if disc >= 0 {
+                            let pz = (-quadB + sqrt(disc)) * invQuadA
+                            let z = oz + pz * dz
+                            if z >= 0 {
+                                hx = ox + pz * dx
+                                hy = oy + pz * dy
+                                hitDome = true
+                            }
+                        }
+                        if !hitDome {
+                            let pz = -oz * invDz
+                            hx = ox + pz * dx
+                            hy = oy + pz * dy
+                        }
+                    }
+
+                    let u = (hx - uvHead.x0) * invU
+                    let v = (hy - uvHead.y0) * invV
+                    if u < 0 || u > 1 || v < 0 || v > 1 { continue }
+                    let sx = u * CGFloat(srcW - 1)
+                    let syP = v * CGFloat(srcH - 1)
+                    let ix0 = Int(floor(sx)), iy0 = Int(floor(syP))
+                    let ix1 = min(srcW - 1, ix0 + 1), iy1 = min(srcH - 1, iy0 + 1)
+                    let fx = sx - CGFloat(ix0), fy = syP - CGFloat(iy0)
+                    let w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy)
+                    let w01 = (1 - fx) * fy,       w11 = fx * fy
+                    let i00 = (iy0 * srcW + ix0) * 4, i10 = (iy0 * srcW + ix1) * 4
+                    let i01 = (iy1 * srcW + ix0) * 4, i11 = (iy1 * srcW + ix1) * 4
+                    let aa = CGFloat(src[i00 + 3]) * w00 + CGFloat(src[i10 + 3]) * w10 + CGFloat(src[i01 + 3]) * w01 + CGFloat(src[i11 + 3]) * w11
+                    if aa <= 0.5 { continue }
+                    let rr = CGFloat(src[i00]) * w00 + CGFloat(src[i10]) * w10 + CGFloat(src[i01]) * w01 + CGFloat(src[i11]) * w11
+                    let gg = CGFloat(src[i00 + 1]) * w00 + CGFloat(src[i10 + 1]) * w10 + CGFloat(src[i01 + 1]) * w01 + CGFloat(src[i11 + 1]) * w11
+                    let bb = CGFloat(src[i00 + 2]) * w00 + CGFloat(src[i10 + 2]) * w10 + CGFloat(src[i01 + 2]) * w01 + CGFloat(src[i11 + 2]) * w11
+                    let ia = max(0, min(255, Int(aa.rounded())))
+                    let oi = (pyIdx * W + pxIdx) * 4
+                    dst[oi]     = UInt8(max(0, min(ia, Int(rr.rounded()))))
+                    dst[oi + 1] = UInt8(max(0, min(ia, Int(gg.rounded()))))
+                    dst[oi + 2] = UInt8(max(0, min(ia, Int(bb.rounded()))))
+                    dst[oi + 3] = UInt8(ia)
+                }
+            }
+        }
+
+        guard let img = makeCGImageFromPremulRGBA(dst, width: W, height: H) else { return nil }
+        partHeadDomeCache[key] = img
+        partHeadDomeOrder.append(key)
+        if partHeadDomeOrder.count > 96 {
+            let old = partHeadDomeOrder.removeFirst()
+            partHeadDomeCache.removeValue(forKey: old)
+        }
+        return img
+    }
+
+    private struct StripMeshSample {
+        let left: CGPoint
+        let right: CGPoint
+        let xCoord: CGFloat
+    }
+
+    private static func splitCubicBezier(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, t rawT: CGFloat)
+        -> (first: (CGPoint, CGPoint, CGPoint, CGPoint), second: (CGPoint, CGPoint, CGPoint, CGPoint)) {
+        let t = max(0, min(1, rawT))
+        let q0 = lerpPt(p0, p1, t), q1 = lerpPt(p1, p2, t), q2 = lerpPt(p2, p3, t)
+        let r0 = lerpPt(q0, q1, t), r1 = lerpPt(q1, q2, t)
+        let s = lerpPt(r0, r1, t)
+        return ((p0, q0, r0, s), (s, r1, q2, p3))
+    }
+
+    private static func findTailFrontSplitT(root: CGPoint, c1: CGPoint, c2: CGPoint, tip: CGPoint,
+                                            seatX: CGFloat, bodyWidth: CGFloat, lieIntensity: CGFloat) -> CGFloat {
+        let lie = max(0, min(1, lieIntensity))
+        let lieS = lie * lie * (3.0 - 2.0 * lie)
+        let hipRightX = seatX + 49.0 * bodyWidth * (1.0 + lieS * KuroRig.lieWiden)
+        var prevDx = root.x - hipRightX
+        for i in 1...24 {
+            let t = CGFloat(i) / 24.0
+            let u = 1.0 - t
+            let x = u*u*u*root.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*tip.x
+            let dx = x - hipRightX
+            if dx < 0 && prevDx >= 0 { return max(0, t - 0.04) }
+            if dx > 12 && i >= 4 { return t }
+            prevDx = dx
+        }
+        return 0.28
+    }
+
+    private static func drawStripMeshPartTexture(in ctx: CGContext, tex: SkinPartTexture, samples: [StripMeshSample], x0: CGFloat, x1: CGFloat, vertical: Bool = false) {
+        guard samples.count >= 2 else { return }
+        var minX: CGFloat = 1e9, minY: CGFloat = 1e9, maxX: CGFloat = -1e9, maxY: CGFloat = -1e9
+        for s in samples {
+            minX = min(minX, min(s.left.x, s.right.x))
+            minY = min(minY, min(s.left.y, s.right.y))
+            maxX = max(maxX, max(s.left.x, s.right.x))
+            maxY = max(maxY, max(s.left.y, s.right.y))
+        }
+        minX -= 2; minY -= 2; maxX += 2; maxY += 2
+        let logW = maxX - minX, logH = maxY - minY
+        guard logW > 0.5, logH > 0.5 else { return }
+        let bmpW = max(2, min(768, Int(ceil(logW * 2.0))))
+        let bmpH = max(2, min(768, Int(ceil(logH * 2.0))))
+        let sx = CGFloat(bmpW) / logW
+        let sy = CGFloat(bmpH) / logH
+        let invSpan = 1.0 / max(1e-5, x1 - x0)
+
+        var dst = [UInt8](repeating: 0, count: bmpW * bmpH * 4)
+        let srcW = tex.width, srcH = tex.height
+
+        tex.premulRGBA.withUnsafeBufferPointer { srcPtr in
+            guard let src = srcPtr.baseAddress else { return }
+            func rastTri(_ p0x: CGFloat, _ p0y: CGFloat, _ u0: CGFloat, _ v0: CGFloat,
+                         _ p1x: CGFloat, _ p1y: CGFloat, _ u1: CGFloat, _ v1: CGFloat,
+                         _ p2x: CGFloat, _ p2y: CGFloat, _ u2: CGFloat, _ v2: CGFloat) {
+                var q1x = p1x, q1y = p1y, qu1 = u1, qv1 = v1
+                var q2x = p2x, q2y = p2y, qu2 = u2, qv2 = v2
+                var area = (q1x - p0x) * (q2y - p0y) - (q2x - p0x) * (q1y - p0y)
+                if abs(area) < 1e-4 { return }
+                if area < 0 {
+                    swap(&q1x, &q2x); swap(&q1y, &q2y); swap(&qu1, &qu2); swap(&qv1, &qv2)
+                    area = -area
+                }
+                let invA = 1.0 / area
+                let minPx = max(0, Int(floor(min(p0x, min(q1x, q2x)) - 0.5)))
+                let maxPx = min(bmpW - 1, Int(ceil(max(p0x, max(q1x, q2x)) + 0.5)))
+                let minPy = max(0, Int(floor(min(p0y, min(q1y, q2y)) - 0.5)))
+                let maxPy = min(bmpH - 1, Int(ceil(max(p0y, max(q1y, q2y)) + 0.5)))
+                for py in minPy...maxPy {
+                    let y = CGFloat(py) + 0.5
+                    for px in minPx...maxPx {
+                        let x = CGFloat(px) + 0.5
+                        let w0 = ((q1x - x) * (q2y - y) - (q2x - x) * (q1y - y)) * invA
+                        let w1 = ((q2x - x) * (p0y - y) - (p0x - x) * (q2y - y)) * invA
+                        let w2 = 1.0 - w0 - w1
+                        if w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4 { continue }
+                        let uu = max(0, min(1, w0 * u0 + w1 * qu1 + w2 * qu2))
+                        let vv = max(0, min(1, w0 * v0 + w1 * qv1 + w2 * qv2))
+                        let ssx = uu * CGFloat(srcW - 1)
+                        let ssy = vv * CGFloat(srcH - 1)
+                        let ix0 = Int(floor(ssx)), iy0 = Int(floor(ssy))
+                        let ix1 = min(srcW - 1, ix0 + 1), iy1 = min(srcH - 1, iy0 + 1)
+                        let fx = ssx - CGFloat(ix0), fy = ssy - CGFloat(iy0)
+                        let f00 = (1 - fx) * (1 - fy), f10 = fx * (1 - fy)
+                        let f01 = (1 - fx) * fy,       f11 = fx * fy
+                        let i00 = (iy0 * srcW + ix0) * 4, i10 = (iy0 * srcW + ix1) * 4
+                        let i01 = (iy1 * srcW + ix0) * 4, i11 = (iy1 * srcW + ix1) * 4
+                        let aa = CGFloat(src[i00 + 3]) * f00 + CGFloat(src[i10 + 3]) * f10 + CGFloat(src[i01 + 3]) * f01 + CGFloat(src[i11 + 3]) * f11
+                        if aa <= 0.25 { continue }
+                        let rr = CGFloat(src[i00]) * f00 + CGFloat(src[i10]) * f10 + CGFloat(src[i01]) * f01 + CGFloat(src[i11]) * f11
+                        let gg = CGFloat(src[i00 + 1]) * f00 + CGFloat(src[i10 + 1]) * f10 + CGFloat(src[i01 + 1]) * f01 + CGFloat(src[i11 + 1]) * f11
+                        let bb = CGFloat(src[i00 + 2]) * f00 + CGFloat(src[i10 + 2]) * f10 + CGFloat(src[i01 + 2]) * f01 + CGFloat(src[i11 + 2]) * f11
+                        let oi = (py * bmpW + px) * 4
+                        dst[oi]     = UInt8(max(0, min(255, Int(rr.rounded()))))
+                        dst[oi + 1] = UInt8(max(0, min(255, Int(gg.rounded()))))
+                        dst[oi + 2] = UInt8(max(0, min(255, Int(bb.rounded()))))
+                        dst[oi + 3] = UInt8(max(0, min(255, Int(aa.rounded()))))
+                    }
+                }
+            }
+            for i in 0..<(samples.count - 1) {
+                let s0 = samples[i], s1 = samples[i + 1]
+                let u0 = (s0.xCoord - x0) * invSpan
+                let u1 = (s1.xCoord - x0) * invSpan
+                let l0x = (s0.left.x - minX) * sx,  l0y = (s0.left.y - minY) * sy
+                let r0x = (s0.right.x - minX) * sx, r0y = (s0.right.y - minY) * sy
+                let l1x = (s1.left.x - minX) * sx,  l1y = (s1.left.y - minY) * sy
+                let r1x = (s1.right.x - minX) * sx, r1y = (s1.right.y - minY) * sy
+                if vertical {
+                    rastTri(l0x, l0y, 0, u0, r0x, r0y, 1, u0, l1x, l1y, 0, u1)
+                    rastTri(r0x, r0y, 1, u0, r1x, r1y, 1, u1, l1x, l1y, 0, u1)
+                } else {
+                    rastTri(l0x, l0y, u0, 1, r0x, r0y, u0, 0, l1x, l1y, u1, 1)
+                    rastTri(r0x, r0y, u0, 0, r1x, r1y, u1, 0, l1x, l1y, u1, 1)
+                }
+            }
+        }
+        guard let img = makeCGImageFromPremulRGBA(dst, width: bmpW, height: bmpH) else { return }
+        drawFlippedImage(in: ctx, img, rect: CGRect(x: minX, y: minY, width: logW, height: logH))
+    }
+
+    private static func drawLimbPartTexture(in ctx: CGContext, tex: SkinPartTexture, start: CGPoint, control: CGPoint, end: CGPoint, startWidth: CGFloat, endWidth: CGFloat, sideSign: CGFloat) {
+        let t0tan = quadTangent(start, control, end, t: 0)
+        let l0 = max(0.001, hypot(t0tan.x, t0tan.y))
+        let u0x = t0tan.x / l0, u0y = t0tan.y / l0
+        let t1tan = quadTangent(start, control, end, t: 1)
+        let l1 = max(0.001, hypot(t1tan.x, t1tan.y))
+        let u1x = t1tan.x / l1, u1y = t1tan.y / l1
+        let spanEst = max(10.0, hypot(end.x - start.x, end.y - start.y))
+        var samples: [StripMeshSample] = []
+        let steps = 18
+        for i in 0...steps {
+            let xCoord = uvLimb.x0 + (CGFloat(i) / CGFloat(steps)) * (uvLimb.x1 - uvLimb.x0)
+            let tRaw = xCoord / 100.0
+            let tC = max(0, min(1, tRaw))
+            let p = quadPoint(start, control, end, t: tC)
+            let tan = quadTangent(start, control, end, t: tC)
+            let len = max(0.001, hypot(tan.x, tan.y))
+            var px = p.x, py = p.y
+            if tRaw < 0 { px += u0x * tRaw * spanEst; py += u0y * tRaw * spanEst }
+            else if tRaw > 1 { px += u1x * (tRaw - 1) * spanEst; py += u1y * (tRaw - 1) * spanEst }
+            let nx = -tan.y / len, ny = tan.x / len
+            let hw = (startWidth + (endWidth - startWidth) * tC) * 0.5
+            let halfSpan = 1.4 * hw * sideSign
+            samples.append(StripMeshSample(left: CGPoint(x: px + nx * halfSpan, y: py + ny * halfSpan),
+                                           right: CGPoint(x: px - nx * halfSpan, y: py - ny * halfSpan),
+                                           xCoord: xCoord))
+        }
+        drawStripMeshPartTexture(in: ctx, tex: tex, samples: samples, x0: uvLimb.x0, x1: uvLimb.x1)
+    }
+
+    private static func drawIdleArmPartTexture(in ctx: CGContext, tex: SkinPartTexture, top: CGPoint, bottom: CGPoint, sign: CGFloat) {
+        let dx = bottom.x - top.x, dy = bottom.y - top.y
+        let len = max(1.0, hypot(dx, dy))
+        let ux = dx / len, uy = dy / len
+        var samples: [StripMeshSample] = []
+        let steps = 10
+        for i in 0...steps {
+            let xCoord = uvLimb.x0 + (CGFloat(i) / CGFloat(steps)) * (uvLimb.x1 - uvLimb.x0)
+            let tRaw = xCoord / 100.0
+            let px = top.x + ux * (tRaw * len)
+            let py = top.y + uy * (tRaw * len)
+            let tC = max(0, min(1, tRaw))
+            let hw: CGFloat = 8.0 - 1.2 * tC
+            let halfSpan = 1.4 * hw * sign
+            samples.append(StripMeshSample(left: CGPoint(x: px + halfSpan, y: py),
+                                           right: CGPoint(x: px - halfSpan, y: py),
+                                           xCoord: xCoord))
+        }
+        drawStripMeshPartTexture(in: ctx, tex: tex, samples: samples, x0: uvLimb.x0, x1: uvLimb.x1)
+    }
+
+    private static func drawTailPartTexture(in ctx: CGContext, tex: SkinPartTexture, curve: TailCurve, tStart: CGFloat, tEnd: CGFloat, tailThickness: CGFloat) {
+        func evalCurve(_ t: CGFloat) -> (x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat, len: CGFloat) {
+            let u = 1.0 - t
+            let x = u*u*u*curve.root.x + 3*u*u*t*curve.c1.x + 3*u*t*t*curve.c2.x + t*t*t*curve.tip.x
+            let y = u*u*u*curve.root.y + 3*u*u*t*curve.c1.y + 3*u*t*t*curve.c2.y + t*t*t*curve.tip.y
+            let dx = 3*u*u*(curve.c1.x - curve.root.x) + 6*u*t*(curve.c2.x - curve.c1.x) + 3*t*t*(curve.tip.x - curve.c2.x)
+            let dy = 3*u*u*(curve.c1.y - curve.root.y) + 6*u*t*(curve.c2.y - curve.c1.y) + 3*t*t*(curve.tip.y - curve.c2.y)
+            return (x, y, dx, dy, max(0.001, hypot(dx, dy)))
+        }
+        let c0 = evalCurve(0), c1 = evalCurve(1)
+        let rootLen = max(20.0, hypot(curve.tip.x - curve.root.x, curve.tip.y - curve.root.y))
+        let xStart = tStart <= 0.001 ? uvTail.x0 : max(uvTail.x0, tStart * 100.0 - 4.0)
+        let xEnd   = tEnd   >= 0.999 ? uvTail.x1 : min(uvTail.x1, tEnd   * 100.0 + 4.0)
+        let steps = 20
+        var samples: [StripMeshSample] = []
+        let halfSpan = 10.0 * tailThickness
+        for i in 0...steps {
+            let xCoord = xStart + (CGFloat(i) / CGFloat(steps)) * (xEnd - xStart)
+            let tRaw = xCoord / 100.0
+            let e = tRaw < 0 ? c0 : (tRaw > 1 ? c1 : evalCurve(tRaw))
+            var px = e.x, py = e.y
+            if tRaw < 0 { px += (e.dx / e.len) * tRaw * rootLen; py += (e.dy / e.len) * tRaw * rootLen }
+            else if tRaw > 1 { px += (e.dx / e.len) * (tRaw - 1.0) * rootLen; py += (e.dy / e.len) * (tRaw - 1.0) * rootLen }
+            let nx = -e.dy / e.len, ny = e.dx / e.len
+            samples.append(StripMeshSample(left: CGPoint(x: px + nx * halfSpan, y: py + ny * halfSpan),
+                                           right: CGPoint(x: px - nx * halfSpan, y: py - ny * halfSpan),
+                                           xCoord: xCoord))
+        }
+        drawStripMeshPartTexture(in: ctx, tex: tex, samples: samples, x0: uvTail.x0, x1: uvTail.x1)
     }
 
     private static func cachedHeadBakedMarks(
@@ -2101,10 +2975,12 @@ enum CatRenderer {
         let isDome = skin.headSurface == .dome
         let t = HeadTransform(yaw: yaw, pitch: pitch, tilt: tilt, headScale: skin.shape.headScale, isDome: isDome)
         let needsJawBody = skin.partGradients["body"] != nil
+            || skin.partTexture("body") != nil
             || skin.regions.contains { $0.space == .body }
             || skin.marks.contains { $0.space == .body }
         let needsJawHead = (skin.palette.headBody != nil && skin.palette.headBody != skin.palette.body)
             || skin.partGradients["head"] != nil
+            || skin.partTexture("head") != nil
             || skin.regions.contains { $0.space == .head || $0.space == .skull }
             || skin.marks.contains { $0.space == .head || $0.space == .skull }
 
@@ -2936,7 +3812,7 @@ enum CatRenderer {
         }
     }
 
-    private static func drawTail(in ctx: CGContext, seatX: CGFloat, seatY: CGFloat, physics: CatPhysics, skin: SkinSpec, outlineOnly: Bool = false) {
+    private static func drawTail(in ctx: CGContext, seatX: CGFloat, seatY: CGFloat, physics: CatPhysics, skin: SkinSpec, outlineOnly: Bool = false, tStart: CGFloat = 0, tEnd: CGFloat = 1) {
         let srgb = usesSRGB(skin)
         let curve = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
         let awakeTailWidth = (skin.renderStyle == .dazed) ? 13.0 : (build(skin).tailWidth * skin.shape.tailThickness)
@@ -2957,9 +3833,18 @@ enum CatRenderer {
             ctx.restoreGState()
             return
         }
+        var segRoot = curve.root, segC1 = curve.c1, segC2 = curve.c2, segTip = curve.tip
+        if tStart > 0.001 || tEnd < 0.999 {
+            var sp = splitCubicBezier(curve.root, curve.c1, curve.c2, curve.tip, t: tStart).second
+            if tEnd < 0.999 {
+                let relT = max(0, min(1, (tEnd - tStart) / max(1e-4, 1.0 - tStart)))
+                sp = splitCubicBezier(sp.0, sp.1, sp.2, sp.3, t: relT).first
+            }
+            segRoot = sp.0; segC1 = sp.1; segC2 = sp.2; segTip = sp.3
+        }
         let tailPath = CGMutablePath()
-        tailPath.move(to: curve.root)
-        tailPath.addCurve(to: curve.tip, control1: curve.c1, control2: curve.c2)
+        tailPath.move(to: segRoot)
+        tailPath.addCurve(to: segTip, control1: segC1, control2: segC2)
         let tailLine: CGPath? = tailPath
         if let tailGrad = skin.partGradients["tail"] {
             let strokedTail = tailPath.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 2)
@@ -2977,7 +3862,7 @@ enum CatRenderer {
             ctx.strokePath()
         }
         // Crisp upper separation rim on wrapped sleeping tail so it stands out cleanly against the curled torso!
-        if lieS > 0.35 {
+        if lieS > 0.35 && tEnd > 0.65 {
             let rAlpha = min(1.0, (lieS - 0.35) / 0.45) * 0.72
             ctx.saveGState()
             ctx.setStrokeColor(sc(skin.palette.crease, rAlpha, skin).cgColor)
@@ -2992,27 +3877,27 @@ enum CatRenderer {
             ctx.strokePath()
             ctx.restoreGState()
         }
-        if skin.hasPartArt(.tail) || skin.palette.tailTip != nil, let line = tailLine {
+        let tailTex = skin.partTexture("tail")
+        if (skin.hasPartArt(.tail) || skin.palette.tailTip != nil || tailTex != nil), let line = tailLine {
             // Everything below lands only on the tail's own pixels.
             ctx.saveGState()
             ctx.addPath(line.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10))
             ctx.clip()
             let map: (CGPoint) -> CGPoint = { curve.at($0) }
             for region in skin.regions where region.space == .tail { drawRegion(in: ctx, region, srgb: srgb, map: map) }
-            if let tipColor = skin.palette.tailTip {
-                // Last 22% of the tail: de Casteljau split at t = 0.78, stroked with the tail width.
-                let t: CGFloat = 0.78, u = 1 - t
-                func lerp(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: u*a.x + t*b.x, y: u*a.y + t*b.y) }
-                let a = lerp(curve.root, curve.c1), b = lerp(curve.c1, curve.c2), q = lerp(curve.c2, curve.tip)
-                let d = lerp(a, b), e = lerp(b, q), s = lerp(d, e)
+            if tailTex == nil, let tipColor = skin.palette.tailTip, tEnd > 0.78 {
+                let spTip = splitCubicBezier(curve.root, curve.c1, curve.c2, curve.tip, t: 0.78).second
                 ctx.setStrokeColor(sc(tipColor, skin).cgColor)
                 ctx.setLineWidth(width + 2)
                 ctx.setLineCap(.round)
-                ctx.move(to: s)
-                ctx.addCurve(to: curve.tip, control1: e, control2: q)
+                ctx.move(to: spTip.0)
+                ctx.addCurve(to: spTip.3, control1: spTip.1, control2: spTip.2)
                 ctx.strokePath()
             }
             for mark in skin.marks where mark.space == .tail { drawMark(in: ctx, mark, cap: .butt, srgb: srgb, map: map) }
+            if let tt = tailTex {
+                drawTailPartTexture(in: ctx, tex: tt, curve: curve, tStart: tStart, tEnd: tEnd, tailThickness: skin.shape.tailThickness)
+            }
             ctx.restoreGState()
         }
         ctx.restoreGState()
@@ -3145,6 +4030,8 @@ enum CatRenderer {
         let partSpaces: [SkinSpace] = [.head, .skull, .body]
         let hasRegions = skin.regions.contains { partSpaces.contains($0.space) }
         let hasMarks = skin.marks.contains { partSpaces.contains($0.space) }
+        let bodyTex = skin.partTexture("body")
+        let headTex = skin.partTexture("head")
 
         let srgb = usesSRGB(skin)
         let hasHeadBody = pal.headBody != nil && pal.headBody != pal.body
@@ -3164,7 +4051,7 @@ enum CatRenderer {
                 ctx.addPath(join); ctx.strokePath()
             }
         }
-        if pal.bodyShade != nil || hasHeadBody || skin.partGradients["body"] != nil || skin.partGradients["head"] != nil || skin.colorpoint || hasRegions || hasMarks {
+        if pal.bodyShade != nil || hasHeadBody || skin.partGradients["body"] != nil || skin.partGradients["head"] != nil || skin.colorpoint || hasRegions || hasMarks || bodyTex != nil || headTex != nil {
             ctx.saveGState(); ctx.addPath(path); ctx.clip()
 
             if let shade = pal.bodyShade, let grad = cachedBodyShadeGradient(body: pal.body, shade: shade, srgb: srgb) {
@@ -3182,6 +4069,8 @@ enum CatRenderer {
                 || skin.partGradients["head"] != nil
                 || hasRegions
                 || hasMarks
+                || bodyTex != nil
+                || headTex != nil
             let overlap = min(1, abs(yaw) * max(0, pitch))
             let coverage = overlap * overlap * (3 - 2 * overlap)
             let headGeo: HeadGeometryEntry? = needsHeadGeo
@@ -3399,6 +4288,37 @@ enum CatRenderer {
                         break
                     }
                 }
+
+                // 1.6.0 per-part transparent pixel textures: body & 3D spherical warped head
+                if let bt = bodyTex, let jawBodyPath = headGeo.jawBodyPath {
+                    ctx.saveGState()
+                    ctx.translateBy(x: headCenter.x, y: headCenter.y)
+                    ctx.addPath(jawBodyPath)
+                    ctx.clip()
+                    ctx.translateBy(x: seatX - headCenter.x, y: seatY - headCenter.y)
+                    ctx.rotate(by: bTilt)
+                    ctx.scaleBy(x: bw * sx, y: sy)
+                    drawFlippedImage(in: ctx, bt.image, rect: CGRect(x: uvBody.x0, y: uvBody.y0,
+                                                                     width: uvBody.x1 - uvBody.x0,
+                                                                     height: uvBody.y1 - uvBody.y0))
+                    ctx.restoreGState()
+                }
+                if let ht = headTex, let jawHeadPath = headGeo.jawHeadPath {
+                    if let warpedHead = warpHeadDomeCGImage(ht, dome: isDome,
+                                                            yawRad: yaw * KuroRig.yawPerUnit,
+                                                            pitchRad: pitch * KuroRig.pitchPerUnit) {
+                        ctx.saveGState()
+                        ctx.translateBy(x: headCenter.x, y: headCenter.y)
+                        ctx.addPath(jawHeadPath)
+                        ctx.clip()
+                        ctx.rotate(by: hTilt)
+                        if hs != 1 { ctx.scaleBy(x: hs, y: hs) }
+                        drawFlippedImage(in: ctx, warpedHead, rect: CGRect(x: headWarpX0, y: headWarpY0,
+                                                                           width: headWarpX1 - headWarpX0,
+                                                                           height: headWarpY1 - headWarpY0))
+                        ctx.restoreGState()
+                    }
+                }
             }
             ctx.restoreGState()
         }
@@ -3421,9 +4341,30 @@ enum CatRenderer {
         ctx.scaleBy(x: sx, y: sy)
         ctx.setFillColor(sc(pal.hindPaw ?? pal.paws, skin).cgColor)
 
-        ctx.fillEllipse(in: CGRect(x: leftHindX, y: leftHindY, width: hindW, height: leftHindH))
+        let leftHindPawTex = skin.partTexture("leftHindPaw")
+        let rightHindPawTex = skin.partTexture("rightHindPaw")
+        let leftHindRect = CGRect(x: leftHindX, y: leftHindY, width: hindW, height: leftHindH)
+        let rightHindRect = CGRect(x: rightHindX, y: rightHindY, width: hindW, height: rightHindH)
+
+        ctx.fillEllipse(in: leftHindRect)
+        if let lhp = leftHindPawTex {
+            ctx.saveGState()
+            ctx.addEllipse(in: leftHindRect)
+            ctx.clip()
+            drawFlippedImage(in: ctx, lhp.image, rect: CGRect(x: leftHindX - hindW * 0.05, y: leftHindY - leftHindH * 0.05,
+                                                              width: hindW * 1.1, height: leftHindH * 1.1))
+            ctx.restoreGState()
+        }
         if rightTucked {
-            ctx.fillEllipse(in: CGRect(x: rightHindX, y: rightHindY, width: hindW, height: rightHindH))
+            ctx.fillEllipse(in: rightHindRect)
+            if let rhp = rightHindPawTex {
+                ctx.saveGState()
+                ctx.addEllipse(in: rightHindRect)
+                ctx.clip()
+                drawFlippedImage(in: ctx, rhp.image, rect: CGRect(x: rightHindX - hindW * 0.05, y: rightHindY - rightHindH * 0.05,
+                                                                  width: hindW * 1.1, height: rightHindH * 1.1))
+                ctx.restoreGState()
+            }
         }
 
         // Subtle bottom rim highlights on tucked haunches
@@ -3439,7 +4380,7 @@ enum CatRenderer {
             ctx.addArc(center: CGPoint(x: rightHindX + hindW * 0.5, y: rightHindY + rightHindH * 0.5), radius: 7.5, startAngle: 0.25, endAngle: .pi - 0.25, clockwise: false)
             ctx.strokePath()
         }
-        if let pads = pal.pawPads {
+        if let pads = pal.pawPads, !(leftHindPawTex != nil && (!rightTucked || rightHindPawTex != nil)) {
             ctx.setFillColor(sc(pads, skin).cgColor)
             for side in 0..<(rightTucked ? 2 : 1) {
                 let cx = (side == 1 ? rightHindX : leftHindX) + hindW * 0.5
@@ -3696,9 +4637,12 @@ enum CatRenderer {
         drawEye3D(in: ctx, isLeft: false, yawRad: yawRad, pitchRad: pitchRad, physics: physics, eyeTheme: eyeTheme, skin: skin, scruffStartle: scruffStartle, scruffWide: scruffWide, overrideSkinIris: overrideSkinIris)
 
         // 1b. Optional little kitty nose + delicate `:3` mouth hint (小豆泥 charm on the Siamese!)
-        if skin.palette.nose != nil || skin.palette.mouth != nil {
+        let pto = skin.partTextureOptions
+        let showNose = !pto.hideDefaultNose && skin.palette.nose != nil
+        let showMouth = !pto.hideDefaultMouth && (skin.palette.mouth?.a ?? 0) >= 0.01
+        if showNose || showMouth {
             ctx.saveGState()
-            if let noseColor = skin.palette.nose {
+            if showNose, let noseColor = skin.palette.nose {
                 let nose = projectHead3D(x: 0, y: 8.2, z: 29.0, yawRad: yawRad, pitchRad: pitchRad).pt
                 // Tiny warm dark-rose-espresso triangle nose
                 let nPath = CGMutablePath()
@@ -3711,7 +4655,7 @@ enum CatRenderer {
                 ctx.addPath(nPath)
                 ctx.fillPath()
             }
-            if let mouthColor = skin.palette.mouth, mouthColor.a >= 0.01, physics.yawnAmount < 0.15 {
+            if showMouth, let mouthColor = skin.palette.mouth, physics.yawnAmount < 0.15 {
                 let mouthL = projectHead3D(x: -4.2, y: 12.2, z: 28.4, yawRad: yawRad, pitchRad: pitchRad).pt
                 let mouthM = projectHead3D(x: 0, y: 11.2, z: 28.8, yawRad: yawRad, pitchRad: pitchRad).pt
                 let mouthR = projectHead3D(x: 4.2, y: 12.2, z: 28.4, yawRad: yawRad, pitchRad: pitchRad).pt
@@ -3961,6 +4905,7 @@ enum CatRenderer {
             return
         }
         let space: SkinSpace = isLeft ? .leftEar : .rightEar
+        let earTex = skin.partTexture(space.rawValue)
         if let earGrad = skin.partGradients[space.rawValue] {
             let earMid = CGPoint(x: (innerBase3D.x + outerBase3D.x) * 0.5, y: (innerBase3D.y + outerBase3D.y) * 0.5)
             ctx.saveGState()
@@ -3975,8 +4920,8 @@ enum CatRenderer {
             ctx.fillPath()
         }
 
-        // Optional inner ear hollow (warm dusty cocoa on the Siamese)
-        if let innerColor = skin.palette.earInner {
+        // Optional inner ear hollow (suppressed when custom ear texture replaces it)
+        if earTex == nil, let innerColor = skin.palette.earInner {
             let inI = CGPoint(x: innerBase3D.x + (tip3D.x - innerBase3D.x) * 0.24 + sign * 3.0,
                               y: innerBase3D.y + (tip3D.y - innerBase3D.y) * 0.16)
             let outI = CGPoint(x: outerBase3D.x + (tip3D.x - outerBase3D.x) * 0.20 - sign * 3.8,
@@ -4007,6 +4952,22 @@ enum CatRenderer {
             ctx.clip()
             for region in skin.regions where region.space == space { drawRegion(in: ctx, region, srgb: srgb, map: map) }
             for mark in skin.marks where mark.space == space { drawMark(in: ctx, mark, srgb: srgb, map: map) }
+            if let et = earTex {
+                let axisU = CGPoint(x: outB.x - inB.x, y: outB.y - inB.y)
+                let axisV = CGPoint(x: tipP.x - m.x, y: tipP.y - m.y)
+                let uxScale = ((uvEar.x1 - uvEar.x0) / 100.0) / CGFloat(et.width)
+                let vyScale = (-(uvEar.y1 - uvEar.y0) / 100.0) / CGFloat(et.height)
+                let ox = m.x + (uvEar.x0 / 100.0) * axisU.x + (-uvEar.y0 / 100.0) * axisV.x
+                let oy = m.y + (uvEar.x0 / 100.0) * axisU.y + (-uvEar.y0 / 100.0) * axisV.y
+                ctx.saveGState()
+                ctx.concatenate(CGAffineTransform(
+                    a: axisU.x * uxScale, b: axisU.y * uxScale,
+                    c: axisV.x * vyScale, d: axisV.y * vyScale,
+                    tx: ox, ty: oy
+                ))
+                drawFlippedImage(in: ctx, et.image, rect: CGRect(x: 0, y: 0, width: CGFloat(et.width), height: CGFloat(et.height)))
+                ctx.restoreGState()
+            }
             ctx.restoreGState()
         }
         ctx.restoreGState()
@@ -4178,57 +5139,80 @@ enum CatRenderer {
                 options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
         }
-
-        // Pupil morphs smoothly from vertical almond slit -> HUGE round black boba pupil when hunting!
         let gaze = physics.eyeGaze.point
         let px = gaze.x * (4.2 - hunt * 1.2)
         let py = gaze.y * (3.6 - hunt * 1.0)
-        let pScale = physics.pupilScale.value
-        let normalW: CGFloat = 5.0 * pScale
-        let normalH: CGFloat = 13.5 * min(1.12, pScale)
-        let huntDiameter: CGFloat = 18.8 // huge round boba pupil leaving an electric chartreuse ring!
-        let pupilW = normalW + (huntDiameter - normalW) * hunt
-        let pupilH = normalH + (huntDiameter - normalH) * hunt
-        let pupilRect = CGRect(x: px - pupilW * 0.5, y: py - pupilH * 0.5, width: pupilW, height: pupilH)
-        // Photo-sampled hazel: #DAB257 outside, a narrow #8D9180 ring by the pupil.
-        // Paint inside the existing lid clip and follow the animated pupil position/size.
-        if customIris == nil && eyeTheme == .referenceHazel {
-            for i in 0...24 {
-                ctx.setFillColor(hazelRingColors[i])
-                let rim = (1 - CGFloat(i) / 24) * 2.2
-                ctx.fillEllipse(in: pupilRect.insetBy(dx: -rim, dy: -rim))
+        let irisTex = skin.partTexture(isLeft ? "leftIris" : "rightIris")
+        let hidePupilOpt = skin.partTextureOptions.hideDefaultPupil
+        if let it = irisTex {
+            ctx.saveGState()
+            if hidePupilOpt {
+                ctx.translateBy(x: px * 0.55, y: py * 0.55)
+                let irisHuntScale = 1.0 + hunt * 0.12
+                ctx.scaleBy(x: irisHuntScale, y: irisHuntScale)
             }
+            drawFlippedImage(
+                in: ctx,
+                it.image,
+                rect: CGRect(
+                    x: uvIris.x0,
+                    y: uvIris.y0,
+                    width: uvIris.x1 - uvIris.x0,
+                    height: uvIris.y1 - uvIris.y0
+                )
+            )
+            ctx.restoreGState()
         }
-        ctx.setFillColor((customPupil.map { sc($0, skin) } ?? catBlack).cgColor)
-        ctx.fillEllipse(in: pupilRect)
 
-        // Tiny crisp white specular sparkle dot (subtle catchlight on translucent Siamese blue eyes + hunting boba sparkle!)
-        if hunt > 0.25 {
-            let glintAlpha = min(1.0, (hunt - 0.25) / 0.55) * 0.92
-            ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: glintAlpha).cgColor)
-            let glintR: CGFloat = 2.1 + hunt * 0.9
-            ctx.fillEllipse(in: CGRect(
-                x: px - pupilW * 0.22 - glintR * 0.5,
-                y: py - pupilH * 0.22 - glintR * 0.5,
-                width: glintR * 2,
-                height: glintR * 2
-            ))
-            // Second crisp lower specular dot when scruff-lifted aloft for extra watery pleading appeal
-            if scruffWide > 0.25 {
-                let sAlpha = min(1.0, (scruffWide - 0.25) / 0.45) * 0.88
-                ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: sAlpha).cgColor)
-                let sr: CGFloat = 1.45
-                ctx.fillEllipse(in: CGRect(x: px + pupilW * 0.16 - sr, y: py + pupilH * 0.18 - sr, width: sr * 2, height: sr * 2))
+        // Pupil morphs smoothly from vertical almond slit -> HUGE round black boba pupil when hunting!
+        if !(irisTex != nil && hidePupilOpt) {
+            let pScale = physics.pupilScale.value
+            let normalW: CGFloat = 5.0 * pScale
+            let normalH: CGFloat = 13.5 * min(1.12, pScale)
+            let huntDiameter: CGFloat = 18.8 // huge round boba pupil leaving an electric chartreuse ring!
+            let pupilW = normalW + (huntDiameter - normalW) * hunt
+            let pupilH = normalH + (huntDiameter - normalH) * hunt
+            let pupilRect = CGRect(x: px - pupilW * 0.5, y: py - pupilH * 0.5, width: pupilW, height: pupilH)
+            // Photo-sampled hazel: #DAB257 outside, a narrow #8D9180 ring by the pupil.
+            // Paint inside the existing lid clip and follow the animated pupil position/size.
+            if irisTex == nil && customIris == nil && eyeTheme == .referenceHazel {
+                for i in 0...24 {
+                    ctx.setFillColor(hazelRingColors[i])
+                    let rim = (1 - CGFloat(i) / 24) * 2.2
+                    ctx.fillEllipse(in: pupilRect.insetBy(dx: -rim, dy: -rim))
+                }
             }
-        } else if siameseBlue {
-            ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: 0.86).cgColor)
-            let glintR: CGFloat = 1.65
-            ctx.fillEllipse(in: CGRect(
-                x: px - 2.9 - glintR,
-                y: py - 3.6 - glintR,
-                width: glintR * 2,
-                height: glintR * 2
-            ))
+            ctx.setFillColor((customPupil.map { sc($0, skin) } ?? catBlack).cgColor)
+            ctx.fillEllipse(in: pupilRect)
+
+            // Tiny crisp white specular sparkle dot (subtle catchlight on translucent Siamese blue eyes + hunting boba sparkle!)
+            if hunt > 0.25 {
+                let glintAlpha = min(1.0, (hunt - 0.25) / 0.55) * 0.92
+                ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: glintAlpha).cgColor)
+                let glintR: CGFloat = 2.1 + hunt * 0.9
+                ctx.fillEllipse(in: CGRect(
+                    x: px - pupilW * 0.22 - glintR * 0.5,
+                    y: py - pupilH * 0.22 - glintR * 0.5,
+                    width: glintR * 2,
+                    height: glintR * 2
+                ))
+                // Second crisp lower specular dot when scruff-lifted aloft for extra watery pleading appeal
+                if scruffWide > 0.25 {
+                    let sAlpha = min(1.0, (scruffWide - 0.25) / 0.45) * 0.88
+                    ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: sAlpha).cgColor)
+                    let sr: CGFloat = 1.45
+                    ctx.fillEllipse(in: CGRect(x: px + pupilW * 0.16 - sr, y: py + pupilH * 0.18 - sr, width: sr * 2, height: sr * 2))
+                }
+            } else if siameseBlue {
+                ctx.setFillColor(NSColor(calibratedWhite: 1.0, alpha: 0.86).cgColor)
+                let glintR: CGFloat = 1.65
+                ctx.fillEllipse(in: CGRect(
+                    x: px - 2.9 - glintR,
+                    y: py - 3.6 - glintR,
+                    width: glintR * 2,
+                    height: glintR * 2
+                ))
+            }
         }
 
         ctx.restoreGState()
@@ -4333,10 +5317,13 @@ enum CatRenderer {
     ) {
         // tabletNib is already spring-smoothed: use the same geometric contact for pen and paw,
         // avoiding a second spring lag that would let the barrel slip out of the fingers.
-        let holdingPen = physics.isTabletActive && physics.leftPawOnMouse
+        let gamepad = skin.supportsGamepad && physics.holdsGamepad
+        let holdingPen = !gamepad && physics.isTabletActive && physics.leftPawOnMouse
             && physics.dizzyIntensity.value <= 0.35 && physics.lieIntensity.value <= 0.45
-        let lPos = holdingPen ? physics.stylusPawGrip : physics.leftPaw.point
-        let rPos = physics.rightPaw.point
+        let lPos = gamepad ? physics.gamepad.paw(onLeft:true,time:physics.time,seatX:seatX,seatY:seatY)
+                          : (holdingPen ? physics.stylusPawGrip : physics.leftPaw.point)
+        let rPos = gamepad ? physics.gamepad.paw(onLeft:false,time:physics.time,seatX:seatX,seatY:seatY)
+                          : physics.rightPaw.point
 
         let lDist = hypot(lPos.x - CatPhysics.leftPawRest.x, lPos.y - CatPhysics.leftPawRest.y)
         let rDist = hypot(rPos.x - CatPhysics.rightPawRest.x, rPos.y - CatPhysics.rightPawRest.y)
@@ -4376,7 +5363,7 @@ enum CatRenderer {
 
         let elbowFlare = (armLen - 1.0) * 18.0
         // Left arm
-        if lDist < 6.0 && !physics.leftPawOnMouse && !physics.leftPawTyping {
+        if gamepad ? physics.gamepad.leftLift < 0.055 : (lDist < 6.0 && !physics.leftPawOnMouse && !physics.leftPawTyping) {
             if idleAlpha > 0.01 {
                 ctx.saveGState()
                 if !outlineOnly && idleAlpha < 0.995 { ctx.setAlpha(idleAlpha) }
@@ -4404,7 +5391,7 @@ enum CatRenderer {
         }
 
         // Right arm
-        if rDist < 6.0 && !physics.rightPawTyping {
+        if gamepad ? physics.gamepad.rightLift < 0.055 : (rDist < 6.0 && !physics.rightPawTyping) {
             if idleAlpha > 0.01 {
                 ctx.saveGState()
                 if !outlineOnly && idleAlpha < 0.995 { ctx.setAlpha(idleAlpha) }
@@ -4447,54 +5434,62 @@ enum CatRenderer {
         let sign: CGFloat = isLeft ? -1.0 : 1.0
         ctx.saveGState()
 
+        let legShape = CGMutablePath()
+        legShape.move(to: CGPoint(x: top.x + sign * 8.5, y: top.y))
+        legShape.addQuadCurve(
+            to: CGPoint(x: bottom.x + sign * 7.5, y: bottom.y - 1),
+            control: CGPoint(x: top.x + sign * 9.5, y: (top.y + bottom.y) * 0.5)
+        )
+        legShape.addQuadCurve(
+            to: CGPoint(x: bottom.x + sign * 0.8, y: bottom.y + 5.2),
+            control: CGPoint(x: bottom.x + sign * 7.0, y: bottom.y + 5.2)
+        )
+        legShape.addQuadCurve(
+            to: CGPoint(x: bottom.x - sign * 6.0, y: bottom.y - 1),
+            control: CGPoint(x: bottom.x - sign * 6.2, y: bottom.y + 5.2)
+        )
+        legShape.addQuadCurve(
+            to: CGPoint(x: top.x - sign * 7.0, y: top.y + 4),
+            control: CGPoint(x: top.x - sign * 6.5, y: (top.y + bottom.y) * 0.5)
+        )
+        legShape.closeSubpath()
+
         if let point = pal.points {
-            // Creamy upper leg dipping smoothly into adorable seal-point chocolate socks resting on the keyboard!
+            // Creamy upper leg dipping smoothly into seal-point chocolate socks across the full legShape!
             let mid = pal.pointsMid ?? point
-            let legRect = CGRect(x: bottom.x - 7.5, y: top.y, width: 15.0, height: bottom.y - top.y + 5.0)
-            let legPath = CGPath(roundedRect: legRect, cornerWidth: 6.5, cornerHeight: 6.5, transform: nil)
+            let armKey = isLeft ? "leftArm" : "rightArm"
+            let armTex = skin.partTexture(armKey)
             ctx.saveGState()
-            ctx.addPath(legPath)
+            ctx.addPath(legShape)
             ctx.clip()
-            let cs = skinColorSpace(skin)
-            let colors = [
-                sc(pal.body, 0.0, skin).cgColor,
-                sc(mid, 0.75, skin).cgColor,
-                sc(point, skin).cgColor
-            ] as CFArray
-            if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.05, 0.50, 0.82]) {
-                ctx.drawLinearGradient(
-                    grad,
-                    start: CGPoint(x: top.x, y: top.y),
-                    end: CGPoint(x: bottom.x, y: bottom.y + 5.0),
-                    options: []
-                )
+            let srgb = usesSRGB(skin)
+            if let armGrad = skin.partGradients[armKey] {
+                drawClampedPartGradient(in: ctx, armGrad, start: top, end: CGPoint(x: bottom.x, y: bottom.y + 5.0), srgb: srgb)
+            } else {
+                let cs = skinColorSpace(skin)
+                let colors = [
+                    sc(pal.body, 0.0, skin).cgColor,
+                    sc(mid, 0.75, skin).cgColor,
+                    sc(point, skin).cgColor
+                ] as CFArray
+                if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.05, 0.50, 0.82]) {
+                    ctx.drawLinearGradient(
+                        grad,
+                        start: CGPoint(x: top.x, y: top.y),
+                        end: CGPoint(x: bottom.x, y: bottom.y + 5.0),
+                        options: []
+                    )
+                }
+            }
+            if let at = armTex {
+                drawIdleArmPartTexture(in: ctx, tex: at, top: top, bottom: bottom, sign: sign)
             }
             ctx.restoreGState()
         } else {
             let srgb = usesSRGB(skin)
             let cs = skinColorSpace(skin)
-            // Smooth shoulder-fade leg fill so palette.legs shows cleanly on idle sitting legs too
-            // ("idleLegs": "legs"; the built-in coats use "chest" and keep their approved look)
-            let legShape = CGMutablePath()
-            legShape.move(to: CGPoint(x: top.x + sign * 8.5, y: top.y))
-            legShape.addQuadCurve(
-                to: CGPoint(x: bottom.x + sign * 7.5, y: bottom.y - 1),
-                control: CGPoint(x: top.x + sign * 9.5, y: (top.y + bottom.y) * 0.5)
-            )
-            legShape.addQuadCurve(
-                to: CGPoint(x: bottom.x + sign * 0.8, y: bottom.y + 5.2),
-                control: CGPoint(x: bottom.x + sign * 7.0, y: bottom.y + 5.2)
-            )
-            legShape.addQuadCurve(
-                to: CGPoint(x: bottom.x - sign * 6.0, y: bottom.y - 1),
-                control: CGPoint(x: bottom.x - sign * 6.2, y: bottom.y + 5.2)
-            )
-            legShape.addQuadCurve(
-                to: CGPoint(x: top.x - sign * 7.0, y: top.y + 4),
-                control: CGPoint(x: top.x - sign * 6.5, y: (top.y + bottom.y) * 0.5)
-            )
-            legShape.closeSubpath()
             let armSpace: SkinSpace = isLeft ? .leftArm : .rightArm
+            let armTex = skin.partTexture(armSpace.rawValue)
             if let armGrad = skin.partGradients[armSpace.rawValue] {
                 ctx.saveGState()
                 ctx.addPath(legShape)
@@ -4544,9 +5539,37 @@ enum CatRenderer {
                 ctx.strokePath()
                 ctx.restoreGState()
             }
-            ctx.setFillColor(sc(pal.paws, skin).cgColor)
-            ctx.addPath(cuffPath)
-            ctx.fillPath()
+            if let at = armTex {
+                ctx.saveGState()
+                ctx.addPath(legShape)
+                ctx.clip()
+                drawIdleArmPartTexture(in: ctx, tex: at, top: top, bottom: bottom, sign: sign)
+                ctx.restoreGState()
+            } else if let armGrad = skin.partGradients[armSpace.rawValue] {
+                if pal.paws != armGrad.to {
+                    ctx.saveGState()
+                    ctx.addPath(legShape)
+                    ctx.clip()
+                    let cuffCols = [sc(pal.paws, 0.0, skin).cgColor, sc(pal.paws, skin).cgColor] as CFArray
+                    if let cuffGrad = CGGradient(colorsSpace: cs, colors: cuffCols, locations: [0.58, 0.78]) {
+                        ctx.drawLinearGradient(cuffGrad, start: top, end: CGPoint(x: bottom.x, y: bottom.y + 5.0), options: [.drawsAfterEndLocation])
+                    }
+                    ctx.restoreGState()
+                }
+            } else if skin.idleLegsTinted && pal.paws != pal.legs {
+                ctx.saveGState()
+                ctx.addPath(legShape)
+                ctx.clip()
+                let cuffCols = [sc(pal.paws, 0.0, skin).cgColor, sc(pal.paws, skin).cgColor] as CFArray
+                if let cuffGrad = CGGradient(colorsSpace: cs, colors: cuffCols, locations: [0.58, 0.78]) {
+                    ctx.drawLinearGradient(cuffGrad, start: top, end: CGPoint(x: bottom.x, y: bottom.y + 5.0), options: [.drawsAfterEndLocation])
+                }
+                ctx.restoreGState()
+            } else {
+                ctx.setFillColor(sc(pal.paws, skin).cgColor)
+                ctx.addPath(cuffPath)
+                ctx.fillPath()
+            }
         }
         let lineColor = isClassicBlackRim(skin) ? blackOutlineColor.withAlphaComponent(0.75) : sc(pal.crease, skin)
         ctx.setStrokeColor(lineColor.cgColor)
@@ -4654,28 +5677,82 @@ enum CatRenderer {
 
         let srgb = usesSRGB(skin)
         let cs = skinColorSpace(skin)
+        let isLeftArm = frontPaw && !outlineOnLeftSide
+        let limbSpace: SkinSpace = frontPaw ? (isLeftArm ? .leftArm : .rightArm) : .hindLeg
+        let limbTex = skin.partTexture(limbSpace.rawValue)
+        let sideSign: CGFloat = isLeftArm ? 1.0 : -1.0
+        let limbPawCol = frontPaw ? pal.paws : (pal.hindPaw ?? pal.paws)
+        func drawSmoothPawOverlay(_ pawColor: SkinColor, from loc0: CGFloat = 0.70, to loc1: CGFloat = 0.86) {
+            ctx.saveGState()
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.addPath(limbPath)
+            ctx.fillPath()
+            ctx.fillEllipse(in: pawRect)
+            ctx.setBlendMode(.sourceIn)
+            let cuffCols = [sc(pawColor, 0.0, skin).cgColor, sc(pawColor, skin).cgColor] as CFArray
+            if let cuffGrad = CGGradient(colorsSpace: cs, colors: cuffCols, locations: [loc0, loc1]) {
+                ctx.drawLinearGradient(cuffGrad, start: start, end: end, options: [.drawsAfterEndLocation])
+            }
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+        }
         ctx.saveGState()
         if let point = pal.points {
             // Colour-point chocolate-dipped socks gradient along the limb!
             // Starts transparent at shoulder (0.0) so it melts 100% seamlessly into the creamy chest!
             let mid = pal.pointsMid ?? point
-            ctx.saveGState()
-            ctx.addPath(limbPath)
-            ctx.clip()
-            let colors = [
-                sc(pal.body, 0.0, skin).cgColor,
-                sc(pal.body, skin).cgColor,
-                sc(mid, skin).cgColor,
-                sc(point, skin).cgColor
-            ] as CFArray
-            if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, 0.16, 0.48, 0.78]) {
-                ctx.drawLinearGradient(grad, start: start, end: end, options: [.drawsAfterEndLocation])
-            }
-            ctx.restoreGState()
+            let limbGrad = frontPaw ? skin.partGradients[limbSpace.rawValue] : nil
+            if let limbGrad {
+                ctx.saveGState()
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.addPath(limbPath)
+                ctx.fillPath()
+                ctx.fillEllipse(in: pawRect)
+                ctx.setBlendMode(.sourceIn)
+                drawClampedPartGradient(in: ctx, limbGrad, start: start, end: end, srgb: srgb)
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
+                if limbPawCol != limbGrad.to {
+                    drawSmoothPawOverlay(limbPawCol)
+                }
+            } else {
+                ctx.saveGState()
+                ctx.addPath(limbPath)
+                ctx.clip()
+                let colors = [
+                    sc(pal.body, 0.0, skin).cgColor,
+                    sc(pal.body, skin).cgColor,
+                    sc(mid, skin).cgColor,
+                    sc(point, skin).cgColor
+                ] as CFArray
+                if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, 0.16, 0.48, 0.78]) {
+                    ctx.drawLinearGradient(grad, start: start, end: end, options: [.drawsAfterEndLocation])
+                }
+                ctx.restoreGState()
 
-            // Solid rich espresso-chocolate rounded paw tip (no winding-rule overlap artifacts!)
-            ctx.setFillColor(sc(pal.paws, skin).cgColor)
-            ctx.fillEllipse(in: pawRect)
+                if limbPawCol == point {
+                    // Solid rich espresso-chocolate rounded paw tip (no winding-rule overlap artifacts!)
+                    ctx.setFillColor(sc(limbPawCol, skin).cgColor)
+                    ctx.fillEllipse(in: pawRect)
+                } else {
+                    ctx.setFillColor(sc(point, skin).cgColor)
+                    ctx.fillEllipse(in: pawRect)
+                    drawSmoothPawOverlay(limbPawCol)
+                }
+            }
+
+            if let lt = limbTex {
+                let u = CGMutablePath()
+                u.addPath(limbPath)
+                u.addEllipse(in: pawRect)
+                ctx.saveGState()
+                ctx.addPath(u)
+                ctx.clip()
+                drawLimbPartTexture(in: ctx, tex: lt, start: start, control: control, end: end, startWidth: startWidth, endWidth: endWidth, sideSign: sideSign)
+                ctx.restoreGState()
+            }
 
             // Clean outer edge outline on the arm (fading in below shoulder) so it reads crisply over light backgrounds
             ctx.setStrokeColor(sc(lineColor, 0.72, skin).cgColor)
@@ -4689,13 +5766,11 @@ enum CatRenderer {
                 ctx.strokePath()
             }
         } else {
-            let isLeftArm = frontPaw && !outlineOnLeftSide
-            let limbSpace: SkinSpace = frontPaw ? (isLeftArm ? .leftArm : .rightArm) : .hindLeg
             let limbBaseCol = frontPaw ? pal.legs : (pal.hindLeg ?? pal.legs)
-            let limbPawCol = frontPaw ? pal.paws : (pal.hindPaw ?? pal.paws)
+            let limbGrad = skin.partGradients[limbSpace.rawValue]
             ctx.setFillColor(sc(limbBaseCol, skin).cgColor)
             ctx.addPath(limbPath)
-            if let limbGrad = skin.partGradients[limbSpace.rawValue] {
+            if let limbGrad {
                 ctx.saveGState(); ctx.clip()
                 drawClampedPartGradient(in: ctx, limbGrad, start: start, end: end, srgb: srgb)
                 ctx.restoreGState()
@@ -4710,7 +5785,6 @@ enum CatRenderer {
                 ctx.restoreGState()
             } else { ctx.fillPath() }
             if skin.hasPartArt(limbSpace) {
-                let sideSign: CGFloat = isLeftArm ? 1.0 : -1.0
                 let map: (CGPoint) -> CGPoint = { pt in
                     let t = max(0, min(1, pt.x / 100.0))
                     let p = quadPoint(start, control, end, t: t)
@@ -4728,16 +5802,30 @@ enum CatRenderer {
                 for mark in skin.marks where mark.space == limbSpace { drawMark(in: ctx, mark, srgb: srgb, map: map) }
                 ctx.restoreGState()
             }
-            if limbPawCol == limbBaseCol { ctx.setFillColor(sc(limbPawCol, skin).cgColor); ctx.fillEllipse(in: pawRect) }
-            else {
-                let cuff = CGMutablePath()
-                let first = Int(CGFloat(steps) * 0.72)
-                cuff.move(to: leftEdge[first])
-                for pt in leftEdge.dropFirst(first + 1) { cuff.addLine(to: pt) }
-                for pt in rightEdge.dropFirst(first).reversed() { cuff.addLine(to: pt) }
-                cuff.closeSubpath()
-                ctx.setFillColor(sc(limbPawCol, skin).cgColor); ctx.addPath(cuff); ctx.fillPath()
+            if let lt = limbTex {
+                ctx.setFillColor(sc(limbPawCol, skin).cgColor)
                 ctx.fillEllipse(in: pawRect)
+                let u = CGMutablePath()
+                u.addPath(limbPath)
+                u.addEllipse(in: pawRect)
+                ctx.saveGState()
+                ctx.addPath(u)
+                ctx.clip()
+                drawLimbPartTexture(in: ctx, tex: lt, start: start, control: control, end: end, startWidth: startWidth, endWidth: endWidth, sideSign: sideSign)
+                ctx.restoreGState()
+            } else if let limbGrad {
+                ctx.setFillColor(sc(limbGrad.to, skin).cgColor)
+                ctx.fillEllipse(in: pawRect)
+                if limbPawCol != limbGrad.to {
+                    drawSmoothPawOverlay(limbPawCol)
+                }
+            } else if limbPawCol == limbBaseCol {
+                ctx.setFillColor(sc(limbPawCol, skin).cgColor)
+                ctx.fillEllipse(in: pawRect)
+            } else {
+                ctx.setFillColor(sc(limbBaseCol, skin).cgColor)
+                ctx.fillEllipse(in: pawRect)
+                drawSmoothPawOverlay(limbPawCol)
             }
         }
 
@@ -4891,7 +5979,8 @@ enum CatRenderer {
     // MARK: - Non-Intrusive Permission Pill
 
     private static func drawPermissionPill(in ctx: CGContext, text: String) {
-        let r = permissionPillRect
+        let layout = permissionPillLayout(for: text)
+        let r = layout.rect
         let path = CGPath(roundedRect: r, cornerWidth: 11, cornerHeight: 11, transform: nil)
 
         ctx.saveGState()
@@ -4905,7 +5994,7 @@ enum CatRenderer {
         ctx.strokePath()
 
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .font: layout.font,
             .foregroundColor: NSColor(calibratedRed: 0.95, green: 0.97, blue: 0.90, alpha: 1.0)
         ]
         let str = NSAttributedString(string: text, attributes: attrs)
@@ -5070,17 +6159,21 @@ enum CatRenderer {
     /// Top-level Xiao Douni scene router inside KuroCat's 360x320 canvas.
     // MARK: - Beagle Duodong (比格瞳 · 彩蛋限定) Layered Sprite Rig
 
-    private static func drawBeagleSprite(in ctx: CGContext, _ key: String, cx: CGFloat, cy: CGFloat, sc: CGFloat, rot: CGFloat = 0, flipX: Bool = false) {
+    private static func drawBeagleSpritePivot(in ctx: CGContext, _ key: String, px: CGFloat, py: CGFloat, ax: CGFloat, ay: CGFloat, sc: CGFloat, rot: CGFloat = 0, flipX: Bool = false) {
         guard let img = BeagleAtlas.sprites[key] else { return }
         let dw = CGFloat(img.width) * sc
         let dh = CGFloat(img.height) * sc
         ctx.saveGState()
-        ctx.translateBy(x: cx, y: cy)
+        ctx.translateBy(x: px, y: py)
         if rot != 0 { ctx.rotate(by: rot) }
         // CGContext.draw draws images upside-down in a flipped Y-down context, so flip Y locally
         ctx.scaleBy(x: flipX ? -1.0 : 1.0, y: -1.0)
-        ctx.draw(img, in: CGRect(x: -dw * 0.5, y: -dh * 0.5, width: dw, height: dh))
+        ctx.draw(img, in: CGRect(x: -dw * ax, y: -dh * (1.0 - ay), width: dw, height: dh))
         ctx.restoreGState()
+    }
+
+    private static func drawBeagleSprite(in ctx: CGContext, _ key: String, cx: CGFloat, cy: CGFloat, sc: CGFloat, rot: CGFloat = 0, flipX: Bool = false) {
+        drawBeagleSpritePivot(in: ctx, key, px: cx, py: cy, ax: 0.5, ay: 0.5, sc: sc, rot: rot, flipX: flipX)
     }
 
     private static func drawBeagleScene(
@@ -5141,8 +6234,9 @@ enum CatRenderer {
         let v2Nib = v2TabletPoint(u: nibUV.u, v: nibUV.v)
         let tabletPress = max(0, min(1, physics.tabletPenPress.value))
 
-        let S: CGFloat = 0.56
-        let SB: CGFloat = 1.48 // Beagle sprite scale inside 832x720 V2Space (matches Xiao Douni V2 head/paw proportions)
+        let S: CGFloat = 0.58
+        let SB: CGFloat = 1.76 // Enlarged Beagle sprite scale inside 832x720 V2Space (matches 比格11.psd head/paw ratio)
+        let pawScale: CGFloat = 1.52
         let gaze = physics.eyeGaze.point
         let gazeX = max(-1, min(1, gaze.x)) * 4.5
         let gazeY = max(-1, min(1, gaze.y)) * 3.5
@@ -5188,67 +6282,71 @@ enum CatRenderer {
         let drawFace: (CGFloat, CGFloat, CGFloat, String) -> Void = { hx, hy, sc, mode in
             let gx = gazeX * sc, gy = gazeY * sc
             if mode == "sleep" {
-                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx - 42 * sc, cy: hy + 24 * sc, sc: sc)
-                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx + 26 * sc, cy: hy + 28 * sc, sc: sc, flipX: true)
-                drawBeagleSprite(in: ctx, "nose", cx: hx - 12 * sc, cy: hy + 46 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx - 54 * sc, cy: hy + 18 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx + 24 * sc, cy: hy + 28 * sc, sc: sc, flipX: true)
+                drawBeagleSprite(in: ctx, "nose", cx: hx - 28 * sc, cy: hy + 50 * sc, sc: sc)
                 let bubSc = sc * (0.88 + 0.18 * sin(t * 2.2))
-                drawBeagleSprite(in: ctx, "bubble", cx: hx + 5 * sc, cy: hy + 54 * sc, sc: bubSc)
+                drawBeagleSprite(in: ctx, "bubble", cx: hx - 1 * sc, cy: hy + 51 * sc, sc: bubSc)
                 return
             }
             if blinking && mode != "angry" && mode != "lift" {
-                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx - 40 * sc, cy: hy + 22 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "eyeClosed", cx: hx - 54 * sc, cy: hy + 16 * sc, sc: sc)
                 drawBeagleSprite(in: ctx, "eyeClosed", cx: hx + 26 * sc, cy: hy + 26 * sc, sc: sc, flipX: true)
-                drawBeagleSprite(in: ctx, "nose", cx: hx - 10 * sc, cy: hy + 44 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "nose", cx: hx - 28 * sc, cy: hy + 50 * sc, sc: sc)
                 return
             }
             if mode == "angry" {
-                drawBeagleSprite(in: ctx, "angryFrameR", cx: hx - 38 * sc, cy: hy + 18 * sc, sc: sc)
-                drawBeagleSprite(in: ctx, "angryFrameL", cx: hx + 28 * sc, cy: hy + 24 * sc, sc: sc)
-                drawBeagleSprite(in: ctx, "pupilL", cx: hx - 38 * sc + gx * 0.6, cy: hy + 22 * sc + gy * 0.6, sc: sc)
-                drawBeagleSprite(in: ctx, "pupilR", cx: hx + 28 * sc + gx * 0.6, cy: hy + 28 * sc + gy * 0.6, sc: sc)
-                drawBeagleSprite(in: ctx, "nose", cx: hx - 10 * sc, cy: hy + 46 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "angryFrameR", cx: hx - 55 * sc, cy: hy + 17 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "angryFrameL", cx: hx + 29 * sc, cy: hy + 29 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "pupilR", cx: hx - 54 * sc + gx * 0.6, cy: hy + 16 * sc + gy * 0.6, sc: sc)
+                drawBeagleSprite(in: ctx, "pupilL", cx: hx + 29 * sc + gx * 0.6, cy: hy + 27 * sc + gy * 0.6, sc: sc)
+                drawBeagleSprite(in: ctx, "nose", cx: hx - 28 * sc, cy: hy + 50 * sc, sc: sc)
                 let pulse: CGFloat = 1.0 + sin(t * 14.0) * 0.10
-                drawBeagleSprite(in: ctx, "angerMark", cx: hx + 36 * sc, cy: hy - 44 * sc, sc: sc * pulse)
-                drawBeagleSprite(in: ctx, "sweat", cx: hx - 44 * sc, cy: hy - 36 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "angerMark", cx: hx + 40 * sc, cy: hy - 41 * sc, sc: sc * pulse)
+                if (Int(floor(t * 2.6)) & 1) == 0 {
+                    drawBeagleSprite(in: ctx, "sweat1", cx: hx - 40 * sc, cy: hy - 51 * sc, sc: sc)
+                } else {
+                    drawBeagleSprite(in: ctx, "sweat", cx: hx - 53 * sc, cy: hy - 43 * sc, sc: sc)
+                }
                 return
             }
-            drawBeagleSprite(in: ctx, "eyeFrameL", cx: hx - 38 * sc, cy: hy + 16 * sc, sc: sc)
-            drawBeagleSprite(in: ctx, "eyeFrameR", cx: hx + 28 * sc, cy: hy + 22 * sc, sc: sc)
-            drawBeagleSprite(in: ctx, "pupilL", cx: hx - 38 * sc + gx, cy: hy + 18 * sc + gy, sc: sc)
-            drawBeagleSprite(in: ctx, "pupilR", cx: hx + 28 * sc + gx, cy: hy + 24 * sc + gy, sc: sc)
+            drawBeagleSprite(in: ctx, "eyeFrameR", cx: hx - 55 * sc, cy: hy + 16 * sc, sc: sc)
+            drawBeagleSprite(in: ctx, "eyeFrameL", cx: hx + 29 * sc, cy: hy + 28 * sc, sc: sc)
+            drawBeagleSprite(in: ctx, "pupilR", cx: hx - 54 * sc + gx, cy: hy + 15 * sc + gy, sc: sc)
+            drawBeagleSprite(in: ctx, "pupilL", cx: hx + 29 * sc + gx, cy: hy + 26 * sc + gy, sc: sc)
             if mode == "happy" {
-                drawBeagleSprite(in: ctx, "eyeHi", cx: hx - 36 * sc + gx * 0.5, cy: hy + 12 * sc + gy * 0.5, sc: sc)
+                drawBeagleSprite(in: ctx, "eyeHi", cx: hx - 52 * sc + gx * 0.5, cy: hy + 8 * sc + gy * 0.5, sc: sc)
                 drawBeagleSprite(in: ctx, "eyeHi", cx: hx + 30 * sc + gx * 0.5, cy: hy + 18 * sc + gy * 0.5, sc: sc)
-                drawBeagleSprite(in: ctx, "blush", cx: hx - 60 * sc, cy: hy + 44 * sc, sc: sc)
-                drawBeagleSprite(in: ctx, "blush", cx: hx + 42 * sc, cy: hy + 48 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "blush", cx: hx - 80 * sc, cy: hy + 39 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "blush", cx: hx + 43 * sc, cy: hy + 54 * sc, sc: sc)
             } else if mode == "lift" {
-                drawBeagleSprite(in: ctx, "liftEyeHi", cx: hx - 36 * sc + gx * 0.4, cy: hy + 16 * sc + gy * 0.4, sc: sc)
-                drawBeagleSprite(in: ctx, "liftEyeHi", cx: hx + 30 * sc + gx * 0.4, cy: hy + 22 * sc + gy * 0.4, sc: sc)
-                drawBeagleSprite(in: ctx, "sweat", cx: hx - 44 * sc, cy: hy - 36 * sc, sc: sc)
+                drawBeagleSprite(in: ctx, "liftEyeHi", cx: hx - 53 * sc + gx * 0.4, cy: hy + 15 * sc + gy * 0.4, sc: sc)
+                drawBeagleSprite(in: ctx, "liftEyeHi", cx: hx + 29 * sc + gx * 0.4, cy: hy + 26 * sc + gy * 0.4, sc: sc)
             }
-            drawBeagleSprite(in: ctx, "nose", cx: hx - 10 * sc, cy: hy + 44 * sc, sc: sc)
+            drawBeagleSprite(in: ctx, "nose", cx: hx - 28 * sc, cy: hy + 50 * sc, sc: sc)
         }
 
-        // Pose 5: Scruff-Lifted Dangling Beagle
+        // Pose 5: Scruff-Lifted Dangling Beagle (stationary head, fixed-root swinging limbs & tail, 2 hind paws)
         if scruffS > 0.35 {
             drawV2DeskOnly(1.0 - smoothstep(0.0, 0.48, scruffS), scruffS * 28.0)
             let swing = max(-0.5, min(0.5, physics.scruffSwing.value))
-            let hx = seatX - 10 + swing * 18
-            let hy = 132 + sin(t * 3.0) * 3.5
-            let wag = sin(t * 11.0) * 0.24
-            let legSwing = sin(t * 7.5) * 0.18 + swing * 0.45
+            let hx = seatX - 18
+            let hy: CGFloat = 134
+            let wag = sin(t * 10.5) * 0.26
+            let legSwing = sin(t * 6.8) * 0.20 + swing * 0.35
+            let earSwing = sin(t * 4.5) * 0.06 - swing * 0.16
             ctx.saveGState()
             ctx.translateBy(x: hx, y: hy)
-            ctx.rotate(by: swing * 0.25)
-            drawBeagleSprite(in: ctx, "liftTail", cx: 124 * S, cy: -34 * S, sc: S, rot: wag)
-            drawBeagleSprite(in: ctx, "liftHindPaw", cx: 82 * S, cy: 86 * S, sc: S, rot: -legSwing * 0.8)
-            drawBeagleSprite(in: ctx, "liftBody", cx: 34 * S, cy: 26 * S, sc: S)
-            drawBeagleSprite(in: ctx, "liftFrontPaw", cx: -52 * S, cy: 92 * S, sc: S, rot: legSwing)
-            drawBeagleSprite(in: ctx, "liftFrontPaw", cx: 18 * S, cy: 100 * S, sc: S, rot: -legSwing * 0.9)
-            drawBeagleSprite(in: ctx, "earL", cx: -74 * S, cy: 12 * S, sc: S, rot: -swing * 0.35 + sin(t * 5.0) * 0.05)
+            drawBeagleSpritePivot(in: ctx, "liftTail", px: 144 * S, py: 5 * S, ax: 0.16, ay: 0.86, sc: S, rot: wag)
+            drawBeagleSpritePivot(in: ctx, "liftHindPaw", px: 64 * S, py: 39 * S, ax: 0.5, ay: 0.10, sc: S, rot: -legSwing * 0.85)
+            drawBeagleSprite(in: ctx, "liftBody", cx: 50 * S, cy: 15 * S, sc: S)
+            drawBeagleSpritePivot(in: ctx, "liftHindPaw", px: 122 * S, py: 47 * S, ax: 0.5, ay: 0.10, sc: S, rot: legSwing * 0.85)
+            drawBeagleSpritePivot(in: ctx, "liftFrontPaw", px: -39 * S, py: 42 * S, ax: 0.5, ay: 0.10, sc: S, rot: legSwing)
+            drawBeagleSpritePivot(in: ctx, "liftFrontPaw", px: 40 * S, py: 42 * S, ax: 0.5, ay: 0.10, sc: S, rot: -legSwing * 0.92)
+            drawBeagleSpritePivot(in: ctx, "earR", px: -70 * S, py: -61 * S, ax: 0.5, ay: 0.10, sc: S, rot: 0.11 + earSwing)
             drawBeagleSprite(in: ctx, "head", cx: 0, cy: 0, sc: S)
             drawFace(0, 0, S, "lift")
-            drawBeagleSprite(in: ctx, "earR", cx: 86 * S, cy: 22 * S, sc: S, rot: -swing * 0.35 - sin(t * 5.0) * 0.05)
+            drawBeagleSpritePivot(in: ctx, "earL", px: 79 * S, py: -49 * S, ax: 0.5, ay: 0.10, sc: S, rot: 0.06 - earSwing)
             ctx.restoreGState()
             if physics.musicIntensity > 0.01 {
                 drawMusicHeadphones(in: ctx, center: CGPoint(x: hx, y: hy), physics: physics, eyeTheme: eyeTheme, skin: skin)
@@ -5256,24 +6354,24 @@ enum CatRenderer {
             return
         }
 
-        // Pose 4: Curled Sleeping Beagle (smooth cross-fade from desk)
+        // Pose 4: Curled Sleeping Beagle (visible hind paw + correct L/R ears matching 比格11.psd)
         if sleepS > 0.45 {
             drawV2DeskOnly(1.0 - smoothstep(0.45, 0.80, sleepS), smoothstep(0.45, 0.80, sleepS) * 34.0)
             let slAlpha = smoothstep(0.45, 0.65, sleepS)
-            let hx = seatX - 24
-            let hy = 178 + breath * 0.7
+            let hx = seatX - 30
+            let hy = 176 + breath * 0.7
             let tailWag = sin(t * 1.8) * 0.08
             ctx.saveGState()
             ctx.setAlpha(slAlpha)
-            drawBeagleSprite(in: ctx, "sleepTail", cx: hx + 158 * S, cy: hy + 44 * S, sc: S, rot: tailWag)
-            drawBeagleSprite(in: ctx, "sleepHindPaw", cx: hx + 104 * S, cy: hy + 68 * S, sc: S)
-            drawBeagleSprite(in: ctx, "sleepBody", cx: hx + 54 * S, cy: hy + 22 * S + breath * 0.35, sc: S)
-            drawBeagleSprite(in: ctx, "sleepEarL", cx: hx - 68 * S, cy: hy + 12 * S, sc: S)
-            drawBeagleSprite(in: ctx, "sleepFrontPaw", cx: hx - 74 * S, cy: hy + 72 * S, sc: S)
+            drawBeagleSpritePivot(in: ctx, "sleepTail", px: hx + 132 * S, py: hy + 19 * S, ax: 0.12, ay: 0.32, sc: S, rot: tailWag)
+            drawBeagleSprite(in: ctx, "sleepHindPaw", cx: hx + 144 * S, cy: hy + 62 * S, sc: S)
+            drawBeagleSprite(in: ctx, "sleepBody", cx: hx + 49 * S, cy: hy + 12 * S + breath * 0.35, sc: S)
+            drawBeagleSprite(in: ctx, "sleepEarR", cx: hx - 68 * S, cy: hy - 8 * S, sc: S)
+            drawBeagleSprite(in: ctx, "sleepFrontPaw", cx: hx - 80 * S, cy: hy + 68 * S, sc: S)
             drawBeagleSprite(in: ctx, "head", cx: hx, cy: hy, sc: S)
             drawFace(hx, hy, S, "sleep")
-            drawBeagleSprite(in: ctx, "sleepEarR", cx: hx + 70 * S, cy: hy + 18 * S, sc: S)
-            drawBeagleSprite(in: ctx, "sleepFrontPaw", cx: hx + 18 * S, cy: hy + 74 * S, sc: S)
+            drawBeagleSprite(in: ctx, "sleepEarL", cx: hx + 70 * S, cy: hy + 13 * S, sc: S)
+            drawBeagleSprite(in: ctx, "sleepFrontPaw", cx: hx + 38 * S, cy: hy + 78 * S, sc: S)
             ctx.restoreGState()
             if physics.musicIntensity > 0.01 {
                 drawMusicHeadphones(in: ctx, center: CGPoint(x: hx, y: hy), physics: physics, eyeTheme: eyeTheme, skin: skin)
@@ -5286,18 +6384,18 @@ enum CatRenderer {
             let dx = tip.x - sh.x
             let dy = tip.y - sh.y
             let dist = max(60.0, hypot(dx, dy))
-            let baseLen = 104.0 * SB
-            let lenScale = max(0.76, min(1.62, dist / baseLen))
+            let baseLen = 104.0 * pawScale
+            let lenScale = max(0.72, min(1.24, dist / baseLen))
             let angle = atan2(dy, dx)
             ctx.saveGState()
             ctx.translateBy(x: tip.x, y: tip.y)
             ctx.rotate(by: angle - .pi)
             ctx.scaleBy(x: lenScale, y: 1.0)
-            drawBeagleSprite(in: ctx, "paw", cx: 52 * SB, cy: 0, sc: SB)
+            drawBeagleSprite(in: ctx, "paw", cx: 52 * pawScale, cy: 0, sc: pawScale)
             ctx.restoreGState()
         }
 
-        // Poses 1 / 2 / 3 in exact Xiao Douni V2Space (832x720) — identical layout, short paws, zero gap!
+        // Poses 1 / 2 / 3 in exact Xiao Douni V2Space (832x720) — larger head, shorter chubby paws!
         let angerShakeX: CGFloat = anger > 0.08 ? sin(t * 42.0) * 3.2 * anger : 0
         let headBobY = abs(leftPose - rightPose) * 2.5 + breath * 1.4 + impY * 5.2 + anger * 5.0
         let headTiltRad = -rightPose * 0.010 + leftPose * 0.012 + physics.headTilt.value * 0.10 + impT * 0.014
@@ -5331,15 +6429,11 @@ enum CatRenderer {
             )
         }
 
-        // 2. Beagle body + head + ears + expressive face behind angled keyboard (zero gap!)
+        // 2. Beagle body behind angled keyboard
         ctx.saveGState()
-        ctx.translateBy(x: 582 + angerShakeX, y: 248 + headBobY)
+        ctx.translateBy(x: 562 + angerShakeX, y: 236 + headBobY)
         ctx.rotate(by: headTiltRad)
-        drawBeagleSprite(in: ctx, "body", cx: 14 * SB, cy: 92 * SB, sc: SB)
-        drawBeagleSprite(in: ctx, "earL", cx: -74 * SB, cy: 12 * SB, sc: SB, rot: earBob)
-        drawBeagleSprite(in: ctx, "head", cx: 0, cy: 0, sc: SB)
-        drawFace(0, 0, SB, faceMode)
-        drawBeagleSprite(in: ctx, "earR", cx: 86 * SB, cy: 22 * SB, sc: SB, rot: -earBob)
+        drawBeagleSprite(in: ctx, "body", cx: 12 * SB, cy: 98 * SB, sc: SB)
         ctx.restoreGState()
 
         // 3. Angled comic keyboard
@@ -5351,16 +6445,16 @@ enum CatRenderer {
             ink: ink, lw: kbLW, impactY: impY, impactTilt: impT
         )
 
-        // 4. Short chubby V2 paws matching Xiao Douni V2 kinematics
+        // 4. Left paw above keyboard/mouse and cleanly tucked behind left ear & head (matches 比格11.psd)
         let lTarget = CGPoint(x: physics.douniLeftKeyTarget.point.x + impT * 10.0, y: physics.douniLeftKeyTarget.point.y + impY * 8.5)
         let leftToolTarget = isTablet
             ? CGPoint(x: v2Nib.x + 14.0, y: v2Nib.y - 12.0 + tabletPress * 5.0)
             : CGPoint(x: mouseCenter.x + 10.0, y: mouseCenter.y - 2.0 + mousePress * 8.0)
 
-        let lIdleSh = CGPoint(x: 468, y: 344), lIdleTip = CGPoint(x: 242, y: 346)
-        let lSlamSh = CGPoint(x: 468, y: 350), lSlamTip = lTarget
-        let lHighSh = CGPoint(x: 468, y: 302), lHighTip = CGPoint(x: 258, y: 248)
-        let lMouseSh = CGPoint(x: 468, y: 326), lMouseTip = leftToolTarget
+        let lIdleSh = CGPoint(x: 458, y: 344), lIdleTip = CGPoint(x: 242, y: 346)
+        let lSlamSh = CGPoint(x: 458, y: 350), lSlamTip = lTarget
+        let lHighSh = CGPoint(x: 458, y: 302), lHighTip = CGPoint(x: 258, y: 248)
+        let lMouseSh = CGPoint(x: 458, y: 326), lMouseTip = leftToolTarget
         let lTypT = max(0, min(1.05, abs(leftPose)))
         let lTypSh = leftPose >= 0 ? lerpPt(lIdleSh, lHighSh, lTypT) : lerpPt(lIdleSh, lSlamSh, lTypT)
         let lTypTip = leftPose >= 0 ? lerpPt(lIdleTip, lHighTip, lTypT) : lerpPt(lIdleTip, lSlamTip, lTypT)
@@ -5381,19 +6475,36 @@ enum CatRenderer {
             ctx.restoreGState()
         }
 
+        // 5. Left ear + head + expressive face (in front of left paw root)
+        ctx.saveGState()
+        ctx.translateBy(x: 562 + angerShakeX, y: 236 + headBobY)
+        ctx.rotate(by: headTiltRad)
+        drawBeagleSpritePivot(in: ctx, "earR", px: -70 * SB, py: -61 * SB, ax: 0.5, ay: 0.10, sc: SB, rot: earBob)
+        drawBeagleSprite(in: ctx, "head", cx: 0, cy: 0, sc: SB)
+        drawFace(0, 0, SB, faceMode)
+        ctx.restoreGState()
+
+        // 6. Right paw above keyboard & below chin
         let rTarget = CGPoint(x: physics.douniRightKeyTarget.point.x + impT * 10.0, y: physics.douniRightKeyTarget.point.y + impY * 8.5)
-        let rIdleSh = CGPoint(x: 616, y: 374), rIdleTip = CGPoint(x: 410, y: 368)
-        let rSlamSh = CGPoint(x: 604, y: 372), rSlamTip = rTarget
-        let rHighSh = CGPoint(x: 622, y: 356), rHighTip = CGPoint(x: 422, y: 294)
+        let rIdleSh = CGPoint(x: 588, y: 374), rIdleTip = CGPoint(x: 408, y: 368)
+        let rSlamSh = CGPoint(x: 576, y: 372), rSlamTip = rTarget
+        let rHighSh = CGPoint(x: 594, y: 356), rHighTip = CGPoint(x: 422, y: 294)
         let rTypT = max(0, min(1.05, abs(rightPose)))
         let rSh = rightPose >= 0 ? lerpPt(rIdleSh, rHighSh, rTypT) : lerpPt(rIdleSh, rSlamSh, rTypT)
         let rTip = rightPose >= 0 ? lerpPt(rIdleTip, rHighTip, rTypT) : lerpPt(rIdleTip, rSlamTip, rTypT)
         drawBeagleV2Paw(rSh, rTip)
 
+        // 7. Right ear in front of face & right paw root
+        ctx.saveGState()
+        ctx.translateBy(x: 562 + angerShakeX, y: 236 + headBobY)
+        ctx.rotate(by: headTiltRad)
+        drawBeagleSpritePivot(in: ctx, "earL", px: 91 * SB, py: -41 * SB, ax: 0.5, ay: 0.10, sc: SB, rot: -earBob)
+        ctx.restoreGState()
+
         ctx.restoreGState()
 
         if physics.musicIntensity > 0.01 {
-            let headCenter = CGPoint(x: deskTx + (582 + angerShakeX) * deskV2Scale, y: deskTy + (248 + headBobY) * deskV2Scale)
+            let headCenter = CGPoint(x: deskTx + (562 + angerShakeX) * deskV2Scale, y: deskTy + (236 + headBobY) * deskV2Scale)
             drawMusicHeadphones(in: ctx, center: headCenter, physics: physics, eyeTheme: eyeTheme, skin: skin)
         }
     }
@@ -8260,7 +9371,7 @@ enum CatRenderer {
         keyboardTheme: KeyboardTheme = CatSettings.shared.keyboardTheme,
         showKeyLegends: Bool = CatSettings.shared.showKeyLegends,
         flipped: Bool = CatSettings.shared.flipHorizontal,
-        keyboardMarquee: Bool = CatSettings.shared.keyboardMarquee,
+        keyboardMarquee: Bool = CatSettings.shared.showsKeyboardMarquee,
         overrideSkinIris: Bool = false
     ) {
         let carry = smoothstep(0.0, 0.90, lift)
@@ -8597,27 +9708,15 @@ enum CatRenderer {
             } else if let armSpace = limb.armSpace, let limbGrad = skin.partGradients[armSpace.rawValue] {
                 drawClampedPartGradient(in: ctx, limbGrad, start: limb.root, end: limb.tip, srgb: srgb)
             } else if !limb.isBehindBody {
-                let legCol = pal.legs
-                let pawCol = pal.paws
-                if let chest = pal.belly, chest != legCol {
-                    if pawCol != legCol {
-                        let cols = [sc(chest, skin).cgColor, sc(legCol, skin).cgColor, sc(legCol, skin).cgColor, sc(pawCol, skin).cgColor] as CFArray
-                        if let grad = CGGradient(colorsSpace: cs, colors: cols, locations: [0.0, 0.30, 0.68, 0.84]) {
-                            ctx.drawLinearGradient(grad, start: limb.root, end: limb.tip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                        }
-                    } else {
-                        let cols = [sc(chest, skin).cgColor, sc(legCol, skin).cgColor] as CFArray
-                        if let grad = CGGradient(colorsSpace: cs, colors: cols, locations: [0.0, 0.30]) {
-                            ctx.drawLinearGradient(grad, start: limb.root, end: limb.tip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                        }
-                    }
-                } else if pawCol != legCol {
-                    let cols = [sc(legCol, skin).cgColor, sc(legCol, skin).cgColor, sc(pawCol, skin).cgColor] as CFArray
-                    if let grad = CGGradient(colorsSpace: cs, colors: cols, locations: [0.0, 0.68, 0.84]) {
-                        ctx.drawLinearGradient(grad, start: limb.root, end: limb.tip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                // Match seated drawIdleFrontLeg 1:1 (transparent shoulder fade into legs, then arm marks, then paw cuff)
+                if let armSpace = limb.armSpace, skin.partGradients[armSpace.rawValue] == nil, skin.idleLegsTinted {
+                    let legCols = [sc(pal.legs, 0.0, skin).cgColor, sc(pal.legs, skin).cgColor, sc(pal.legs, skin).cgColor] as CFArray
+                    if let legGrad = CGGradient(colorsSpace: cs, colors: legCols, locations: [0.04, 0.32, 1.0]) {
+                        ctx.drawLinearGradient(legGrad, start: limb.root, end: limb.tip, options: [.drawsAfterEndLocation])
                     }
                 } else {
-                    ctx.setFillColor(sc(legCol, skin).cgColor)
+                    ctx.setFillColor(sc(pal.belly ?? pal.body, skin).cgColor)
+                    ctx.addPath(g.fill)
                     ctx.fillPath()
                 }
             } else {
@@ -8630,6 +9729,7 @@ enum CatRenderer {
             }
 
             // Map custom leftArm / rightArm / hindLeg regions & marks directly onto the dangling limbs!
+            let dragLimbTex = limb.armSpace.flatMap { skin.partTexture($0.rawValue) }
             if let armSpace = limb.armSpace, skin.hasPartArt(armSpace) {
                 let sign: CGFloat = (armSpace == .leftArm) ? -1.0 : ((armSpace == .hindLeg && limb.bendX < 0) ? -1.0 : 1.0)
                 let armMap: (CGPoint) -> CGPoint = { p in
@@ -8646,6 +9746,47 @@ enum CatRenderer {
                 }
                 for region in skin.regions where region.space == armSpace { drawRegion(in: ctx, region, srgb: srgb, map: armMap) }
                 for mark in skin.marks where mark.space == armSpace { drawMark(in: ctx, mark, srgb: srgb, map: armMap) }
+            }
+
+            if let dlt = dragLimbTex, let armSpace = limb.armSpace {
+                let sign: CGFloat = (armSpace == .leftArm) ? -1.0 : ((armSpace == .hindLeg && limb.bendX < 0) ? -1.0 : 1.0)
+                let ux = g.ux, uy = g.uy
+                let spanEst = max(10.0, hypot(limb.tip.x - limb.root.x, limb.tip.y - limb.root.y))
+                var samples: [StripMeshSample] = []
+                let steps = 12
+                for i in 0...steps {
+                    let xCoord = uvLimb.x0 + (CGFloat(i) / CGFloat(steps)) * (uvLimb.x1 - uvLimb.x0)
+                    let tRaw = xCoord / 100.0
+                    let tC = max(0.0, min(1.0, tRaw))
+                    let omt = 1.0 - tC
+                    var lx = omt * omt * g.p0L.x + 2 * omt * tC * g.midL.x + tC * tC * g.p1L.x
+                    var ly = omt * omt * g.p0L.y + 2 * omt * tC * g.midL.y + tC * tC * g.p1L.y
+                    var rx = omt * omt * g.p0R.x + 2 * omt * tC * g.midR.x + tC * tC * g.p1R.x
+                    var ry = omt * omt * g.p0R.y + 2 * omt * tC * g.midR.y + tC * tC * g.p1R.y
+                    if tRaw < 0 {
+                        let ex = ux * tRaw * spanEst, ey = uy * tRaw * spanEst
+                        lx += ex; ly += ey; rx += ex; ry += ey
+                    } else if tRaw > 1 {
+                        let ex = ux * (tRaw - 1.0) * spanEst, ey = uy * (tRaw - 1.0) * spanEst
+                        lx += ex; ly += ey; rx += ex; ry += ey
+                    }
+                    let cx = (lx + rx) * 0.5, cy = (ly + ry) * 0.5
+                    let hx = (rx - lx) * 0.5 * 1.4, hy = (ry - ly) * 0.5 * 1.4
+                    let leftPt = CGPoint(x: cx + hx * sign, y: cy + hy * sign)
+                    let rightPt = CGPoint(x: cx - hx * sign, y: cy - hy * sign)
+                    samples.append(StripMeshSample(left: leftPt, right: rightPt, xCoord: xCoord))
+                }
+                drawStripMeshPartTexture(in: ctx, tex: dlt, samples: samples, x0: uvLimb.x0, x1: uvLimb.x1)
+            }
+
+            // Seated-consistent paw cuff overlay AFTER arm marks (matches drawIdleFrontLeg cuff order!)
+            if dragLimbTex == nil && !isDazed && !skin.colorpoint && !limb.isBehindBody,
+               let armSpace = limb.armSpace, skin.partGradients[armSpace.rawValue] == nil,
+               pal.paws != pal.legs {
+                let cuffCols = [sc(pal.paws, 0.0, skin).cgColor, sc(pal.paws, skin).cgColor] as CFArray
+                if let cuffGrad = CGGradient(colorsSpace: cs, colors: cuffCols, locations: [0.74, 0.85]) {
+                    ctx.drawLinearGradient(cuffGrad, start: limb.root, end: limb.tip, options: [.drawsAfterEndLocation])
+                }
             }
             ctx.restoreGState()
 
@@ -8760,7 +9901,8 @@ enum CatRenderer {
             }
             ctx.setLineCap(.round)
         }
-        if !isDazed, let tipColor = pal.tailTip {
+        let dragTailTex = !isDazed ? skin.partTexture("tail") : nil
+        if dragTailTex == nil && !isDazed, let tipColor = pal.tailTip {
             // Tail tip = last 22% of the tail curve (de Casteljau split at t = 0.78, same as the idle tail tip).
             // A straight chord only touches the curve at the tip and cuts across the bend, so the colour ended up
             // outside the silhouette on the convex side and left fur showing on the inside.
@@ -8772,6 +9914,15 @@ enum CatRenderer {
             ctx.move(to: lerpPt(td, te, tipT))
             ctx.addCurve(to: tailTip, control1: te, control2: tq)
             ctx.strokePath()
+        }
+        if let dtt = dragTailTex {
+            let strokedTail = tailCurvePath.copy(strokingWithWidth: tailW, lineCap: .round, lineJoin: .round, miterLimit: 2)
+            ctx.saveGState()
+            ctx.addPath(strokedTail)
+            ctx.clip()
+            let curve = TailCurve(root: tailPivot, c1: tailC1, c2: tailC2, tip: tailTip, thickness: skin.shape.tailThickness)
+            drawTailPartTexture(in: ctx, tex: dtt, curve: curve, tStart: 0.0, tEnd: 1.0, tailThickness: skin.shape.tailThickness)
+            ctx.restoreGState()
         }
         ctx.restoreGState()
 
@@ -8948,6 +10099,48 @@ enum CatRenderer {
                 default: break
                 }
             }
+            let dragHeadTex = skin.partTexture("head")
+            if let dbt = skin.partTexture("body") {
+                ctx.saveGState()
+                // Shift body clip up 1.5pt under dragHeadSide when headTex is present so there is
+                // zero 0.5px anti-aliasing seam at the chin while never bleeding into the upper face.
+                if dragHeadTex != nil {
+                    ctx.translateBy(x: 0, y: -1.5)
+                    ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                    ctx.clip()
+                    ctx.translateBy(x: 0, y: 1.5)
+                } else {
+                    ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                    ctx.clip()
+                }
+                var bodySamples: [StripMeshSample] = []
+                let steps = 12
+                for i in 0...steps {
+                    let y = uvBody.y0 + (CGFloat(i) / CGFloat(steps)) * (uvBody.y1 - uvBody.y0)
+                    bodySamples.append(StripMeshSample(
+                        left: dragBodyMap(CGPoint(x: uvBody.x0, y: y)),
+                        right: dragBodyMap(CGPoint(x: uvBody.x1, y: y)),
+                        xCoord: y
+                    ))
+                }
+                drawStripMeshPartTexture(in: ctx, tex: dbt, samples: bodySamples, x0: uvBody.y0, x1: uvBody.y1, vertical: true)
+                ctx.restoreGState()
+            }
+            if let dht = dragHeadTex,
+               let warpedHead = warpHeadDomeCGImage(dht, dome: skin.headSurface == .dome,
+                                                      yawRad: physics.headYaw.value * KuroRig.yawPerUnit,
+                                                      pitchRad: physics.headPitch.value * KuroRig.pitchPerUnit) {
+                ctx.saveGState()
+                ctx.addPath(polyline(dragHeadSide, closed: true, map: headMap))
+                ctx.clip()
+                ctx.translateBy(x: headCenter.x, y: headCenter.y)
+                ctx.rotate(by: physics.headTilt.value)
+                if hs != 1 { ctx.scaleBy(x: hs, y: hs) }
+                drawFlippedImage(in: ctx, warpedHead, rect: CGRect(x: headWarpX0, y: headWarpY0,
+                                                                   width: headWarpX1 - headWarpX0,
+                                                                   height: headWarpY1 - headWarpY0))
+                ctx.restoreGState()
+            }
             ctx.restoreGState()
 
             if !isBlackRim {
@@ -8959,17 +10152,19 @@ enum CatRenderer {
                 ctx.restoreGState()
             }
 
-            // Subtle soft chin shadow curve (gentle depth cue without cutting a hard ring through solid coats)
-            ctx.saveGState()
-            ctx.setStrokeColor(isBlackRim
-                ? NSColor(calibratedWhite: 1.0, alpha: 0.16).cgColor
-                : (pal.outline.map { sc($0, 0.45, skin).cgColor } ?? NSColor(calibratedRed: 0.18, green: 0.15, blue: 0.12, alpha: 0.16).cgColor))
-            ctx.setLineWidth(isBlackRim ? 1.05 : 1.0)
-            ctx.move(to: CGPoint(x: headCenter.x - cheekHalfW * 0.56, y: headCenter.y + chinY - 2.5 * hs))
-            ctx.addQuadCurve(to: CGPoint(x: headCenter.x + cheekHalfW * 0.56, y: headCenter.y + chinY - 2.5 * hs),
-                             control: CGPoint(x: headCenter.x, y: headCenter.y + chinY + 3.5 * hs))
-            ctx.strokePath()
-            ctx.restoreGState()
+            // Subtle soft chin shadow curve (only when no custom head pixel texture is painted, to avoid a double-chin seam)
+            if dragHeadTex == nil {
+                ctx.saveGState()
+                ctx.setStrokeColor(isBlackRim
+                    ? NSColor(calibratedWhite: 1.0, alpha: 0.16).cgColor
+                    : (pal.outline.map { sc($0, 0.45, skin).cgColor } ?? NSColor(calibratedRed: 0.18, green: 0.15, blue: 0.12, alpha: 0.16).cgColor))
+                ctx.setLineWidth(isBlackRim ? 1.05 : 1.0)
+                ctx.move(to: CGPoint(x: headCenter.x - cheekHalfW * 0.56, y: headCenter.y + chinY - 2.5 * hs))
+                ctx.addQuadCurve(to: CGPoint(x: headCenter.x + cheekHalfW * 0.56, y: headCenter.y + chinY - 2.5 * hs),
+                                 control: CGPoint(x: headCenter.x, y: headCenter.y + chinY + 3.5 * hs))
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
         }
 
         // 5. Native KuroCat Face Features (normal authentic almond eyes — no round bug-eyes!)

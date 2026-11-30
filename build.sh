@@ -14,6 +14,10 @@ mkdir -p "$MACOS_DIR" "$RES_DIR"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS/Info.plist"
 mkdir -p "$RES_DIR/Doraemon"
 cp "$ROOT/Resources/Doraemon/"*.png "$RES_DIR/Doraemon/"
+# Localized Info.plist strings (permission prompt text) for zh-Hans / en / ru.
+for lproj in "$ROOT"/Resources/*.lproj; do
+    [ -d "$lproj" ] && cp -R "$lproj" "$RES_DIR/"
+done
 
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
     cp "$ROOT/Resources/AppIcon.icns" "$RES_DIR/AppIcon.icns"
@@ -111,7 +115,9 @@ COMMON_FLAGS=(
     -framework QuartzCore
     -framework IOKit
     -framework CoreAudio
+    -framework GameController
     -framework ApplicationServices
+    -framework Carbon
 )
 
 TMP_BIN_DIR="$(mktemp -d)"

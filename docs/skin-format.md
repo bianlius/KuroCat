@@ -1,5 +1,7 @@
 # `.kurocat` 皮肤格式 · formatVersion 1 / 2
 
+[English](skin-format.en.md) | **中文** | [Русский](skin-format.ru.md)
+
 KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘、眼睛会眨），所以皮肤不是贴图，而是一份**数据**：
 部位颜色 + 曲线分区 + 矢量花纹 + 体型参数 + 跟随部位的贴纸。三端（macOS / Windows / Linux）用同一份
 数据、各自的原生渲染器画出来；皮肤工坊网页（M1）产出的也正是这个格式。
@@ -8,7 +10,7 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
 - 解析规则（三端一致）：
   - **数字会被夹到合法范围**（例如 `bodyWidth: 9` 按 `1.35` 处理）；
   - **未知字段一律忽略**（方便以后加字段，旧版本照样能读）；
-  - **类型错误、颜色写错、缺必填项、JSON 语法错误 → 整个文件拒绝导入**，并给出中文原因；
+  - **类型错误、颜色写错、缺必填项、JSON 语法错误 → 整个文件拒绝导入**，并用当前界面语言给出原因；
   - `formatVersion` 大于本版本支持的值 → 拒绝，提示“请先升级 KuroCat”；`minAppVersion` 比正在运行的 KuroCat 新 → 同样拒绝并提示升级（1.5.3 起，见 §1.1）。
 - 参考实现：`shared/SkinSpec.hpp`（C++，Windows/Linux）、`Sources/CatPhysics.swift` 末尾的 `SkinSpec`（macOS）、
   `KuroCat-Workshop/spec.js`（网页；`homepage/pet/spec.js` 是它的原样拷贝，用 `scripts/sync-web-spec.sh` 同步）。
@@ -35,6 +37,8 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
 | `partGradients` | 对象 |  | 按部位的渐变底色，键为 `body` / `head` / `tail` / `leftArm` / `rightArm` / `hindLeg`，值为 `{ "from": "#…", "to": "#…", "angle": 0, "stop": 0.5 }`（`from`/`to` 也可写 `start`/`end`；`angle` −360…360 度；`stop` 0.1…0.9 是中点位置） |
 | `renderStyle` | 字符串 |  | 整只猫换成特殊造型：`"douni"`（小豆泥）、`"dazed"`（呆猫）、`"beagle"`（比格）；其他值按普通小猫画。网页另有 `"damiao"`、`"naimi"` 两种，**桌宠还不支持**，导入后显示成普通小猫 |
 | `typingStyle` | 字符串 |  | 打字动作：`"douni"` 为小豆泥式拍键盘，缺省为普通 |
+| `partTextures` | 对象 |  | **1.6.0+** 透明纸部位贴图（base64 PNG，≤ 512×512、≤ 512 KB），键为 `head` / `body` / `leftEar` / `rightEar` / `leftArm` / `rightArm` / `hindLeg` / `tail` / `leftIris` / `rightIris` / `leftHindPaw` / `rightHindPaw` |
+| `partTextureOptions` | 对象 |  | **1.6.0+** `{ "hideDefaultPupil": bool, "hideDefaultNose": bool, "hideDefaultMouth": bool }`，用于隐藏默认瞳孔或把鼻嘴合进 `head` 贴图后隐藏默认矢量鼻嘴 |
 | `preview` | 字符串 |  | base64 PNG 预览图（≤ 512 KB），给网页/图库用，桌宠本身不显示 |
 
 颜色一律写成 `"#RRGGBB"` 或 `"#RRGGBBAA"`（AA 为不透明度，`FF` = 不透明）。
@@ -56,6 +60,7 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
   | 1.4.8 | 花纹笔刷 `brush`（`soft` / `airbrush` / `smudge`）与 `softness` |
   | 1.5.0 | `renderStyle: "beagle"` |
   | 1.5.3 | 超过 256 条 `marks`（上限 1024） |
+  | 1.6.0 | `partTextures`（12 部位透明像素贴图）、`partTextureOptions` |
 
   体型参数只有**偏离缺省值**时才算“用到”；颜色只有和它的后备色（如 `hindLeg` 之于 `legs`）不同才算。
 - `minAppVersion` 高于 1.5.2 时写 `formatVersion: 2`，否则写 `1`。1.5.2 及更早只认 1，所以会直接提示升级；
@@ -259,7 +264,7 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
   - Windows：`%APPDATA%\KuroCat\skins\`
   - Linux：`$XDG_DATA_HOME/kurocat/skins/`（缺省 `~/.local/share/kurocat/skins/`）
 - 导入的皮肤列在「猫咪皮肤」子菜单里，可在「删除皮肤」里删除；选择会被记住（配置项 `customSkin`），文件丢失时自动回到内置毛色。
-- 校验失败时给出中文原因，例如：`palette.nose 颜色格式应为 #RRGGBB 或 #RRGGBBAA，现在是 "pink"`——
+- 校验失败时用当前界面语言给出原因，例如：`palette.nose 颜色格式应为 #RRGGBB 或 #RRGGBBAA，现在是 "pink"`——
   换装间开着时显示在窗口里的红色状态行，直接拖到小猫身上时弹出对话框；成功时显示绿色的「✓ 已换上「…」」。
 
 ## 9. 内置毛色与模板
