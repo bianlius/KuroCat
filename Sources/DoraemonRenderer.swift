@@ -6,6 +6,7 @@ struct DoraemonRenderer {
     private let head: CGImage
     private let body: CGImage
     private let collar: CGImage
+    private let bell: CGImage
     private let hand: CGImage
     private let rightFoot: CGImage
     private let shoulderMask: CGImage
@@ -19,9 +20,11 @@ struct DoraemonRenderer {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary)
         }
-        guard let head = image("head"), let body = image("body"), let collar = image("collar"), let hand = image("hand"),
-              let rightFoot = image("foot-right"), let shoulderMask = image("shoulder-mask") else { return nil }
-        return DoraemonRenderer(head: head, body: body, collar: collar, hand: hand, rightFoot: rightFoot, shoulderMask: shoulderMask)
+        guard let head = image("head"), let body = image("body"), let collar = image("collar"), let bell = image("bell"),
+              let hand = image("hand"), let rightFoot = image("foot-right"), let shoulderMask = image("shoulder-mask")
+        else { return nil }
+        return DoraemonRenderer(head: head, body: body, collar: collar, bell: bell, hand: hand,
+                               rightFoot: rightFoot, shoulderMask: shoulderMask)
     }()
 
     private static let ink = CGColor(srgbRed: 0.044, green: 0.067, blue: 0.085, alpha: 1)
@@ -31,16 +34,17 @@ struct DoraemonRenderer {
     private static let coatBlue = CGColor(srgbRed: 0, green: 159.0/255, blue: 222.0/255, alpha: 1)
     private static let handCenter = CGPoint(x: 99, y: 107.2)
     private static let bodyScale: CGFloat = 1.6
-    private static let figureArtwork = CGAffineTransform(translationX: 64, y: 128)
+    static let figureArtwork = CGAffineTransform(translationX: 64, y: 128)
         .scaledBy(x: 1.12, y: 1.12)
         .translatedBy(x: -64, y: -128)
     private static let shoulderMaskTransform = figureArtwork.translatedBy(x: 0, y: 128).scaledBy(x: 1, y: -1)
     private static let shoulderMaskBounds = CGRect(x: -64, y: -64, width: 256, height: 256)
     static let scruffGrip = CGPoint(x: KuroRig.seatX, y: KuroRig.doraemonCanvasGripY)
 
-    private struct Pose {
+    struct Pose {
         let body: CGAffineTransform
         let head: CGAffineTransform
+        let face: FaceSurface
         let torso: CGAffineTransform
         let drag: CharacterDragPose
 
@@ -54,17 +58,45 @@ struct DoraemonRenderer {
                 .translatedBy(x: -64, y: -128)
 
             let yaw = physics.headYaw.value
+            let pitch = physics.headPitch.value
+            let turn = CharacterHeadTurn(yaw: yaw, pitch: pitch, lift: drag.lift)
+            let pivot = CGPoint(x: 64, y: KuroRig.doraemonHeadPivotY)
             let breath = sin(physics.time * 2.1) * 0.55
-            head = CGAffineTransform(translationX: 64 + yaw * 1.4,
-                                     y: 78 + physics.headPitch.value * 0.85 + breath)
-                .rotated(by: physics.headTilt.value * 0.45)
-                .translatedBy(x: -64, y: -78)
+            let downward = min(1, max(0, pitch))
+            let pitchDepth = KuroRig.doraemonHeadPitchDepth
+                + downward * (KuroRig.doraemonHeadDownPitchDepth - KuroRig.doraemonHeadPitchDepth)
+            let shell = turn.offset(depthX: KuroRig.doraemonHeadYawDepth, depthY: pitchDepth)
+            torso = drag.torso(shoulderY: KuroRig.doraemonTorsoPivotY)
+            let collarY = KuroRig.doraemonCollarCenterY
+            let collar = CGPoint(x: pivot.x, y: collarY).applying(figureArtwork)
+            let stretchedCollarY = collarY + (collar.applying(torso).y - collar.y) / figureArtwork.d
+            let tilt = physics.headTilt.value * 0.45
+            let chinDrop = (KuroRig.doraemonChinCenterY - pivot.y) * cos(tilt)
+            let contactWidth = KuroRig.doraemonNeckContactHalfWidth + abs(shell.x)
+            // Reserve overlap along the collar even when one side of the tilted chin rises.
+            let minHeadY = stretchedCollarY + KuroRig.doraemonNeckMinOverlap
+                + abs(sin(tilt)) * contactWidth - chinDrop
+            let desiredY = pivot.y + pitch * 0.85 + breath + shell.y
+            let riseRoom = pivot.y - minHeadY
+            // Ease into the neck's travel limit so the head doesn't stop abruptly during a pitch.
+            let headY = desiredY < pivot.y && riseRoom > 0
+                ? pivot.y + riseRoom * tanh((desiredY - pivot.y) / riseRoom)
+                : max(desiredY, minHeadY)
+            // Fade the tuck at the ends of the nod and as the chin approaches the bell.
+            let seatRoom = stretchedCollarY + KuroRig.doraemonNeckMaxSeatOverlap - (headY + chinDrop)
+            let maxSeat = KuroRig.doraemonHeadSeatOffset
+            let clearance = min(1, max(0, seatRoom / (2 * maxSeat)))
+            let headSeat = maxSeat * max(0, 1 - pitch * pitch)
+                * clearance * clearance * (3 - 2 * clearance)
+            head = CGAffineTransform(translationX: pivot.x + shell.x, y: headY + headSeat)
+                .rotated(by: tilt)
+                .translatedBy(x: -pivot.x, y: -pivot.y)
+            face = FaceSurface(yaw: yaw, pitch: pitch, lift: drag.lift)
             let grip = CGPoint(x: 64, y: KuroRig.doraemonArtGripY).applying(head).applying(figureArtwork)
             body = drag.hangingBody(seated, localGrip: grip, canvasGrip: scruffGrip)
-            torso = drag.torso(shoulderY: 86)
         }
 
-        func wrists(_ physics: CatPhysics) -> (left: Wrist, right: Wrist) {
+        fileprivate func wrists(_ physics: CatPhysics) -> (left: Wrist, right: Wrist) {
             let toSprite = body.inverted()
             let left = wristPose(paw: physics.leftPaw.point, rest: CatPhysics.leftPawRest,
                                  idleHand: CGPoint(x: 27.5, y: 98.1), toSprite: toSprite)
@@ -79,7 +111,7 @@ struct DoraemonRenderer {
         }
     }
 
-    private typealias Wrist = (point: CGPoint, reach: CGFloat)
+    fileprivate typealias Wrist = (point: CGPoint, reach: CGFloat)
 
     static func dragHands(_ physics: CatPhysics) -> (left: CGPoint, right: CGPoint) {
         let pose = Pose(physics)
@@ -97,20 +129,19 @@ struct DoraemonRenderer {
         return nil
     }
 
-    func draw(in ctx: CGContext, physics: CatPhysics, eyeColor: CGColor, keyboardDeck: CGPath,
+    func draw(in ctx: CGContext, physics: CatPhysics, eyeColor: CGColor, alwaysHunt: Bool, keyboardDeck: CGPath,
               drawHeldPointer: (() -> Void)? = nil) {
         let pose = Pose(physics)
-        let toSprite = pose.body.inverted()
+        let behindKeyboard = CGMutablePath()
+        behindKeyboard.addRect(CGRect(origin: .zero, size: CatPhysics.canvasSize))
+        behindKeyboard.addPath(keyboardDeck)
 
         ctx.saveGState()
         ctx.saveGState()
         ctx.interpolationQuality = .high
-        ctx.concatenate(pose.body)
-        let visibleBody = CGMutablePath()
-        visibleBody.addRect(CGRect(origin: .zero, size: CatPhysics.canvasSize), transform: toSprite)
-        visibleBody.addPath(keyboardDeck, transform: toSprite)
-        ctx.addPath(visibleBody)
+        ctx.addPath(behindKeyboard)
         ctx.clip(using: .evenOdd)
+        ctx.concatenate(pose.body)
         ctx.concatenate(pose.torso)
         ctx.concatenate(Self.figureArtwork)
         drawSprite(body, in: ctx)
@@ -121,6 +152,7 @@ struct DoraemonRenderer {
         // Run the scene callback in canvas space before entering the arm transform.
         drawHeldPointer?()
         ctx.interpolationQuality = .high
+        ctx.saveGState()
         ctx.concatenate(pose.body)
         let (leftHand, rightHand) = pose.wrists(physics)
         drawSleeve(in: ctx, wrist: leftHand.point, reach: leftHand.reach, lift: pose.drag.lift, isLeft: true)
@@ -128,20 +160,26 @@ struct DoraemonRenderer {
         drawHand(in: ctx, at: leftHand.point)
         drawHand(in: ctx, at: rightHand.point)
 
-        // The hanging sleeves reach under the collar in front of the carried keyboard.
-        // Restore the collar above their roots so the arms join the neck cleanly.
-        if pose.drag.lift > 0 {
-            ctx.saveGState()
-            ctx.concatenate(pose.torso)
-            ctx.concatenate(Self.figureArtwork)
-            drawSprite(collar, in: ctx)
-            ctx.restoreGState()
-        }
+        // Cover the sleeve roots with the band, then draw the chin over it.
+        ctx.saveGState()
+        ctx.concatenate(pose.torso)
+        ctx.concatenate(Self.figureArtwork)
+        drawSprite(collar, in: ctx)
+        ctx.restoreGState()
 
         ctx.concatenate(Self.figureArtwork)
         ctx.concatenate(pose.head)
         drawSprite(head, in: ctx)
-        drawEyes(in: ctx, physics: physics, tint: eyeColor)
+        drawFace(in: ctx, surface: pose.face, physics: physics, tint: eyeColor, alwaysHunt: alwaysHunt)
+        ctx.restoreGState()
+
+        // Draw the bell on top of the band, with the same keyboard cutout as the torso.
+        ctx.addPath(behindKeyboard)
+        ctx.clip(using: .evenOdd)
+        ctx.concatenate(pose.body)
+        ctx.concatenate(pose.torso)
+        ctx.concatenate(Self.figureArtwork)
+        drawSprite(bell, in: ctx)
         ctx.restoreGState()
     }
 
@@ -242,39 +280,168 @@ struct DoraemonRenderer {
         ctx.restoreGState()
     }
 
-    private func drawEyes(in ctx: CGContext, physics: CatPhysics, tint: CGColor) {
+    struct FaceSurface {
+        private let downward: CGFloat
+        private let turn: CharacterHeadTurn
+
+        init(yaw: CGFloat, pitch: CGFloat, lift: CGFloat) {
+            downward = min(1, max(0, pitch))
+            let pitchGain = KuroRig.doraemonFacePitchGain
+                + downward * (KuroRig.doraemonFaceDownPitchGain - KuroRig.doraemonFacePitchGain)
+            turn = CharacterHeadTurn(yaw: yaw * KuroRig.doraemonFaceYawGain,
+                                     pitch: pitch * pitchGain, lift: lift)
+        }
+
+        func project(_ point: CGPoint) -> CGPoint {
+            let x = point.x - KuroRig.doraemonFaceCenterX
+            let y = point.y - KuroRig.doraemonFaceCenterY
+            let u = x / KuroRig.doraemonFaceRadiusX, v = y / KuroRig.doraemonFaceRadiusY
+            let depth = KuroRig.doraemonFaceDepth * sqrt(max(0, 1 - u * u - v * v))
+            // Move the pitch pivot forward on a nod so the mouth clears the collar.
+            let shift = turn.anchorOffset(CGPoint(x: x, y: y),
+                                          depth: depth - downward * KuroRig.doraemonFaceDownPivotDepth)
+            return CGPoint(x: point.x + shift.x, y: point.y + shift.y)
+        }
+
+        func path(_ nodes: [(op: Character, points: [CGFloat])]) -> CGPath {
+            let result = CGMutablePath()
+            var current = CGPoint.zero
+            for (op, points) in nodes {
+                switch op {
+                case "M":
+                    current = CGPoint(x: points[0], y: points[1])
+                    result.move(to: project(current))
+                case "L":
+                    let end = CGPoint(x: points[0], y: points[1])
+                    for step in 1...8 {
+                        let t = CGFloat(step) / 8
+                        result.addLine(to: project(CGPoint(x: current.x + (end.x - current.x) * t,
+                                                            y: current.y + (end.y - current.y) * t)))
+                    }
+                    current = end
+                case "Q":
+                    let control = CGPoint(x: points[0], y: points[1])
+                    let end = CGPoint(x: points[2], y: points[3])
+                    for step in 1...16 {
+                        let t = CGFloat(step) / 16, u = 1 - t
+                        result.addLine(to: project(CGPoint(x: u * u * current.x + 2 * u * t * control.x + t * t * end.x,
+                                                            y: u * u * current.y + 2 * u * t * control.y + t * t * end.y)))
+                    }
+                    current = end
+                case "C":
+                    let end = CGPoint(x: points[4], y: points[5])
+                    for step in 1...16 {
+                        let t = CGFloat(step) / 16, u = 1 - t
+                        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+                        let x = a * current.x + b * points[0] + c * points[2] + d * end.x
+                        let y = a * current.y + b * points[1] + c * points[3] + d * end.y
+                        result.addLine(to: project(CGPoint(x: x, y: y)))
+                    }
+                    current = end
+                default:
+                    result.closeSubpath()
+                }
+            }
+            return result
+        }
+
+        func ellipse(_ rect: CGRect) -> CGPath {
+            let path = CGMutablePath()
+            for step in 0..<32 {
+                let angle = CGFloat(step) * .pi / 16
+                let point = project(CGPoint(x: rect.midX + cos(angle) * rect.width / 2,
+                                            y: rect.midY + sin(angle) * rect.height / 2))
+                if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+            path.closeSubpath()
+            return path
+        }
+    }
+
+    private static let faceClip: (shell: CGPath, outlineCutout: CGPath) = {
+        let shell = FaceSurface(yaw: 0, pitch: 0, lift: 0).path(KuroRig.doraemonFaceShell)
+        // The fill overlaps the inner antialiasing of the ink and hides the blue seam.
+        let edge = shell.copy(strokingWithWidth: 2 * KuroRig.doraemonFaceClipInset,
+                              lineCap: .round, lineJoin: .round, miterLimit: 1)
+        let clip = CGMutablePath()
+        clip.addPath(shell)
+        clip.addPath(edge)
+        return (shell, clip)
+    }()
+    private static let faceWhite = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    private static let faceEdge = CGColor(srgbRed: 0.85, green: 0.92, blue: 0.96, alpha: 1)
+    private static let faceLight = CGGradient(colorsSpace: nil, colors: [faceWhite, faceEdge] as CFArray,
+                                             locations: [0.37, 1])!
+    private static let noseRed = CGColor(srgbRed: 0.88, green: 0.11, blue: 0.15, alpha: 1)
+
+    private func drawFace(in ctx: CGContext, surface: FaceSurface, physics: CatPhysics, tint: CGColor,
+                          alwaysHunt: Bool) {
+        func paint(_ path: CGPath, fill: CGColor? = nil, line: CGFloat) {
+            ctx.setStrokeColor(Self.ink)
+            ctx.setLineWidth(line)
+            ctx.addPath(path)
+            if let fill {
+                ctx.setFillColor(fill)
+                ctx.drawPath(using: .fillStroke)
+            } else {
+                ctx.strokePath()
+            }
+        }
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        // The white face extends past the chin so the head outline supplies its lower edge.
+        ctx.addPath(Self.faceClip.shell); ctx.clip()
+        ctx.addPath(Self.faceClip.outlineCutout); ctx.clip(using: .evenOdd)
+        let mask = surface.path(KuroRig.doraemonFaceMask)
+        ctx.saveGState()
+        ctx.addPath(mask); ctx.clip()
+        let light = surface.project(CGPoint(x: 59, y: 48))
+        ctx.drawRadialGradient(Self.faceLight, startCenter: light, startRadius: 0,
+                               endCenter: light, endRadius: 36, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+        paint(mask, line: 1.2)
+
+        for x: CGFloat in [47.8, 64] {
+            paint(surface.ellipse(CGRect(x: x, y: 23.4, width: 16.2, height: 21)), fill: Self.faceWhite, line: 1.1)
+        }
+        paint(surface.path(KuroRig.doraemonFaceFeatures), line: 1.35)
+        paint(surface.ellipse(CGRect(x: 58.4, y: 39.3, width: 11.2, height: 10.7)), fill: Self.noseRed, line: 1.25)
+        ctx.setFillColor(Self.faceWhite)
+        ctx.addPath(surface.ellipse(CGRect(x: 60.7, y: 41, width: 2.8, height: 2.5)))
+        ctx.fillPath()
+
         let closure = physics.effectiveEyeClosure
-        let hunt = min(1, max(0, physics.huntIntensity.value))
+        let hunt = alwaysHunt ? min(1, max(0, physics.huntIntensity.value)) : 0
         let gaze = physics.eyeGaze.point
         for side: CGFloat in [-1, 1] {
             let center = CGPoint(x: 64 + side * 8.1, y: 34.4)
-            ctx.setFillColor(Self.ink)
             if closure >= 0.62 {
-                ctx.setStrokeColor(Self.ink)
-                ctx.setLineWidth(1.6)
-                ctx.setLineCap(.round)
-                ctx.move(to: CGPoint(x: center.x - 4, y: center.y + 2))
-                ctx.addQuadCurve(to: CGPoint(x: center.x + 4, y: center.y + 2),
-                                 control: CGPoint(x: center.x, y: center.y - (physics.isHappyClosedEyes ? 3 : 0)))
-                ctx.strokePath()
+                let lid = surface.path([("M", [center.x - 4, center.y + 2]),
+                                        ("Q", [center.x, center.y - (physics.isHappyClosedEyes ? 3 : 0),
+                                               center.x + 4, center.y + 2])])
+                paint(lid, line: 1.6)
             } else {
-                let x = center.x - side * 1.0 + gaze.x * 2.4
+                let x = center.x - side + gaze.x * 2.4
                 let y = center.y + 1.4 + gaze.y * 2.4
                 let w = (2.1 + hunt * 1.8) * physics.pupilScale.value
                 let h = (3.1 + hunt * 0.8) * (1 - closure)
                 let pupil = CGRect(x: x - w, y: y - h, width: w * 2, height: h * 2)
                 ctx.saveGState()
-                ctx.addEllipse(in: CGRect(x: center.x - 7.3, y: center.y - 8.7, width: 14.6, height: 16.5))
+                ctx.addPath(surface.ellipse(CGRect(x: center.x - 7.3, y: center.y - 8.7, width: 14.6, height: 16.5)))
                 ctx.clip()
                 if hunt > 0.01 {
                     ctx.setFillColor(tint.copy(alpha: hunt * 0.85) ?? tint)
-                    ctx.fillEllipse(in: pupil.insetBy(dx: -1.1, dy: -1.1))
-                    ctx.setFillColor(Self.ink)
+                    ctx.addPath(surface.ellipse(pupil.insetBy(dx: -1.1, dy: -1.1)))
+                    ctx.fillPath()
                 }
-                ctx.fillEllipse(in: pupil)
+                ctx.setFillColor(Self.ink)
+                ctx.addPath(surface.ellipse(pupil))
+                ctx.fillPath()
                 ctx.restoreGState()
             }
         }
+        ctx.restoreGState()
     }
 
     private func drawSprite(_ image: CGImage, in ctx: CGContext, offset: CGPoint = .zero) {

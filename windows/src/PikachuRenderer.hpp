@@ -2,6 +2,7 @@
 
 #include "CatPhysics.hpp"
 #include "CharacterDragPose.hpp"
+#include "../../shared/CharacterHeadTurn.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -70,6 +71,7 @@ class PikachuRenderer {
 
     struct Pose {
         Matrix body, head, leftEar, rightEar;
+        Pt faceOffset;
         CharacterDragPose drag;
 
         explicit Pose(const CatPhysics& physics) : drag(physics) {
@@ -82,18 +84,28 @@ class PikachuRenderer {
             body.Scale(ArtworkScale, ArtworkScale * squash);
             body.Translate(-96, -207);
 
-            head.Translate(96 + physics.headYaw.value * 1.8f,
-                           94 + physics.headPitch.value * 1.1f + physics.breathingOffset() * 0.3f);
+            const float yaw = physics.headYaw.value, pitch = physics.headPitch.value;
+            const CharacterHeadTurn turn(yaw, pitch, drag.lift);
+            const auto shell = turn.offset(kurorig::PikachuHeadDepth, kurorig::PikachuHeadDepth);
+            head.Translate(96 + yaw * 1.8f + shell.x, 94 + pitch * 1.1f + physics.breathingOffset() * 0.3f + shell.y);
             head.Rotate(physics.headTilt.value * 0.4f * (1 - drag.lift * 0.75f) * RadToDeg);
             head.Translate(-96, -94);
+            const auto offset = turn.offset(kurorig::PikachuFaceDepthX, kurorig::PikachuFaceDepthY);
+            faceOffset = {yaw * 2.8f + offset.x, pitch * 1.6f + offset.y};
 
             const float earAngle = -clamp01(physics.earFold.value) * 0.18f + std::sin(physics.time * 3.1f) * 0.012f;
-            leftEar.Translate(59, 58);
+            const float earSpread = kurorig::PikachuEarRootSpread;
+            const float earY = kurorig::PikachuEarRootY;
+            leftEar.Translate(96 - earSpread, earY);
             leftEar.Rotate(earAngle * RadToDeg);
-            leftEar.Translate(-59, -58);
+            leftEar.Translate(earSpread - 96, -earY);
             Matrix mirror{-1, 0, 0, 1, 192, 0};
             rightEar.Multiply(&leftEar);
             rightEar.Multiply(&mirror, Gdiplus::MatrixOrderAppend);
+            const auto leftShift = turn.anchorOffset(-earSpread, earY - 94, kurorig::PikachuEarDepth);
+            const auto rightShift = turn.anchorOffset(earSpread, earY - 94, kurorig::PikachuEarDepth);
+            leftEar.Translate(leftShift.x, leftShift.y, Gdiplus::MatrixOrderAppend);
+            rightEar.Translate(rightShift.x, rightShift.y, Gdiplus::MatrixOrderAppend);
 
             const Pt grip = transformed({96, kurorig::PikachuArtGripY}, head);
             drag.suspend(body, grip, ScruffGrip, 0.12f);
@@ -254,7 +266,7 @@ public:
         drawEar(g, pose.leftEar, leftEar);
         drawEar(g, pose.rightEar, rightEar);
         fill(g, head.path, Color(HeadHighlight), Color(Yellow), 44, 140);
-        drawFace(g, physics, eyeColor);
+        drawFace(g, physics, eyeColor, pose.faceOffset);
         g.SetClip(&leftEar, Gdiplus::CombineModeExclude);
         g.SetClip(&rightEar, Gdiplus::CombineModeExclude);
         stroke(g, head.path);
@@ -449,12 +461,10 @@ private:
         stroke(g, outline);
     }
 
-    void drawFace(Graphics& g, const CatPhysics& physics, Color eyeColor) const {
-        const float faceX = physics.headYaw.value * 2.8f;
-        const float faceY = physics.headPitch.value * 1.6f;
+    void drawFace(Graphics& g, const CatPhysics& physics, Color eyeColor, Pt offset) const {
         const auto clip = g.Save();
         g.SetClip(&head.path, Gdiplus::CombineModeIntersect);
-        g.TranslateTransform(faceX, faceY);
+        g.TranslateTransform(offset.x, offset.y);
         for (const float side : {-1.0f, 1.0f}) {
             const auto cheekState = g.Save();
             g.TranslateTransform(96 + side * 42, 113);
@@ -468,7 +478,7 @@ private:
         g.Restore(clip);
 
         const auto face = g.Save();
-        g.TranslateTransform(faceX, faceY);
+        g.TranslateTransform(offset.x, offset.y);
         for (const float side : {-1.0f, 1.0f}) {
             drawEye(g, {96 + side * 25.5f, 88.5f}, physics, eyeColor);
         }

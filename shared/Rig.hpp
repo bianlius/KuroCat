@@ -32,6 +32,28 @@ constexpr float DoraemonWristY = 121.0f;
 constexpr float DoraemonKeyboardGripU = 0.73f;
 constexpr float DoraemonKeyboardWristY = 111.0f;
 constexpr float DoraemonSleeveRootOverlap = 6.5f;
+constexpr float DoraemonHeadPivotY = 78.0f;
+constexpr float DoraemonHeadYawDepth = 3.0f;
+constexpr float DoraemonHeadPitchDepth = 6.0f;
+constexpr float DoraemonHeadDownPitchDepth = 2.8f;
+constexpr float DoraemonHeadInkWidth = 1.65f;
+constexpr float DoraemonTorsoPivotY = 86.0f;
+constexpr float DoraemonChinCenterY = 79.75f;
+constexpr float DoraemonCollarCenterY = 78.45f;
+constexpr float DoraemonNeckContactHalfWidth = 6.0f;
+constexpr float DoraemonNeckMinOverlap = 0.95f;
+constexpr float DoraemonHeadSeatOffset = 0.7f;
+constexpr float DoraemonNeckMaxSeatOverlap = 2.55f;
+constexpr float DoraemonFaceClipInset = 0.55f;
+constexpr float DoraemonFaceCenterX = 64.0f;
+constexpr float DoraemonFaceCenterY = 45.0f;
+constexpr float DoraemonFaceRadiusX = 46.0f;
+constexpr float DoraemonFaceRadiusY = 42.0f;
+constexpr float DoraemonFaceDepth = 25.0f;
+constexpr float DoraemonFaceYawGain = 0.76f;
+constexpr float DoraemonFacePitchGain = 0.49f;
+constexpr float DoraemonFaceDownPitchGain = 0.94f;
+constexpr float DoraemonFaceDownPivotDepth = 4.5f;
 constexpr float PikachuArtGripY = 50.0f;
 constexpr float PikachuCanvasGripY = 69.0f;
 constexpr float PikachuWristSpread = 25.0f;
@@ -39,6 +61,12 @@ constexpr float PikachuWristY = 216.0f;
 constexpr float PikachuKeyboardGripU = 0.54f;
 constexpr float PikachuKeyboardWristY = 200.0f;
 constexpr float PikachuTailLiftScale = 1.0f;
+constexpr float PikachuHeadDepth = 7.0f;
+constexpr float PikachuFaceDepthX = 12.0f;
+constexpr float PikachuFaceDepthY = 9.0f;
+constexpr float PikachuEarRootSpread = 37.0f;
+constexpr float PikachuEarRootY = 58.0f;
+constexpr float PikachuEarDepth = -10.0f;
 constexpr float GengarScale = 1.13f;
 constexpr float GengarArtCenterX = 100.0f;
 constexpr float GengarArtSeatY = 190.0f;
@@ -84,6 +112,7 @@ constexpr float GengarKeyboardArmShadeDepth = 46.0f;
 constexpr float GengarTypingShoulderFadeY = 89.0f;
 constexpr float GengarTypingShoulderFadeDepth = 36.0f;
 constexpr float GengarFaceCenterY = 86.0f;
+constexpr float GengarHeadDepth = 18.0f;
 constexpr float GengarHeadHitY = 120.0f;
 constexpr float GengarArmLeftLightWidth = 3.0f;
 constexpr float GengarArmRightShadowWidth = 8.0f;
@@ -159,6 +188,46 @@ constexpr GamepadShape GamepadShapes[] = {
     {0xA3AABD, false, 3, 1, {{4, {45.3f, 6.4f, 1.7f, 1.7f}}}},
     {0xA0A7BD, false, 4, 1, {{4, {-47.0f, 6.4f, 1.7f, 1.7f}}}},
     {0xA0A7BD, false, 4, 1, {{4, {45.3f, 6.4f, 1.7f, 1.7f}}}},
+};
+
+struct DoraemonFaceNode { char op; float points[6]; };
+constexpr DoraemonFaceNode DoraemonFaceShell[] = {
+    {'M', {64.0f, 12.5f}},
+    {'C', {87.1f, 12.5f, 102.6f, 25.6f, 102.6f, 47.0f}},
+    {'C', {102.6f, 61.1f, 96.0f, 72.0f, 86.6f, 77.8f}},
+    {'Q', {64.0f, 81.7f, 41.4f, 77.8f}},
+    {'C', {32.0f, 72.0f, 25.4f, 61.1f, 25.4f, 47.0f}},
+    {'C', {25.4f, 25.6f, 40.9f, 12.5f, 64.0f, 12.5f}},
+    {'Z', {}},
+};
+constexpr DoraemonFaceNode DoraemonFaceMask[] = {
+    {'M', {64.0f, 38.3f}},
+    {'C', {81.1f, 33.8f, 96.2f, 42.4f, 96.2f, 53.7f}},
+    {'C', {96.2f, 63.1f, 92.8f, 70.3f, 86.9f, 75.8f}},
+    {'C', {83.7f, 78.8f, 79.9f, 83.8f, 79.4f, 88.0f}},
+    {'L', {48.6f, 88.0f}},
+    {'C', {48.1f, 83.8f, 44.3f, 78.8f, 41.1f, 75.8f}},
+    {'C', {35.2f, 70.3f, 31.8f, 63.1f, 31.8f, 53.7f}},
+    {'C', {31.8f, 42.4f, 46.9f, 33.8f, 64.0f, 38.3f}},
+    {'Z', {}},
+};
+constexpr DoraemonFaceNode DoraemonFaceFeatures[] = {
+    {'M', {41.0f, 61.1f}},
+    {'C', {53.0f, 74.2f, 75.0f, 74.2f, 87.0f, 61.1f}},
+    {'M', {64.0f, 47.0f}},
+    {'L', {64.0f, 70.9f}},
+    {'M', {55.0f, 48.7f}},
+    {'L', {38.0f, 44.5f}},
+    {'M', {55.0f, 52.8f}},
+    {'L', {36.5f, 52.4f}},
+    {'M', {55.0f, 57.4f}},
+    {'L', {38.3f, 61.0f}},
+    {'M', {73.0f, 48.7f}},
+    {'L', {90.0f, 44.5f}},
+    {'M', {73.0f, 52.8f}},
+    {'L', {91.5f, 52.4f}},
+    {'M', {73.0f, 57.4f}},
+    {'L', {89.7f, 61.0f}},
 };
 // </rig:generated>
 

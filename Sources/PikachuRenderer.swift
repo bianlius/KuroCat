@@ -19,6 +19,7 @@ enum PikachuRenderer {
     private struct Pose {
         let body: CGAffineTransform
         let head: CGAffineTransform
+        let faceOffset: CGPoint
         let leftEar: CGAffineTransform
         let rightEar: CGAffineTransform
         let torso: CGAffineTransform
@@ -35,17 +36,29 @@ enum PikachuRenderer {
                 .rotated(by: (physics.bodyTilt.value * 0.45 - dizzy * 0.18) * (1 - drag.lift))
                 .scaledBy(x: artworkScale, y: artworkScale * squash)
                 .translatedBy(x: -96, y: -207)
-            // Turn and look without changing the character's size as the pointer crosses the screen.
-            let headTransform = CGAffineTransform(translationX: 96 + physics.headYaw.value * 1.8,
-                                     y: 94 + physics.headPitch.value * 1.1 + physics.breathingOffset * 0.3)
+            let yaw = physics.headYaw.value
+            let pitch = physics.headPitch.value
+            let turn = CharacterHeadTurn(yaw: yaw, pitch: pitch, lift: drag.lift)
+            let shell = turn.offset(depthX: KuroRig.pikachuHeadDepth, depthY: KuroRig.pikachuHeadDepth)
+            let headTransform = CGAffineTransform(translationX: 96 + yaw * 1.8 + shell.x,
+                                                   y: 94 + pitch * 1.1 + physics.breathingOffset * 0.3 + shell.y)
                 .rotated(by: physics.headTilt.value * 0.4 * (1 - drag.lift * 0.75))
                 .translatedBy(x: -96, y: -94)
+            let offset = turn.offset(depthX: KuroRig.pikachuFaceDepthX, depthY: KuroRig.pikachuFaceDepthY)
+            faceOffset = point(yaw * 2.8 + offset.x, pitch * 1.6 + offset.y)
             let earAngle = -clamp(physics.earFold.value) * 0.18 + sin(physics.time * 3.1) * 0.012
-            let leftEarTransform = CGAffineTransform(translationX: 59, y: 58)
+            let earSpread = KuroRig.pikachuEarRootSpread
+            let earY = KuroRig.pikachuEarRootY
+            let fold = CGAffineTransform(translationX: 96 - earSpread, y: earY)
                 .rotated(by: earAngle)
-                .translatedBy(x: -59, y: -58)
+                .translatedBy(x: earSpread - 96, y: -earY)
             let mirror = CGAffineTransform(translationX: 192, y: 0).scaledBy(x: -1, y: 1)
-            let rightEarTransform = leftEarTransform.concatenating(mirror)
+            // Each ear follows its projected root at full size.
+            let leftShift = turn.anchorOffset(point(-earSpread, earY - 94), depth: KuroRig.pikachuEarDepth)
+            let rightShift = turn.anchorOffset(point(earSpread, earY - 94), depth: KuroRig.pikachuEarDepth)
+            let leftEarTransform = fold.concatenating(CGAffineTransform(translationX: leftShift.x, y: leftShift.y))
+            let rightEarTransform = fold.concatenating(mirror)
+                .concatenating(CGAffineTransform(translationX: rightShift.x, y: rightShift.y))
             let grip = point(96, KuroRig.pikachuArtGripY).applying(headTransform)
             bodyTransform = drag.hangingBody(bodyTransform, localGrip: grip, canvasGrip: scruffGrip, maxAngle: 0.12)
             // Reserve room for the long ears as the character lifts and swings.
@@ -137,7 +150,7 @@ enum PikachuRenderer {
         let leftEar = drawEar(in: ctx, transform: pose.leftEar)
         let rightEar = drawEar(in: ctx, transform: pose.rightEar)
         fillHeadCoat(headPath, in: ctx)
-        drawFace(in: ctx, physics: physics, eyeColor: eyeColor)
+        drawFace(in: ctx, physics: physics, eyeColor: eyeColor, offset: pose.faceOffset)
 
         // Keep the head outline only where it is part of the outer silhouette.
         let outlineArea = CGMutablePath()
@@ -330,11 +343,9 @@ enum PikachuRenderer {
         fill(path, in: ctx, top: yellow, bottom: color(0xFFD52B), from: 125, to: 207)
     }
 
-    private static func drawFace(in ctx: CGContext, physics: CatPhysics, eyeColor: CGColor) {
+    private static func drawFace(in ctx: CGContext, physics: CatPhysics, eyeColor: CGColor, offset: CGPoint) {
         let gaze = physics.eyeGaze.point
-        let yaw = physics.headYaw.value
-        let pitch = physics.headPitch.value
-        let face = CGAffineTransform(translationX: yaw * 2.8, y: pitch * 1.6)
+        let face = CGAffineTransform(translationX: offset.x, y: offset.y)
         ctx.saveGState()
         // Clip the cheeks before moving the facial features so they stay inside the head as it turns.
         ctx.addPath(headPath)

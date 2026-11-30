@@ -9,6 +9,30 @@ enum CatHitZone {
     case permissionPill
 }
 
+struct CharacterHeadTurn {
+    private let sinYaw, cosYaw, sinPitch, cosPitch: CGFloat
+
+    init(yaw: CGFloat, pitch: CGFloat, lift: CGFloat) {
+        let yawAngle = max(-1, min(1, yaw)) * KuroRig.yawPerUnit * (1 - lift)
+        let pitchAngle = max(-1, min(1, pitch)) * KuroRig.pitchPerUnit * (1 - lift)
+        sinYaw = sin(yawAngle)
+        cosYaw = cos(yawAngle)
+        sinPitch = sin(pitchAngle)
+        cosPitch = cos(pitchAngle)
+    }
+
+    func offset(depthX: CGFloat, depthY: CGFloat) -> CGPoint {
+        CGPoint(x: sinYaw * depthX, y: sinPitch * cosYaw * depthY)
+    }
+
+    // Rotate the attachment point in 3D, then find its displacement on the canvas.
+    func anchorOffset(_ anchor: CGPoint, depth: CGFloat) -> CGPoint {
+        let newDepth = cosYaw * depth - sinYaw * anchor.x
+        return CGPoint(x: (cosYaw - 1) * anchor.x + sinYaw * depth,
+                       y: (cosPitch - 1) * anchor.y + sinPitch * newDepth)
+    }
+}
+
 struct CharacterDragPose {
     let lift: CGFloat
     private let swing: CGFloat
@@ -610,7 +634,8 @@ enum CatRenderer {
                                  keyboardDeck: keyboardDeck)
         } else if let doraemon {
             doraemon.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
-                          keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+                          alwaysHunt: settings.alwaysHunt, keyboardDeck: keyboardDeck,
+                          drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
         } else if let swap = physics.skinSwap, scruff <= 0.005, !physics.holdsGamepad,
            swap.fromSkin.supportsSkinSwap, skin.supportsSkinSwap {
             drawSkinSwap(in: ctx, physics: physics, swap: swap, newSkin: skin,

@@ -7,6 +7,7 @@ final class RenderSettings {
     var characterCoat: CatCoatTheme? { coatTheme.supportsFootEasterEgg ? nil : coatTheme }
     var activeSkin: SkinSpec { SkinSpec.builtIn(coatTheme) }
     var eyeTheme = EyeColorTheme.warmAmber
+    var alwaysHunt = false
     var keyboardTheme = KeyboardTheme.classicMilk
     var activeKeyboardSkin: KeyboardSkinSpec { KeyboardSkinSpec.builtIn(keyboardTheme) }
     let rotationDeg: CGFloat = 0
@@ -61,6 +62,7 @@ func render(_ p: CatPhysics, scale: Int = 2, doraemonOnly: Bool = false,
     ctx.translateBy(x: 0, y: CGFloat(320 * scale)); ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
     if doraemonOnly {
         DoraemonRenderer.bundled!.draw(in: ctx, physics: p, eyeColor: NSColor.cyan.cgColor,
+                                      alwaysHunt: RenderSettings.shared.alwaysHunt,
                                       keyboardDeck: keyboardCutout ?? CGMutablePath())
     } else {
         CatRenderer.draw(in: ctx, physics: p, showPermissionPill: false)
@@ -84,6 +86,20 @@ func renderMouseOnly(_ p: CatPhysics) -> CGImage {
 func crop(_ image: CGImage, _ rect: CGRect) -> Data {
     let cropped = image.cropping(to: rect)!
     return cropped.dataProvider!.data! as Data
+}
+
+func headBounds(in image: CGImage, below upperBodyLimit: Int) -> CGRect {
+    var left = image.width, top = image.height, right = 0, bottom = 0
+    (image.dataProvider!.data! as Data).withUnsafeBytes { (pixels: UnsafeRawBufferPointer) in
+        for y in 0..<upperBodyLimit {
+            for x in 0..<image.width where pixels[y * image.bytesPerRow + x * 4 + 3] > 200 {
+                left = min(left, x); right = max(right, x)
+                top = min(top, y); bottom = max(bottom, y)
+            }
+        }
+    }
+    precondition(left < right && top < bottom)
+    return CGRect(x: left, y: top, width: right - left, height: bottom - top)
 }
 
 func inkRows(in region: CGRect, of image: CGImage) -> Int {
@@ -204,6 +220,111 @@ try save(sheet.makeImage()!, "preview_pikachu.png")
 print("PASS: Pikachu renders ten poses including scruff drag and dizzy; mouse/keyboard arms preserve the face; petting closes eyes; gaze tracks the pointer; head/body/transparent hit testing is correct")
 
 precondition(DoraemonRenderer.bundled != nil, "The test bundle is missing Doraemon artwork")
+RenderSettings.shared.coatTheme = .doraemon
+let fastMousePose = CatPhysics()
+fastMousePose.headYaw.value = 0.6
+fastMousePose.eyeGaze.x.value = 0.8
+let doraemonEyes = CGRect(x: 278, y: 103, width: 180, height: 99)
+let normalPupils = crop(render(fastMousePose), doraemonEyes)
+fastMousePose.huntIntensity.value = 1
+precondition(crop(render(fastMousePose), doraemonEyes) == normalPupils,
+             "Doraemon's pupils grow when the mouse moves quickly")
+RenderSettings.shared.alwaysHunt = true
+precondition(crop(render(fastMousePose), doraemonEyes) != normalPupils,
+             "Doraemon's hunting eyes should still appear when explicitly enabled")
+RenderSettings.shared.alwaysHunt = false
+print("PASS: Doraemon's pupils keep their size during fast motion unless Always Stay in Hunting Pose is enabled")
+
+// Opposite sides of the same face patch must travel differently on a curved surface.
+let front = DoraemonRenderer.FaceSurface(yaw: 0, pitch: 0, lift: 0)
+let faceLeft = CGPoint(x: 34, y: 54), faceCenter = CGPoint(x: 64, y: 54), faceRight = CGPoint(x: 94, y: 54)
+precondition(front.project(faceLeft) == faceLeft && front.project(faceRight) == faceRight)
+for yaw: CGFloat in [-1, 1] {
+    let surface = DoraemonRenderer.FaceSurface(yaw: yaw, pitch: 0, lift: 0)
+    let leftSpan = surface.project(faceCenter).x - surface.project(faceLeft).x
+    let rightSpan = surface.project(faceRight).x - surface.project(faceCenter).x
+    precondition((leftSpan - rightSpan) * yaw > 4,
+                 "The white face patch still moves as a flat layer")
+}
+let liftedFace = DoraemonRenderer.FaceSurface(yaw: 1, pitch: 1, lift: 1)
+precondition(liftedFace.project(faceCenter) == faceCenter)
+print("PASS: Doraemon's face turns with different near- and far-side widths and centers while lifted")
+
+let downwardFace = DoraemonRenderer.FaceSurface(yaw: 0, pitch: 1, lift: 0)
+let eyeLine = CGPoint(x: faceCenter.x, y: 34.4)
+let smileCenter = CGPoint(x: faceCenter.x, y: 70.9)
+let loweredEyes = downwardFace.project(eyeLine).y
+precondition(loweredEyes - eyeLine.y > 6
+             && downwardFace.project(smileCenter).y - loweredEyes < (smileCenter.y - eyeLine.y) * 0.93,
+             "Doraemon's face should tilt down along the head and foreshorten")
+
+let frontWhite = front.path(KuroRig.doraemonFaceMask)
+let collarY = KuroRig.doraemonCollarCenterY
+for side: CGFloat in [-1, 1] {
+    precondition(frontWhite.contains(CGPoint(x: faceCenter.x + side * 18, y: collarY))
+                 && !frontWhite.contains(CGPoint(x: faceCenter.x + side * 21, y: collarY)),
+                 "The white chin should narrow before it meets the collar")
+}
+for yaw: CGFloat in [-1, 0, 1] {
+    for pitch: CGFloat in [-1, 0, 1] {
+        let surface = DoraemonRenderer.FaceSurface(yaw: yaw, pitch: pitch, lift: 0)
+        let whiteFace = surface.path(KuroRig.doraemonFaceMask)
+        for x: CGFloat in [54, 64, 74] {
+            let chin = CGPoint(x: x, y: KuroRig.doraemonChinCenterY - 1)
+            precondition(whiteFace.contains(chin), "The white face leaves a blue strip at Doraemon's chin")
+        }
+    }
+}
+print("PASS: Doraemon's white face reaches the chin in all nine poses and is narrower than the collar in front")
+
+// Probe the chin against the collar from the torso's coordinate space, across pitch and lift.
+let doraemonOutline = front.path(KuroRig.doraemonFaceShell)
+let figure = DoraemonRenderer.figureArtwork
+let seatedHead = DoraemonRenderer.Pose(CatPhysics()).head
+let seatedChin = CGPoint(x: faceCenter.x, y: KuroRig.doraemonChinCenterY).applying(seatedHead)
+precondition(seatedChin.y - collarY >= 1.8 && seatedChin.y - collarY <= KuroRig.doraemonNeckMaxSeatOverlap,
+             "Doraemon's seated chin should tuck into the collar with room for the bell")
+for lift: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
+    for yaw: CGFloat in [-1, 0, 1] {
+        for roll: CGFloat in [-0.5, 0, 0.5] {
+            let lookup = CatPhysics()
+            lookup.headPitch.value = -1
+            lookup.headYaw.value = yaw
+            lookup.headTilt.value = roll
+            lookup.time = 1.5 * .pi / 2.1 // The breathing motion raises the head furthest here.
+            lookup.scruffDrag.value = lift
+            lookup.scruffSwing.value = 1
+            lookup.scruffSwingY.value = roll < 0 ? -1 : 1
+            let pose = DoraemonRenderer.Pose(lookup)
+            for x: CGFloat in [-5, 0, 5] {
+                let contact = CGPoint(x: KuroRig.doraemonFaceCenterX + x, y: KuroRig.doraemonCollarCenterY + 0.25)
+                    .applying(figure).applying(pose.torso)
+                    .applying(figure.inverted()).applying(pose.head.inverted())
+                precondition(doraemonOutline.contains(contact),
+                             "Doraemon's chin lifts off the collar at lift \(lift), yaw \(yaw), roll \(roll)")
+            }
+        }
+    }
+}
+print("PASS: Doraemon's chin overlaps the collar across 45 extreme look-up and lift poses")
+
+// Allow for the outline ink when checking contact near the collar ends during a turn.
+for yaw: CGFloat in [-1, 1] {
+    for pitch: CGFloat in [-1, 0, 1] {
+        let lookup = CatPhysics()
+        lookup.headYaw.value = yaw
+        lookup.headPitch.value = pitch
+        lookup.headTilt.value = yaw * (0.11 - pitch * 0.04)
+        let head = DoraemonRenderer.Pose(lookup).head
+        for x: CGFloat in [-21, 21] {
+            let rim = CGPoint(x: faceCenter.x + x, y: collarY - 2.5).applying(head.inverted())
+            precondition(doraemonOutline.contains(rim),
+                         "Doraemon's head separates from a collar end at yaw \(yaw), pitch \(pitch), side \(x)")
+        }
+    }
+}
+print("PASS: Doraemon's head stays against both collar ends while turning")
+
 for coat in [CatCoatTheme.doraemon, .pikachu] {
     RenderSettings.shared.coatTheme = coat
     RenderSettings.shared.eyeTheme = coat == .doraemon ? .iceCyan : .warmAmber
@@ -218,6 +339,52 @@ for coat in [CatCoatTheme.doraemon, .pikachu] {
     let pose = CatPhysics()
     let seated = render(pose)
     try save(seated, "\(name)-seated.png")
+    // Freeze the pupils so the highlights measure the movement of the whole face.
+    let headScanLimit = 300 // Above Doraemon's shoulders.
+    let frontBounds = headBounds(in: seated, below: headScanLimit)
+    let eyeRegion = CGRect(x: 240, y: 170, width: 256, height: 140)
+    let frontEyes = isPikachu ? highlight(in: eyeRegion, of: seated).center : .zero
+    let lowerBody = CGRect(x: 0, y: 398, width: 720, height: 242)
+    for (label, yaw, pitch) in [
+        ("left", -1.0, 0.0), ("right", 1.0, 0.0), ("up", 0.0, -1.0), ("down", 0.0, 1.0),
+        ("up-left", -0.7, -0.7), ("up-right", 0.7, -0.7),
+        ("down-left", -0.7, 0.7), ("down-right", 0.7, 0.7)
+    ] as [(String, CGFloat, CGFloat)] {
+        pose.headYaw.value = yaw
+        pose.headPitch.value = pitch
+        let image = render(pose)
+        if isPikachu {
+            let eyes = highlight(in: eyeRegion, of: image).center
+            if pitch == 0 { precondition((eyes.x - frontEyes.x) * yaw > 8, "Pikachu's face barely turns") }
+        } else {
+            let bounds = headBounds(in: image, below: headScanLimit)
+            if pitch == 0 {
+                let travel = (bounds.midX - frontBounds.midX) * yaw
+                precondition(travel > 2 && travel <= 7, "Doraemon's head shell travels too far or too little on a turn")
+                precondition(abs(bounds.width - frontBounds.width) <= 2, "Yaw changes Doraemon's head width")
+            }
+        }
+        precondition(crop(image, lowerBody) == crop(seated, lowerBody),
+                     "\(name)'s lower body or peripherals move during a head turn")
+        try save(image, "\(name)-turn-\(label).png")
+    }
+    pose.headPitch.value = -1
+    pose.headYaw.value = 0
+    let lookingUp = render(pose)
+    pose.headPitch.value = 1
+    let lookingDown = render(pose)
+    if isPikachu {
+        let up = highlight(in: eyeRegion, of: lookingUp).center
+        let down = highlight(in: eyeRegion, of: lookingDown).center
+        precondition(down.y - up.y > 9, "Pikachu's face barely pitches")
+    } else {
+        let up = headBounds(in: lookingUp, below: headScanLimit)
+        let down = headBounds(in: lookingDown, below: headScanLimit)
+        precondition(down.minY - up.minY > 5, "Doraemon's head shell should still follow pitch")
+        precondition(abs(down.width - up.width) <= 2 && abs(up.width - frontBounds.width) <= 2,
+                     "Pitch changes Doraemon's head width")
+    }
+    pose.headPitch.value = 0
     let restingHands = hands(pose)
     pose.scruffDrag.value = 0.001
     let liftStart = hands(pose)
@@ -345,6 +512,37 @@ for scale in [1, 2, 4] {
     }
 }
 print("PASS: both Doraemon foreground arms stay connected to the collar when the keyboard hides the torso, across scales and swings")
+
+// The chin overlaps the upper band in seated and lowered poses.
+let neckPose = CatPhysics()
+for (pitch, lift) in [(0, 0), (1, 0), (1, 0.5), (1, 1)] as [(CGFloat, CGFloat)] {
+    neckPose.headPitch.value = pitch
+    neckPose.scruffDrag.value = lift
+    for swing: CGFloat in [-1, 0, 1] {
+        neckPose.scruffSwing.value = swing
+        let pose = DoraemonRenderer.Pose(neckPose)
+        func sample(_ image: CGImage, x: CGFloat, y: CGFloat) -> Data {
+            let point = CGPoint(x: x, y: y).applying(figure).applying(pose.torso).applying(pose.body)
+            return crop(image, CGRect(x: Int(point.x * 2), y: Int(point.y * 2), width: 1, height: 1))
+        }
+        let visible = render(neckPose, doraemonOnly: true)
+        for x: CGFloat in [52, 76] {
+            let upper = sample(visible, x: x, y: 78.8)
+            precondition(upper[1] > 150 && upper[2] > 170 && upper[3] == 255,
+                         "Doraemon's chin should be drawn in front of the upper collar at pitch \(pitch), lift \(lift)")
+            let lower = sample(visible, x: x, y: 82.8)
+            precondition(lower[0] > 180 && lower[1] < 75 && lower[2] < 90 && lower[3] == 255,
+                         "Doraemon's collar should remain visible below the chin")
+        }
+        let bell = sample(visible, x: 64, y: 83.3)
+        precondition(bell[0] > 220 && bell[1] > 165 && bell[2] < 80 && bell[3] == 255,
+                     "The top of Doraemon's bell is covered")
+        let occluded = render(neckPose, doraemonOnly: true, keyboardCutout: fullKeyboardCutout)
+        let behindKeyboard = sample(occluded, x: 62, y: 89.5)
+        precondition(behindKeyboard[3] == 0, "Doraemon's bell draws in front of the keyboard")
+    }
+}
+print("PASS: Doraemon's chin draws in front of the collar, and the keyboard still occludes the bell")
 
 RenderSettings.shared.coatTheme = .doraemon
 let mousePose = CatPhysics()

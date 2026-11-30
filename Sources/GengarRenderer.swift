@@ -30,16 +30,20 @@ enum GengarRenderer {
                 .rotated(by: (p.bodyTilt.value * 0.4 - p.dizzyIntensity.value * 0.15) * (1 - drag.lift))
                 .scaledBy(x: KuroRig.gengarScale, y: KuroRig.gengarScale)
                 .translatedBy(x: -KuroRig.gengarArtCenterX, y: -KuroRig.gengarArtSeatY)
-            body = drag.hangingBody(seated, localGrip: CGPoint(x: 100, y: KuroRig.gengarArtGripY),
-                                    canvasGrip: scruffGrip, maxAngle: 0.16)
-            torso = CGAffineTransform(translationX: 100, y: KuroRig.gengarArtGripY)
+            let centerX = KuroRig.gengarArtCenterX
+            let pivotY = KuroRig.gengarFaceCenterY
+            let turn = CharacterHeadTurn(yaw: p.headYaw.value, pitch: p.headPitch.value, lift: drag.lift)
+            let features = turn.offset(depthX: KuroRig.gengarHeadDepth, depthY: KuroRig.gengarHeadDepth)
+            torso = CGAffineTransform(translationX: centerX, y: KuroRig.gengarArtGripY)
                 .scaledBy(x: 1, y: 1 + drag.lift * 0.055)
-                .translatedBy(x: -100, y: -KuroRig.gengarArtGripY)
-            face = CGAffineTransform(translationX: 100 + p.headYaw.value * 4,
-                                     y: KuroRig.gengarFaceCenterY + p.headPitch.value * 2 + sin(p.time * 2.1) * 0.35)
+                .translatedBy(x: -centerX, y: -KuroRig.gengarArtGripY)
+            body = drag.hangingBody(seated, localGrip: CGPoint(x: centerX, y: KuroRig.gengarArtGripY),
+                                    canvasGrip: scruffGrip, maxAngle: 0.16)
+            // The forehead and torso share a silhouette. Move the face over that surface.
+            face = CGAffineTransform(translationX: centerX + p.headYaw.value * 4 + features.x,
+                                     y: pivotY + p.headPitch.value * 2 + sin(p.time * 2.1) * 0.35 + features.y)
                 .rotated(by: p.headTilt.value * 0.18)
-                .scaledBy(x: 1 - abs(p.headYaw.value) * 0.025, y: 1)
-                .translatedBy(x: -100, y: -KuroRig.gengarFaceCenterY)
+                .translatedBy(x: -centerX, y: -pivotY)
         }
 
         func wrists(_ p: CatPhysics) -> (left: CGPoint, right: CGPoint) {
@@ -79,7 +83,9 @@ enum GengarRenderer {
     static func hitTest(point: CGPoint, physics: CatPhysics) -> CatHitZone? {
         let pose = Pose(physics)
         let local = point.applying(pose.body.inverted()).applying(pose.torso.inverted())
-        if GengarArt.posedBody(pose.seated).contains(local) { return local.y < KuroRig.gengarHeadHitY ? .head : .body }
+        if GengarArt.posedBody(pose.seated).contains(local) {
+            return local.y < KuroRig.gengarHeadHitY ? .head : .body
+        }
         let foot = GengarArt.posedFoot(pose.seated)
         for side: CGFloat in [-1, 1] {
             if foot.contains(local.applying(pose.footTransform(side: side).inverted())) { return .body }

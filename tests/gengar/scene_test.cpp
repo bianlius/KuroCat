@@ -98,6 +98,21 @@ int main(int argc,char** argv) {
             }
         }
     }
+    kurogengar::State look;
+    look.yaw = 1;
+    look.pitch = -0.5f;
+    const kurogengar::Pose lookPose(look);
+    assert(lookPose.face.tx > 8 && lookPose.face.ty < -2);
+    assert(lookPose.face.a == 1 && lookPose.face.d == 1);
+    const auto turned = kurogengar::scene(lookPose).back.front().path;
+    const auto front = kurogengar::scene(kurogengar::Pose(kurogengar::State{})).back.front().path;
+    assert(turned.size() == front.size());
+    for (size_t i = 0; i < front.size(); ++i) {
+        assert(turned[i].op == front[i].op && turned[i].v == front[i].v);
+    }
+    look.lift = 1;
+    assert(kurogengar::Pose(look).face.tx == 4);
+
     kurogengar::State approach;
     approach.left = {167.4f, 236.2f};
     approach.leftTarget = {197.97f, 264.5f};

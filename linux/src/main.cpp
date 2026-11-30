@@ -3442,6 +3442,7 @@ static gboolean onFrameTick(gpointer) {
         uint64_t activeKeyHash = 0;
         bool lmb = false, rmb = false, omb = false;
         float cursorX = 0.0f, cursorY = 0.0f;
+        float headYaw = 0.0f, headPitch = 0.0f, headTilt = 0.0f;
         float sleepiness = 0.0f, breathOffset = 0.0f, blinkProg = 0.0f;
         float earTwitch = 0.0f;
         float hunt = 0.0f, dizzy = 0.0f, anger = 0.0f, petHead = 0.0f, petBody = 0.0f;
@@ -3461,7 +3462,10 @@ static gboolean onFrameTick(gpointer) {
     const std::string& kbId = activeKeyboardSkin(*g_app).id;
     auto nearEq = [](float a, float b) { return std::fabs(a - b) <= 0.001f; };
 
-    bool dirty = !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad()
+    const bool gengarHeadMoved = curSkin.builtIn && curSkin.id == "builtin:gengar"
+        && (!nearEq(s_lastDrawn.headYaw, ph.headYaw.value) || !nearEq(s_lastDrawn.headPitch, ph.headPitch.value)
+            || !nearEq(s_lastDrawn.headTilt, ph.headTilt.value));
+    bool dirty = !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad() || gengarHeadMoved
         || ph.isSkinSwapping() || s_lastDrawn.skinSwapping != ph.isSkinSwapping()
         || want < 50
         || g_app->isDragging || g_app->isRotating || g_app->activeResizeCorner >= 0 || g_app->demoActive
@@ -3512,6 +3516,9 @@ static gboolean onFrameTick(gpointer) {
         s_lastDrawn.omb = g_app->input.otherMouseDown;
         s_lastDrawn.cursorX = g_app->input.lastCursorPos.x;
         s_lastDrawn.cursorY = g_app->input.lastCursorPos.y;
+        s_lastDrawn.headYaw = ph.headYaw.value;
+        s_lastDrawn.headPitch = ph.headPitch.value;
+        s_lastDrawn.headTilt = ph.headTilt.value;
         s_lastDrawn.sleepiness = ph.sleepiness;
         s_lastDrawn.breathOffset = ph.breathingOffset();
         s_lastDrawn.blinkProg = ph.blinkProgress();

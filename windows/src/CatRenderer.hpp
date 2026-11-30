@@ -527,7 +527,7 @@ public:
             else {
                 std::function<void()> heldPointer;
                 if (pointerInFrontOfFeet) heldPointer = drawPointer;
-                doraemon->draw(g, physics, eyeColor, keyboardDeck, heldPointer);
+                doraemon->draw(g, physics, eyeColor, settings.alwaysHunt, keyboardDeck, heldPointer);
             }
             drawSceneEffects(g, physics, settings);
             g.Restore(flipState);

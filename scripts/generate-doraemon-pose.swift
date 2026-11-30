@@ -18,6 +18,7 @@ let red = CGColor(srgbRed: 0.88, green: 0.11, blue: 0.15, alpha: 1)
 let bell = CGColor(srgbRed: 1, green: 0.80, blue: 0.15, alpha: 1)
 let bellyBounds = CGRect(x: 46.1, y: 80.8, width: 35.8, height: 34.8)
 let bellBounds = CGRect(x: 58.5, y: 81.4, width: 11, height: 10.6)
+let bellOutlineWidth: CGFloat = 1.15
 let soleBounds = CGRect(x: -12.2, y: -14.1, width: 24.4, height: 28.2)
 
 func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
@@ -87,13 +88,11 @@ func drawBody(_ ctx: CGContext) {
         pocket.addCurve(to: p(48.8, 98.1), control1: p(55.4, 111.5), control2: p(49.5, 106.5))
     }
 
-    drawCollar(ctx)
     drawSole(ctx, isLeft: true)
 }
 
-func drawCollar(_ ctx: CGContext) {
-    drawCollarBand(ctx)
-    oval(ctx, bellBounds, color: bell, line: 1.15)
+func drawBell(_ ctx: CGContext) {
+    oval(ctx, bellBounds, color: bell, line: bellOutlineWidth)
     ctx.setStrokeColor(CGColor(srgbRed: 0.63, green: 0.43, blue: 0.08, alpha: 1))
     ctx.setLineWidth(0.85)
     ctx.move(to: p(60.4, 86.3))
@@ -135,45 +134,27 @@ func drawShoulderMask(_ ctx: CGContext) {
     ctx.fillEllipse(in: soleBounds)
 }
 
-func drawHead(_ ctx: CGContext) {
-    paint(ctx, color: blue, line: 1.65) { h in
-        h.move(to: p(64, 12.5))
-        h.addCurve(to: p(102.6, 47), control1: p(87.1, 12.5), control2: p(102.6, 25.6))
-        h.addCurve(to: p(86.6, 77.8), control1: p(102.6, 61.1), control2: p(96, 72))
-        h.addQuadCurve(to: p(41.4, 77.8), control: p(64, 81.7))
-        h.addCurve(to: p(25.4, 47), control1: p(32, 72), control2: p(25.4, 61.1))
-        h.addCurve(to: p(64, 12.5), control1: p(25.4, 25.6), control2: p(40.9, 12.5))
-        h.closeSubpath()
-    }
-    paint(ctx, color: white, line: 1.2) { face in
-        face.move(to: p(64, 38.3))
-        face.addCurve(to: p(96.2, 53.7), control1: p(81.1, 33.8), control2: p(96.2, 42.4))
-        face.addCurve(to: p(84.4, 75.9), control1: p(96.2, 63.1), control2: p(91.3, 71.1))
-        face.addQuadCurve(to: p(43.6, 75.9), control: p(64, 80))
-        face.addCurve(to: p(31.8, 53.7), control1: p(36.7, 71.1), control2: p(31.8, 63.1))
-        face.addCurve(to: p(64, 38.3), control1: p(31.8, 42.4), control2: p(46.9, 33.8))
-        face.closeSubpath()
-    }
-    oval(ctx, CGRect(x: 47.8, y: 23.4, width: 16.2, height: 21), color: white, line: 1.1)
-    oval(ctx, CGRect(x: 64, y: 23.4, width: 16.2, height: 21), color: white, line: 1.1)
-
-    paint(ctx, line: 1.35) { features in
-        features.move(to: p(41, 61.1))
-        features.addCurve(to: p(87, 61.1), control1: p(53, 74.2), control2: p(75, 74.2))
-        features.move(to: p(64, 47))
-        features.addLine(to: p(64, 70.9))
-        for side: CGFloat in [-1, 1] {
-            features.move(to: p(64 + side * 9, 48.7))
-            features.addLine(to: p(64 + side * 26, 44.5))
-            features.move(to: p(64 + side * 9, 52.8))
-            features.addLine(to: p(64 + side * 27.5, 52.4))
-            features.move(to: p(64 + side * 9, 57.4))
-            features.addLine(to: p(64 + side * 25.7, 61))
+func drawHeadShell(_ ctx: CGContext) {
+    let source = project.appendingPathComponent("shared/rig.json")
+    let rig = try! JSONSerialization.jsonObject(with: Data(contentsOf: source)) as! [String: Any]
+    let artwork = rig["doraemonFace"] as! [String: Any]
+    let shell = artwork["shell"] as! [[Any]]
+    let drag = rig["characterDrag"] as! [String: Any]
+    let head = drag["doraemon"] as! [String: Any]
+    let inkWidth = CGFloat((head["headInkWidth"] as! NSNumber).doubleValue)
+    paint(ctx, color: blue, line: inkWidth) { path in
+        for node in shell {
+            let points = node.dropFirst().map { CGFloat(($0 as! NSNumber).doubleValue) }
+            switch node[0] as! String {
+            case "M": path.move(to: p(points[0], points[1]))
+            case "L": path.addLine(to: p(points[0], points[1]))
+            case "Q": path.addQuadCurve(to: p(points[2], points[3]), control: p(points[0], points[1]))
+            case "C":
+                path.addCurve(to: p(points[4], points[5]), control1: p(points[0], points[1]), control2: p(points[2], points[3]))
+            default: path.closeSubpath()
+            }
         }
     }
-    oval(ctx, CGRect(x: 58.4, y: 39.3, width: 11.2, height: 10.7), color: red, line: 1.25)
-    ctx.setFillColor(white)
-    ctx.fillEllipse(in: CGRect(x: 60.7, y: 41, width: 2.8, height: 2.5))
 }
 
 func export(_ name: String, bounds: CGRect = frame, monochrome: Bool = false, _ render: (CGContext) -> Void) {
@@ -197,9 +178,10 @@ func export(_ name: String, bounds: CGRect = frame, monochrome: Bool = false, _ 
 }
 
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-export("head", drawHead)
+export("head", drawHeadShell)
 export("body", drawBody)
 export("collar", drawCollarBand)
+export("bell", drawBell)
 export("hand", drawHand)
 export("foot-right") { drawSole($0, isLeft: false) }
 export("shoulder-mask", bounds: shoulderMaskBounds, monochrome: true, drawShoulderMask)

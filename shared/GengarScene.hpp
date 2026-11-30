@@ -1,5 +1,6 @@
 #pragma once
 #include "GengarArt.hpp"
+#include "CharacterHeadTurn.hpp"
 #include "Rig.hpp"
 #include <algorithm>
 #include <cmath>
@@ -63,13 +64,17 @@ struct Pose {
         const auto seated=Matrix::translate(SeatX+s.bodyShift,SeatY+GengarSeatOffsetY)
             *Matrix::rotate((s.bodyTilt*0.4f-s.dizzy*0.15f)*(1-s.lift))
             *Matrix::scale(GengarScale,GengarScale)*Matrix::translate(-GengarArtCenterX,-GengarArtSeatY);
-        const auto grip=seated.map({100,GengarArtGripY});
+        const auto features = CharacterHeadTurn(s.yaw, s.pitch, s.lift).offset(GengarHeadDepth, GengarHeadDepth);
+        const auto grip=seated.map({GengarArtCenterX,GengarArtGripY});
         const auto target=mix(grip,{SeatX,GengarCanvasGripY},s.lift);
         body=Matrix::translate(target.x,target.y)*Matrix::rotate(s.swing*s.lift*0.16f)
             *Matrix::translate(-grip.x,-grip.y)*seated;
-        torso=Matrix::translate(100,GengarArtGripY)*Matrix::scale(1,1+s.lift*0.055f)*Matrix::translate(-100,-GengarArtGripY);
-        face=Matrix::translate(100+s.yaw*4,GengarFaceCenterY+s.pitch*2+std::sin(s.time*2.1f)*0.35f)
-            *Matrix::rotate(s.tilt*0.18f)*Matrix::scale(1-std::abs(s.yaw)*0.025f,1)*Matrix::translate(-100,-GengarFaceCenterY);
+        torso=Matrix::translate(GengarArtCenterX,GengarArtGripY)*Matrix::scale(1,1+s.lift*0.055f)
+            *Matrix::translate(-GengarArtCenterX,-GengarArtGripY);
+        // The forehead and torso share a silhouette. Move the face over that surface.
+        face=Matrix::translate(GengarArtCenterX+s.yaw*4+features.x,
+            GengarFaceCenterY+s.pitch*2+std::sin(s.time*2.1f)*0.35f+features.y)
+            *Matrix::rotate(s.tilt*0.18f)*Matrix::translate(-GengarArtCenterX,-GengarFaceCenterY);
         left=wrist(s.left,{164,235},-1,GengarWristY);right=wrist(s.right,{204,235},1,GengarKeyboardWristY);
     }
     Point wrist(Point paw,Point rest,float side,float y) const {

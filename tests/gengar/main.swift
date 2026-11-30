@@ -138,6 +138,21 @@ for row in rows {
     }
 }
 
+// The face turns inside the silhouette. Compare actual raster alpha as well as pose math.
+let headCheck = CatPhysics()
+let frontImage = render(headCheck, isolated: true)
+headCheck.headYaw.value = 1
+headCheck.headPitch.value = -0.5
+let turnedImage = render(headCheck, isolated: true)
+let frontPixels = frontImage.dataProvider!.data! as Data
+let turnedPixels = turnedImage.dataProvider!.data! as Data
+let sameSilhouette = frontPixels.withUnsafeBytes { (front: UnsafeRawBufferPointer) in
+    turnedPixels.withUnsafeBytes { (turned: UnsafeRawBufferPointer) in
+        stride(from: 3, to: front.count, by: 4).allSatisfy { front[$0] == turned[$0] }
+    }
+}
+precondition(sameSilhouette && frontPixels != turnedPixels, "Gengar turns without changing the silhouette")
+
 func checkStraightArm(_ arm: GengarRenderer.Arm, wrist: CGPoint, during action: String) {
     let start = arm.sections.first!.center
     let shoulderX = KuroRig.gengarArtCenterX + arm.side * KuroRig.gengarShoulderSpread
@@ -390,6 +405,9 @@ func checkSharedGaze(during action: String) {
     let expected = classicPhysics.eyeGaze.point
     let actual = gazePhysics.eyeGaze.point
     precondition(hypot(actual.x - expected.x, actual.y - expected.y) < 0.01, "Gengar differs from the classic gaze during \(action)")
+    precondition(abs(gazePhysics.headYaw.value - classicPhysics.headYaw.value) < 0.01
+                 && abs(gazePhysics.headPitch.value - classicPhysics.headPitch.value) < 0.01,
+                 "Gengar differs from the classic head turn during \(action)")
 }
 
 let upperCursor = CGPoint(x: 490, y: -265)

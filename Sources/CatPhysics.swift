@@ -2876,6 +2876,28 @@ enum KuroRig {
     static let doraemonKeyboardGripU: CGFloat = 0.73
     static let doraemonKeyboardWristY: CGFloat = 111.0
     static let doraemonSleeveRootOverlap: CGFloat = 6.5
+    static let doraemonHeadPivotY: CGFloat = 78.0
+    static let doraemonHeadYawDepth: CGFloat = 3.0
+    static let doraemonHeadPitchDepth: CGFloat = 6.0
+    static let doraemonHeadDownPitchDepth: CGFloat = 2.8
+    static let doraemonHeadInkWidth: CGFloat = 1.65
+    static let doraemonTorsoPivotY: CGFloat = 86.0
+    static let doraemonChinCenterY: CGFloat = 79.75
+    static let doraemonCollarCenterY: CGFloat = 78.45
+    static let doraemonNeckContactHalfWidth: CGFloat = 6.0
+    static let doraemonNeckMinOverlap: CGFloat = 0.95
+    static let doraemonHeadSeatOffset: CGFloat = 0.7
+    static let doraemonNeckMaxSeatOverlap: CGFloat = 2.55
+    static let doraemonFaceClipInset: CGFloat = 0.55
+    static let doraemonFaceCenterX: CGFloat = 64.0
+    static let doraemonFaceCenterY: CGFloat = 45.0
+    static let doraemonFaceRadiusX: CGFloat = 46.0
+    static let doraemonFaceRadiusY: CGFloat = 42.0
+    static let doraemonFaceDepth: CGFloat = 25.0
+    static let doraemonFaceYawGain: CGFloat = 0.76
+    static let doraemonFacePitchGain: CGFloat = 0.49
+    static let doraemonFaceDownPitchGain: CGFloat = 0.94
+    static let doraemonFaceDownPivotDepth: CGFloat = 4.5
     static let pikachuArtGripY: CGFloat = 50.0
     static let pikachuCanvasGripY: CGFloat = 69.0
     static let pikachuWristSpread: CGFloat = 25.0
@@ -2883,6 +2905,12 @@ enum KuroRig {
     static let pikachuKeyboardGripU: CGFloat = 0.54
     static let pikachuKeyboardWristY: CGFloat = 200.0
     static let pikachuTailLiftScale: CGFloat = 1.0
+    static let pikachuHeadDepth: CGFloat = 7.0
+    static let pikachuFaceDepthX: CGFloat = 12.0
+    static let pikachuFaceDepthY: CGFloat = 9.0
+    static let pikachuEarRootSpread: CGFloat = 37.0
+    static let pikachuEarRootY: CGFloat = 58.0
+    static let pikachuEarDepth: CGFloat = -10.0
     static let gengarScale: CGFloat = 1.13
     static let gengarArtCenterX: CGFloat = 100.0
     static let gengarArtSeatY: CGFloat = 190.0
@@ -2928,6 +2956,7 @@ enum KuroRig {
     static let gengarTypingShoulderFadeY: CGFloat = 89.0
     static let gengarTypingShoulderFadeDepth: CGFloat = 36.0
     static let gengarFaceCenterY: CGFloat = 86.0
+    static let gengarHeadDepth: CGFloat = 18.0
     static let gengarHeadHitY: CGFloat = 120.0
     static let gengarArmLeftLightWidth: CGFloat = 3.0
     static let gengarArmRightShadowWidth: CGFloat = 8.0
@@ -3001,6 +3030,45 @@ enum KuroRig {
         (0xA3AABD, false, 3, [[45.3, 6.4, 1.7, 1.7]]),
         (0xA0A7BD, false, 4, [[-47.0, 6.4, 1.7, 1.7]]),
         (0xA0A7BD, false, 4, [[45.3, 6.4, 1.7, 1.7]]),
+    ]
+
+    static let doraemonFaceShell: [(op: Character, points: [CGFloat])] = [
+        ("M", [64.0, 12.5]),
+        ("C", [87.1, 12.5, 102.6, 25.6, 102.6, 47.0]),
+        ("C", [102.6, 61.1, 96.0, 72.0, 86.6, 77.8]),
+        ("Q", [64.0, 81.7, 41.4, 77.8]),
+        ("C", [32.0, 72.0, 25.4, 61.1, 25.4, 47.0]),
+        ("C", [25.4, 25.6, 40.9, 12.5, 64.0, 12.5]),
+        ("Z", []),
+    ]
+    static let doraemonFaceMask: [(op: Character, points: [CGFloat])] = [
+        ("M", [64.0, 38.3]),
+        ("C", [81.1, 33.8, 96.2, 42.4, 96.2, 53.7]),
+        ("C", [96.2, 63.1, 92.8, 70.3, 86.9, 75.8]),
+        ("C", [83.7, 78.8, 79.9, 83.8, 79.4, 88.0]),
+        ("L", [48.6, 88.0]),
+        ("C", [48.1, 83.8, 44.3, 78.8, 41.1, 75.8]),
+        ("C", [35.2, 70.3, 31.8, 63.1, 31.8, 53.7]),
+        ("C", [31.8, 42.4, 46.9, 33.8, 64.0, 38.3]),
+        ("Z", []),
+    ]
+    static let doraemonFaceFeatures: [(op: Character, points: [CGFloat])] = [
+        ("M", [41.0, 61.1]),
+        ("C", [53.0, 74.2, 75.0, 74.2, 87.0, 61.1]),
+        ("M", [64.0, 47.0]),
+        ("L", [64.0, 70.9]),
+        ("M", [55.0, 48.7]),
+        ("L", [38.0, 44.5]),
+        ("M", [55.0, 52.8]),
+        ("L", [36.5, 52.4]),
+        ("M", [55.0, 57.4]),
+        ("L", [38.3, 61.0]),
+        ("M", [73.0, 48.7]),
+        ("L", [90.0, 44.5]),
+        ("M", [73.0, 52.8]),
+        ("L", [91.5, 52.4]),
+        ("M", [73.0, 57.4]),
+        ("L", [89.7, 61.0]),
     ]
 }
 // </rig:generated>

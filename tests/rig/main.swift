@@ -4,6 +4,7 @@ import AppKit
 import CoreGraphics
 
 final class RenderSettings {
+    let alwaysHunt = false
  static let shared = RenderSettings()
  var coatTheme = CatCoatTheme.classicBlack
  var eyeTheme = EyeColorTheme.neonChartreuse
