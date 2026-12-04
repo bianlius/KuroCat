@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-11-30（当前最新线上版本：`v1.6.3`）
+最后更新：2026-12-04（当前最新线上版本：`v1.7.3`）
 
 ---
 
@@ -45,7 +45,7 @@
    - 共享实现：`shared/UpdateVerify.hpp`（Windows / Linux），测试：`tests/update-verify/update_verify_test.cpp`。
 
 6. **【红线 · 提交前校验】**
-   - macOS 本地/CI 提交前必须通过：`bash scripts/check-rig.sh`、`bash scripts/check-skins.sh`、`bash scripts/check-eye-closure.sh`、`tests/skin-format/parse_test.cpp`、`tests/update-verify/update_verify_test.cpp`、`./build.sh`。
+   - macOS 本地/CI 提交前必须通过：`bash scripts/check-rig.sh`、`bash scripts/check-skins.sh`、`bash scripts/check-eye-closure.sh`、`tests/skin-format/parse_test.cpp`、`tests/update-verify/update_verify_test.cpp`、`./build.sh`（需要 `cmake`）；改动耳机/音乐检测时另需 `scripts/gen-music-players.py --check` 与 `tests/music-players/music_players_test.cpp`。
    - 皮肤工坊提交前必须通过：`node scripts/validate-community.mjs`。
 
 ---
@@ -66,37 +66,54 @@
 | **P1** | 🟢 已修复（本地） | **画面左侧手臂与携带键盘相交时露出断口**：前景手臂止于肩点，而连接肩点的躯干被键盘裁掉，导致键帽或键盘边缘露进臂根。拎起时延伸袖根至项圈下方，项圈红带单独前景绘制。 | macOS / Windows | 袖根重叠参数来自 `shared/rig.json`；键盘原尺寸与握点、铃铛遮挡、坐姿保持原样。 |
 | **P1** | 🟢 已修复（本地） | **皮卡丘拎起时尾巴明显缩小**：取消原有缩至 74% 的效果，拎起尾巴保持 100% 尺寸，继续随拎起与惯性摆动。 | macOS / Windows | 比例统一由 `shared/rig.json` 的 `pikachu.tailLiftScale` 控制；Linux 尚无该角色。 |
 | **P1** | 🟢 已修复（本地） | **哆啦 A 梦拎起时鼠标被脚挡住**：携带的鼠标或数位板改为在身体和脚之后、手臂和手掌之前绘制，保持鼠标可见且仍由手握住。 | macOS / Windows | 仅调整哆啦 A 梦拎起时的绘制顺序；道具尺寸和握点、坐姿及皮卡丘保持原样。 |
+| **P0** | 🟢 已纳入 v1.7.2 | **Linux/Wayland 全屏检测崩溃（#111）**：`isOtherWindowFullscreen()` 两次 `XGetWindowProperty` 调用加上 `gdk_x11_display_error_trap_push/pop` 并释放失败时的属性缓存，避免 XWayland 瞬态窗口触发 `BadWindow` SIGTRAP。 | Linux | 待原环境复测 |
+| **P1** | 🟢 已纳入 v1.7.2 | **Wayland 桌面光标冻结与 Windows 布局重键（#110 / #112）**：Linux `XQueryPointer` 无子窗口（`child == 0`）时仍采纳变化的根坐标；Windows `pollAsyncFallback` 按前台线程 `HKL` 解析主键区 VK，避免 Colemak 等自定义布局出现重复键与持键提前释放。 | Linux / Windows | 已添加键盘回归，待原环境复测 |
+| **P1** | 🟢 已纳入 v1.7.2（待实机复测） | **跨不同 DPI 外接显示器拖拽时窗口弹回原屏（#94 / #97）**：Windows 拖拽跨越不同 DPI 显示器时，`WM_DPICHANGED` 不再调用 `applyWindowScaleAndPosition` 读取尚未保存的旧 `settings.posX/posY`；仅在 `obsCaptureMode == 2`（原生边框绿幕窗口）下按当前画布位置重算外框。 | Windows | PR [#104](https://github.com/chanke17/KuroCat/pull/104) |
+| **P2** | 🟡 已纳入 v1.7.2（待实机验证） | **密码框闭眼**：系统识别出密码框获得焦点时闭眼，并暂停按键动画、键帽提示、按键音效与今日击键/KPM 统计。 | macOS / Windows / Linux | PR [#107](https://github.com/chanke17/KuroCat/pull/107)；使用 Secure Event Input / 辅助功能、UI Automation 或 AT-SPI 焦点元数据（Linux 增加取消令牌与旧版注册签名回退）。 |
+| **P1** | 🟢 已纳入 v1.7.2（Windows / Linux 待实机验证） | **打开 GarageBand / Logic 即戴耳机；v1.7.1 起浏览器播放不再戴耳机**：根因是「输出流已打开」≠「正在播放」（DAW 空闲也常开音频引擎），v1.7.1 又用白名单把浏览器排除。现三端统一改为以系统「正在播放」为主信号：macOS 读取 Now Playing（内置 `third_party/mediaremote-adapter`，补充子进程生命周期管理）、Windows 读取 SMTC 并要求会话峰值 > 0、Linux 接受任意 MPRIS `Playing` 播放器；白名单（含汽水音乐 `com.soda.music`）降为兜底并收敛到 `shared/music-players.json` 单一来源。 | macOS / Windows / Linux | PR [#95](https://github.com/chanke17/KuroCat/pull/95) + PR [#106](https://github.com/chanke17/KuroCat/pull/106)；设计见 [music-detection-design.md](music-detection-design.md)；后续：DAW 前台时的「作曲」状态（新功能，未开始） |
+| **P2** | ✅ **已完成** | **README 与官网赞赏入口**：三语 README 加入赞赏码，官网中英文导航复用赞赏弹窗，图片宽度 260px。 | 文档 / 官网 | 使用作者提供的微信赞赏码 |
+| **P2** | 🗑️ 已于 v1.7.3 移除 | **拖到屏幕外沿扒住边缘只露眼睛**：原 PR #103 已因 v1.7.2 线上贴边卡死与 Windows 闪退反馈在 v1.7.3 全端移除（仅保留其 `windows/build.bat` MinGW 编译修复，并在三端新增 v1.7.2 越界坐标一次性复位）。 | macOS / Windows / Linux | 原 PR [#103](https://github.com/chanke17/KuroCat/pull/103)，跟踪问题 [#115](https://github.com/chanke17/KuroCat/issues/115) |
+| **P1** | 🟢 已纳入 v1.7.0（待 Windows 实机复测） | **Windows 单次按键重复键帽（#75）**：按设备和来源隔离持键，关联跨源手势，释放后 Async 防重触发，清理拔除设备。 | Windows | PR [#88](https://github.com/chanke17/KuroCat/pull/88)；macOS C++17 回归、项目检查及构建、MinGW 编译通过；Windows 11 26H2 实机验证待完成 |
+| **P0** | ✅ **已发布（v1.7.0）** | **macOS 使用键盘改键工具（如 Karabiner-Elements）时运行 1–2 小时后卡死**：部分键盘被独占导致 `IOHIDManagerOpen` 报错，`tryStartHID()` 每 1.5 秒新建管理器并泄漏内核 HID 连接。现复用同一个管理器，仅权限被拒视为失败。 | macOS | PR [#87](https://github.com/chanke17/KuroCat/pull/87)；Windows / Linux 无同类问题 |
+| **P1** | 🟡 已纳入 v1.7.0（待 Windows 原环境复测） | **B站直播姬能选窗口但捕获空白**：Windows 绿幕改为全新普通 HWND（APPWINDOW、固定标题栏/边框），进入/退出重建并重绑输入、会话通知和定时器；客户区独立定尺，使用不透明绿幕 DIB + WM_PAINT/WM_PRINT，禁用穿透、全屏自动隐藏与 1px 移屏。 | Windows | 已通过 MinGW 交叉编译与指定源码自检；尚未在直播姬 / OBS / 抖音实机验收 |
 | **P1** | 🟡 跟进中 | **社区旧版头壳（`skull`）皮肤原文件迁移**：社区皮肤 `Dora`、`手绘侏儒兔` 仍使用 `skull` 部位（工坊打开会弹一键迁移提示，原文件暂未改，待与作者沟通）。 | KuroCat-Workshop | 见 `KuroCat-皮肤工坊修复交接.md` |
 | **P1** | 🟡 长期规划 | **网页专属造型同步到桌宠端**：社区皮肤「大喵」「奶咪」使用的造型目前仅网页工坊支持，导入桌宠会退化为普通小猫（工坊已加 ⚠ 提示）。 | 三端渲染器 | 后续版本按需补齐 |
 | **P0** | ✅ **已纳入 v1.6.2** | **自动更新无完整性校验**：三端此前从 `kurocat-download.app.workbuddy.host` 下载 `version.json` 与安装包，没有任何签名/哈希校验，下载地址也来自 JSON；macOS 还可通过 `osascript … with administrator privileges` 提权。镜像被攻破即可向所有点「立即更新」的用户推送任意程序（并继承输入监控权限）。现改为以 GitHub Release 的 SHA-256 为准校验后再安装，见红线第 5 条。 | macOS / Windows / Linux | 已合并至 `main`（[#64](https://github.com/chanke17/KuroCat/pull/64)） |
 | **P1** | ✅ **已纳入 v1.6.2** | **完整多语言 + 俄语**：英文界面此前仍有大量中文（macOS 全部更新弹窗、`showInfoAlert`「好」、Linux GTK 对话框、换装间、皮肤导入/删除提示等）。现三端所有界面文案改为 简体中文 / English / Русский 三语，设置里可选；皮肤解析错误、Linux 安装脚本、`.desktop`、macOS 权限说明也已本地化。README 默认改为英文（`README.zh-CN.md`、`README.ru.md`），皮肤格式文档新增英文/俄文版。 | macOS / Windows / Linux / 文档 | 已合并至 `main`（[#65](https://github.com/chanke17/KuroCat/pull/65) / [#68](https://github.com/chanke17/KuroCat/pull/68)） |
 | **P1** | ✅ **已纳入 v1.6.2** | **混合分辨率双屏切换焦点时桌宠消失**。全屏判断改为按前台窗口实际所在的屏幕比较。 | macOS | [#51](https://github.com/chanke17/KuroCat/issues/51) / [#53](https://github.com/chanke17/KuroCat/pull/53) |
-| **P1** | 🟡 签名流程已接入，待凭据 | **Windows 发布物签名与安全产品拦截**。签名版待 SignPath 配置及发版验证，Defender 隔离待 Microsoft 分析。 | Windows | [#41](https://github.com/chanke17/KuroCat/issues/41) / [#25](https://github.com/chanke17/KuroCat/issues/25) |
+| **P1** | 🟡 已发布签名政策，申请 SignPath Foundation 中 | **Windows 发布物签名与安全产品拦截**。CI 已接入 SignPath；[代码签名政策](CODE_SIGNING_POLICY.md) 已上线（README 三语与官网页脚均有链接），待 SignPath Foundation 审核通过后配置 `SIGNPATH_*` 凭据。之后每次发版的 Release 说明也需带上「Code signing policy」链接。Defender 隔离待 Microsoft 分析。 | Windows | [#41](https://github.com/chanke17/KuroCat/issues/41) / [#25](https://github.com/chanke17/KuroCat/issues/25) |
 | **P1** | 🟡 已补恢复逻辑，待原环境复测 | **云桌面按键与自启 UAC**。登录自启使用普通权限，补齐虚拟 Delete 键映射，普通键只走回退通道时重新注册原始输入和键盘钩子。 | Windows | [#57](https://github.com/chanke17/KuroCat/issues/57) / [#67](https://github.com/chanke17/KuroCat/pull/67)，纳入 v1.6.2 |
 | **P1** | 🟡 已调整检测，待原环境复测 | **实际全屏后桌宠仍然显示**。检查覆盖所在屏幕的可见窗口，包括高于普通层级的全屏窗口。 | macOS | [#59](https://github.com/chanke17/KuroCat/issues/59)，纳入 v1.6.2 |
-| **P1** | 🟢 已修复，待发布 | **Linux X11 高 DPI 下视线与抚摸区域偏移**。XInput2 光标使用根窗口像素，比较前将 GTK 窗口几何换算到同一坐标系。 | Linux | GTK 回退与 Wayland 坐标路径沿用现有逻辑 |
+| **P1** | ✅ **已发布（v1.7.0）** | **Linux X11 高 DPI 下视线与抚摸区域偏移**。XInput2 光标使用根窗口像素，比较前将 GTK 窗口几何换算到同一坐标系。 | Linux | PR [#74](https://github.com/chanke17/KuroCat/pull/74)；GTK 回退与 Wayland 坐标路径沿用现有逻辑 |
 | **P1** | 🟡 已加鼠标位置回退，待原环境复测 | **Wayland 原生窗口中的光标无法驱动视线跟随**。XWayland 坐标停更时以现有 evdev 鼠标位移估算，收到实际坐标后重新对齐。 | Linux | [#39](https://github.com/chanke17/KuroCat/issues/39) / [#67](https://github.com/chanke17/KuroCat/pull/67)，纳入 v1.6.2 |
 | **P2** | ✅ **已纳入 v1.6.2** | **无键鼠输入时听歌动画掉帧**。Windows 和 Linux 播放音乐时至少按约 30 FPS 调度，macOS 已随 v1.6.1 修复。 | Windows / Linux | [#52](https://github.com/chanke17/KuroCat/issues/52) / [#67](https://github.com/chanke17/KuroCat/pull/67) |
 | **P2** | ✅ **已纳入 v1.6.2** | **身体倾斜时缓存花纹方向不一致**。Linux 缓存中立姿态下的花纹，绘制时套用身体变换，与 macOS 和 Windows 的动态花纹行为一致。 | Linux | [#56](https://github.com/chanke17/KuroCat/issues/56) / [#67](https://github.com/chanke17/KuroCat/pull/67) |
-| **P2** | 🔴 待处理 | **耳机杯位置与猫耳不匹配**。 | 三端渲染器 | [#60](https://github.com/chanke17/KuroCat/issues/60) |
+| **P2** | ⚪ 按设计保留 | **耳机杯位置与猫耳不匹配**：耳机位置为整体美观有意调整，不严格扣在猫耳上，不修复（issue 已关闭）。 | 三端渲染器 | [#60](https://github.com/chanke17/KuroCat/issues/60) |
 | **P2** | ✅ **已纳入 v1.6.2** | **经典小黑猫手柄模式**：长尾绕三圈悬住面朝小猫的手柄，单键和双键实时抬爪并显示气泡。支持 Xbox、PlayStation、Nintendo Switch 首次选择和设置切换。 | macOS / Windows / Linux | [手柄设计](gamepad-mode-design.md) |
 | **P2** | ✅ **已纳入 v1.6.2** | **始终保持狩猎姿态**：设置开启后保持捕猎圆眼和低伏姿势，暂停自动睡眠和摇鼠眩晕。 | macOS / Windows / Linux | [#70](https://github.com/chanke17/KuroCat/pull/70) |
 | **P2** | ✅ **已纳入 v1.6.2** | **按键气泡随系统键盘布局**：气泡显示当前布局的基础字符，猫爪和键盘动画仍依据实体键位。 | macOS / Windows / Linux | [#71](https://github.com/chanke17/KuroCat/pull/71) |
+| **P2** | 🟢 已纳入 v1.7.2 | **按键气泡和键帽的字形回退**：Shift 等符号和鼠标键的中文标签缺字时，使用系统已安装的其他字体绘制。手柄按键气泡和编辑模式的缩放提示同样回退。 | Linux | PR [#108](https://github.com/chanke17/KuroCat/pull/108)；通过 PangoCairo 回退字体并缓存排版 |
 | **P2** | 🟢 已建机制 | **官网桌宠与工坊 `renderer.js` / `spec.js` 保持单源同步**：通过 `scripts/sync-web-renderer.sh` 与 `scripts/sync-web-spec.sh` 由 `check-rig.sh` 自动卡点。 | 官网 / 工坊 | CI 已强制校验 |
 | **P1** | ✅ **已发布（v1.6.3）** | **渐变手臂/前腿抬手抓鼠标时出现明显水平分割线**：三端 `drawLimb` 此前会在自定义 `partGradients` 或 `paws != legs` 的手臂上直接叠加 `steps * 0.72` 硬边缘爪套（`colorpoint` 下 `drawLimb` 亦未优先使用 `partGradients`，且 Windows 渐变终点落在 `1.0` 而非 `0.78`）。现已在 macOS / Windows / Linux 统一改为平滑过渡爪套（`0.70 → 0.86` 透明渐显，与 `drawDragLimb` 一致），当 `paws == partGradients.to` 时跳过叠加，坐姿与抬手完全一致。 | macOS / Windows / Linux | 已通过 `dongfeng` 与 `curve-regions-demo` 坐姿/抬手渲染对比及全部回归校验 |
 | **P1** | ✅ **已发布（v1.6.3）** | **手柄模式扩展到全部普通皮肤**：按渲染风格判定，支持呆猫、狸花猫和导入皮肤。手柄尾巴沿尾根至尾尖复用渐变、色块、尾尖色、花纹和 v2 尾巴贴图。小豆泥和大比格保持各自的键鼠姿态，连接手柄时隐藏键位提示。 | macOS / Windows / Linux | [手柄设计](gamepad-mode-design.md) |
 | **P1** | ✅ **已发布（v1.6.3）** | **Windows 手柄布局提示被遮挡、空闲设备抢占输入**：首次布局提示置顶且初次展示不抢焦点。按实际输入在各 XInput 槽位与 Raw Input HID 之间切换，支持旧版 XInput DLL 和带尾部填充的 HID 报告。 | Windows | 待实体手柄复测 |
-| **P1** | ✅ **已发布（v1.6.3）** | **比格瞳（`beagle`）多姿态对齐源 PSD 修正**：修正皮肤工坊、官网与三端桌宠的左右耳及睡姿耳/眼眶反转问题；常态头放大并拉宽眼距、左爪收于左耳后方消除截断感；睡姿补齐露出的白色后脚；拎起态头部保持不动、补齐双后脚且四肢/尾巴/双耳围绕根部定点摆动，去除误画汗滴；生气态按 PSD 交替显示一点汗与两点汗。 | 皮肤工坊 / 官网 / macOS / Windows / Linux | 已更新图集、预览图与全部回归校验 |
+| **P1** | ✅ **已发布（v1.6.3）** | **比格瞳（`beagle`）多姿态对齐源 PSD 修正**：修正皮肤工坊、官网与三端桌宠的左右耳及睡姿耳/眼眶反转问题；常态头放大并拉宽眼距、左爪收于左耳后方消除截断感；睡姿补齐露出的白色后脚；拎起态头部保持不动、补齐双后脚且四肢/尾巴/耳朵围绕根部定点摆动，去除误画汗滴；生气态按 PSD 交替显示一点汗与两点汗。 | 皮肤工坊 / 官网 / macOS / Windows / Linux | 已更新图集、预览图与全部回归校验 |
 | **P1** | ✅ **已发布（v1.6.3）** | **手柄尾巴外弧被右脸颊和右肩键截断**：尾根仍从臀后伸出，前后层在外弧悬空处共用同一条曲线，跨过脸颊和肩键的部分连同第一圈绘制在前景。 | macOS / Windows / Linux | [手柄设计](gamepad-mode-design.md) |
 | **P2** | ✅ **已完成** | **收录社区鸿蒙 PC 移植版**：README（英 / 中 / 俄）「生态与工具」表格新增 [kurocatforharmonyos](https://github.com/544138272/kurocatforharmonyos) 入口，注明未上架官方市场、通过 DevEco Studio 安装及 Dock 图标限制。 | 文档 | [#66](https://github.com/chanke17/KuroCat/issues/66) |
-| **P2** | 🟢 已完成，待发布 | **换肤过渡动画**：切换皮肤时新猫从左侧滑入、两猫顶头、旧猫从右侧滑出淡出（约 2 秒），设置可关闭（默认开启）。小豆泥、大比格及手柄姿态保持即时切换。时长与位移曲线由 `shared/SkinSwap.hpp` 统一供 Windows / Linux 使用，与 macOS 一致。 | macOS / Windows / Linux | [#76](https://github.com/chanke17/KuroCat/pull/76) |
+| **P2** | ✅ **已发布（v1.7.0）** | **换肤过渡动画**：切换皮肤时新猫从左侧滑入、两猫顶头、旧猫从右侧滑出淡出（约 2 秒），设置可关闭（默认开启）。小豆泥、大比格及手柄姿态保持即时切换。时长与位移曲线由 `shared/SkinSwap.hpp` 统一供 Windows / Linux 使用，与 macOS 一致。 | macOS / Windows / Linux | [#76](https://github.com/chanke17/KuroCat/pull/76) |
+| **P2** | ✅ **已发布（v1.7.0）** | **触控板模式（macOS）**：指针设备是触控板（MacBook 内置触控板或外接 Magic Trackpad）且没有独立鼠标时，桌上的小鼠标换成一块 Magic Trackpad 式的整面玻璃触控板，键盘不变；左爪跟随指针在玻璃上的位置，拎起时随键盘一起带走，点击和滚动不改变触控板外观。数位板连接时数位板优先。「设置 → 互动 → 触控板」可选自动检测、始终显示触控板或始终显示鼠标。 | macOS | PR [#86](https://github.com/chanke17/KuroCat/pull/86)，[触控板设计](trackpad-mode-design.md) |
+| **P2** | ✅ **已发布（v1.7.0）** | **机械键盘立体键帽、机械轴音效与小猫呼噜声（白噪音）**：三端键盘改用 3D 机械键帽外观，内置实时合成红/茶/青轴敲击声与小猫呼噜声（默认「摸头与睡觉」触发，可选「常驻白噪音」，进入生气或眩晕时停止）。 | macOS / Windows / Linux | 代码实时合成（零额外音频依赖 / 资源体积） |
+| **P2** | 🟢 已纳入 v1.7.2 | **Windows 设置窗口控件视觉统一**：开关、下拉框、滑块与文字标签统一为与窗口框架同风格的自绘外观（浅色 / 深色随系统），悬停缓入缓出、手形光标只在控件可点击处出现，重绘全部经离屏缓冲一步完成（切换页签不再闪烁）；交互上开关仅在本体上响应（标签文字等同空白处），点击空白处与收起下拉列表后焦点回到窗口、鼠标点击不留焦点框，下拉列表按内容定高（整行显示，超出 8 行出滚动条）；布局上各页签行距统一为 38 px、同一列的开关对齐于一条竖线，「换肤动画」独占一行，「键盘音效」「呼噜声」的下拉框与「手柄模式」左对齐，标题栏图标为托盘猫头，并修复列表滚动条覆盖、`maxRows` 缩放与滑块焦点框。 | Windows | PR [#101](https://github.com/chanke17/KuroCat/pull/101)；仅改动 `windows/src/main.cpp` |
 
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
 
-### 未发布
+### `v1.7.3`（2026-12-04）
 
+- **合并原版 `202bcc3`（v1.7.3）**：纳入 v1.7.0–v1.7.3 的机械立体键帽、红/茶/青/麻将键音与呼噜白噪音、系统「正在播放」耳机检测（`shared/music-players.json` + macOS `mediaremote-adapter`、Windows SMTC、Linux MPRIS）、密码框自动闭眼、macOS 触控板模式、Windows 自绘设置与跨 DPI 拖拽、Linux PangoCairo 字形回退，并移除 v1.7.2 的实验性「贴边扒边」（含升级复位）。三端保留哆啦 A 梦 / 皮卡丘 / 耿鬼、拎起时后颈对齐与本地手动更新策略。
+- 修复 `build.sh` 签名身份解析：改为按证书 SHA-1 哈希选择，避免钥匙串内同名「Apple Development」证书触发 `ambiguous` 而退回 ad-hoc 签名。
+- 修复回归测试夹具：`tests/trackpad/main.swift` 与 `tests/gengar/main.swift` 的 `RenderSettings` 桩补 `alwaysHunt` / `characterCoat` / `trackpadMode`，`scripts/check-skins.sh` 的触控板用例补入角色渲染器源文件。
 - 恢复哆啦 A 梦的红项圈在头部后方，移除随低头幅度变化的项圈裁切。
 - 参考官方动图调整哆啦 A 梦的低头项圈。下巴沿头部轮廓逐渐遮住红带上缘，红带下侧和铃铛保持可见。[低头设计参考](https://store.line.me/stickershop/product/7908/ja)
 - 参考藤子·F·不二雄制作公司官方动图的正面低头中段和斜侧低头，调整哆啦 A 梦的向下俯转与嘴部留白，沿用原有造型和前景项圈。[正面低头动图](https://store.line.me/stickershop/product/7908/ja) · [斜侧低头动图](https://store.line.me/stickershop/product/28321/ja)
@@ -112,8 +129,70 @@
 - 修正三款角色转头时头壳被压窄的问题。哆啦 A 梦的头壳和白底五官分层移动，皮卡丘的双耳用投影后的耳根定位并保留尺寸，耿鬼沿原有头身轮廓移动五官。三款皮肤共用键鼠视线，拎起锚点和道具使用原有尺寸。
 - 合并原版 `cbe3a3e`，纳入 v1.6.0 至 v1.6.3 及其后续主分支更新。三端保留后颈对齐、经典拎起姿势及定制角色原有动作，并接入原版的前臂渐变修复、手柄模式和换肤动画。哆啦 A 梦、皮卡丘和耿鬼使用各自的键鼠姿势和即时换肤。
 - 本分支 macOS 和 Windows 沿用手动安装更新，保留本地更新日志。Linux 接入原版的 SHA-256 下载校验。
+- **紧急移除「拖到屏幕边缘只露头」（原 #103）与升级复位**：根据 v1.7.2 发布后收到的贴边卡死与闪退反馈（[#115](https://github.com/chanke17/KuroCat/issues/115)），在 macOS / Windows / Linux 三端、共享头文件（`shared/EdgePeek.hpp`）、单测（`tests/edge-peek/edge_peek_test.cpp`）及 CI 中完整移除该实验性功能（保留原 PR 中的 `windows/build.bat` MinGW 修复）；从 v1.7.2 升级启动时若持久化坐标超出屏幕工作区，一次性将其自动夹回最近显示器工作区内并持久化，防止小猫仍停在屏幕外。
+- **跨端稳定性与闪退修复**：
+  - **Windows**：将 `CatRenderer::cachedScratchBitmap` 替换为带占用槽位与 RAII 借用生命周期的 `ScopedScratchBitmap` 池，消除嵌套或容量清理引发的悬垂指针风险，并补齐 `drawEye3D` 分配失败前的 `g.Restore(st)`；将 `renderCat` 中的 `Gdiplus::Bitmap` / `Gdiplus::Graphics` 限制在内层作用域，确保在 `UpdateLayeredWindow` / `InvalidateRect` 之前完成析构与刷新；修复设置开关窄列下 `measureSwitchColumns` / `switchColumns` 中 `std::clamp` 上界小于下界的未定义行为；移除 Edge Peek 项并恢复设置窗口 `H = 604`；在 `wWinMain` 入口注册零堆分配 `SetUnhandledExceptionFilter` 崩溃诊断日志（写入 `%LOCALAPPDATA%\KuroCat\crash.log`）。
+  - **macOS**：`NowPlayingMonitor` 改为在 `proc.run()` 成功后再安装 `readabilityHandler`，以 `read(upToCount:)` 替代会抛 Objective-C 异常的 `availableData` 并在空数据/EOF 时及时解绑句柄；修复 `CatRenderer` 比格犬分支缺失 `ctx.restoreGState()` 与 `drawEditOverlay` 的图形状态泄漏；`InputEngine.suppressStats` 收紧密码框检测节流（`IsSecureEventInputEnabled()` + `minInterval: 0.05`）消除击键统计时间差。
+  - **Linux**：`PasswordFocus.hpp` 加固 D-Bus / AT-SPI `onOwnerChanged` 与 `onEvent` 的空指针与 `GVariant` 签名/子项类型校验（`g_variant_get_child_value` + `G_VARIANT_TYPE_INT32`），避免畸形事件引发未定义行为或崩溃。
+- **完整保留 v1.7.2 核心改进**：包括 [#95](https://github.com/chanke17/KuroCat/pull/95) + [#106](https://github.com/chanke17/KuroCat/pull/106) 系统「正在播放」耳机检测（macOS `mediaremote-adapter`、Windows SMTC + 峰值、Linux MPRIS、`shared/music-players.json` 含汽水音乐）、[#107](https://github.com/chanke17/KuroCat/pull/107) 密码框自动闭眼、[#101](https://github.com/chanke17/KuroCat/pull/101) Windows 自绘设置界面、[#104](https://github.com/chanke17/KuroCat/pull/104) 跨 DPI 拖拽防弹回、[#108](https://github.com/chanke17/KuroCat/pull/108) Linux PangoCairo 字形回退以及 [#110](https://github.com/chanke17/KuroCat/issues/110) / [#111](https://github.com/chanke17/KuroCat/issues/111) / [#112](https://github.com/chanke17/KuroCat/issues/112) 回归修复。
+
+### `v1.7.2`（2026-12-03）
+
+- **密码框安全输入模式闭眼（#107）**：三端系统识别密码框获得焦点（macOS `IsSecureEventInputEnabled`/AX、Windows UIA/`ES_PASSWORD`、Linux AT-SPI）时小猫自动闭眼，并暂停打字动画、键帽气泡、按键音效与今日击键/KPM 统计；Linux AT-SPI 增加 `GCancellable` 生命周期保护与旧版 `(s)` 注册签名回退。
+- **屏幕贴边扒边（#103）**：三端支持拖到屏幕四边外沿吸附并只露眼睛与前爪，鼠标靠近探头、拖回约 46px 解锁；修复 macOS 探头 Y 轴反转、Linux 动态输入区域/退出恢复与 HiDPI 离屏表面、三端 `scruff=0` 吸附采样统一及旋转/翻转遮罩坐标对齐，合并 `windows/build.bat` 脚本修复。
+- **Windows 设置窗口控件视觉统一（#101）**：开关、下拉框、滑块与文字标签改为自绘风格与离屏缓冲，修复下拉列表非客户区遮盖滚动条、`maxRows` 固定 8 行及滑块键盘焦点提示。
+- **Windows 跨不同 DPI 显示器拖拽防弹回（#104）**：`WM_DPICHANGED` 不再读取未保存的旧 `posX/posY` 拉回原屏（#94 / #97）。
+- **Linux 字体回退与缓存（#108）**：键帽、手柄气泡与编辑提示的非 ASCII 符号改用 PangoCairo 回退字体并缓存排版结果，字号改为按字符数判断。
+- **耳机检测改为系统「正在播放」信号（#95 + #106，三端）**：修复打开 GarageBand / Logic（空闲时也常开音频引擎）即戴耳机，以及 v1.7.1 起浏览器（YouTube / B 站）播放不再戴耳机的问题；macOS 27.2 实测 Apple Music、Safari、Chrome 均登记 Now Playing，GarageBand 空闲与播放时都不登记。
+  - **macOS**：新增 `Sources/NowPlayingMonitor.swift`，通过内置 `third_party/mediaremote-adapter`（BSD-3，`/usr/bin/perl` 加载框架，15.4+ 可用，无权限弹窗）读取 Now Playing；启动时先自检，之后常驻一个 `stream --no-diff` 进程（退出后 2→60 秒退避重启），退出或关闭时同步终止 `self-test` 与 `stream` 进程并设 `SIGKILL` 兜底，helper 遇 EOF 主动退出。`playing == true` 且 `playbackRate > 0`、且不是 KuroCat 自身时视为播放；`build.sh` 用 cmake 编译该框架并打包至 `Contents/Frameworks`，签名改为先签内嵌代码再签 App（指定要求不变）。
+  - **Windows**：新增 `windows/src/Smtc.cpp`（原生 WinRT ABI，运行时加载 `combase.dll`，Win7/8 仍可启动）。非系统、非自身且峰值 > 0 的音频会话，在 SMTC 报告有应用 Playing 或其进程在白名单内时视为播放。MinGW 构建无 SMTC，仅用白名单。
+  - **Linux**：任意 MPRIS 播放器（含 Chromium / Firefox）`PlaybackStatus == "Playing"` 即可，删除 Linux 白名单，保留排除自身 PID。
+  - **白名单单一来源**：`shared/music-players.json`（含汽水音乐 `com.soda.music`）→ `scripts/gen-music-players.py` 写入 `shared/MusicPlayers.hpp` 与 `Sources/AppDelegate.swift` 的标记块，`gen-music-players.py --check`（CI）校验是否过期；`docs/CODE_SIGNING_POLICY.md` 明确 Windows 发布物不捆绑第三方可执行文件或 DLL。
+- **隐藏停呼噜、缓存收敛与音频修复（#96 / #89 / #99）**：
+  - #96：三端隐藏与全屏隐藏显式清零呼噜目标；macOS 屏幕休眠同样淡出，音频启动失败后等待 1.5 秒重试。
+  - #96：Linux 头部缓存移除缩放、倾斜维度，绘制时变换；转头点头按 1/16 量化，缓存最多 32 张（`CairoPatternCache` 保持 256）。
+  - #89：Windows / Linux OBS 隐藏桌面时以原桌面位置计算视线，禁止逻辑位置的抚摸命中并清零悬停状态。macOS 仅改变窗口层级。
+  - #99：Windows `waveOut` 使用 48 kHz 双声道、6 个 10 ms 缓冲、启动预填充、按队列顺序回收和 5 ms 等待上限（加写失败保护）；保留合成器跨块状态。VoiceMeeter 原环境听感仍待实机确认。
+  - 音效变体按每类按键避免连续重复，删除不可达分支与冗余钳制；CI 增加键盘状态测试，三语 README 补充麻将音与默认呼噜设置。
+- **Linux / Windows 新增回归修复（#110 / #111 / #112）**：
+  - #111：Linux `isOtherWindowFullscreen()` 两次 `XGetWindowProperty` 补齐 `gdk_x11_display_error_trap_push/pop`，修复 Wayland/XWayland 下 `BadWindow` SIGTRAP 崩溃。
+  - #110：Linux `XQueryPointer` 无子窗口（`child == 0`）时仍接受变化的根坐标，修复桌面/面板区域光标冻结。
+  - #112：保留 Windows 内核已应用的 `Scancode Map`，不在 Raw Input 重复映射；`pollAsyncFallback` 按前台布局查询主键区 VK，修复 Colemak 等自定义布局下重复键与持键提前释放。
+
+### `v1.7.1`（2026-12-02）
+
+- **专属音乐软件耳机检测重构（不再被自身呼噜/敲击音误触发）**：三端取消「全局声卡有声音即戴耳机」兜底，改为严格识别可信音乐播放器（网易云音乐、Apple Music、QQ 音乐、Spotify、酷狗、酷我、汽水音乐、YouTube Music 桌面端、Tidal、洛雪音乐、foobar2000、IINA、VLC 等）且排除 KuroCat 自身与浏览器/通讯软件：
+  - macOS 14.2+ 使用 CoreAudio Process Object API（`prs#`/`ppid`/`pbid`/`piro`，零权限弹窗）逐进程校验 bundle ID（含 `.helper` 子进程）并辅以 `DistributedNotificationCenter` 暂停态否决；macOS 11–14.1 仅使用被动播放通知。
+  - Windows WASAPI 逐 Session 校验 `GetProcessId()`（排除自身、系统音与 `AUDCLNT_S_NO_SINGLE_PROCESS`）匹配 `shared/MusicPlayers.hpp` 进程白名单并仅核对该 Session 音量峰值，移除 `endpointAudible` 兜底。
+  - Linux 仅通过 MPRIS D-Bus 校验属主 PID、`DesktopEntry` 与进程名命中白名单且 `PlaybackStatus == "Playing"`，移除 `isAlsaPlaybackRunning()` 兜底。
+- **键盘音效重写 + 新增「麻将音」**：三端（`shared/KeySound.hpp`、`Sources/KeySound.swift`）改用阻尼多模态腔体共振叠加 + 极短微瞬态，取消向上峰值归一化改为仅限幅防爆音（大幅降低吵闹感与白噪音沙声，拉开红轴沉稳闷厚与茶轴木质段落差异），新增 **麻将音（`Mahjong = 4`）** 并同步三端三语设置项与持久化上限。
+- **5 项音频与渲染隐藏 Bug 修复**：
+  1. Windows / Linux 音频设备临时不可用时不再永久锁定 `unavailable_` 静音，改为退避重试自动恢复；写入流失败时（两端均同步）清空过期按键并退避 500 ms 后重连，避免紧循环空转；
+  2. 三端呼噜音量为 `0` 时 `PurrSynth::isActive()` 不再永久保持活跃占住声卡，macOS `KeySoundEngine.scheduleStop()` 在仍在淡出期间自动重调度定时停止（不再停留在陈旧 `stopWork` 导致引擎常驻）；
+  3. macOS 熟睡 + 跑马灯分层渲染路径 `CatRenderer.canSplitLayers` 排除 `physics.skinSwap != nil`，修复熟睡切皮肤跳过换肤动画的问题；
+  4. Linux ALSA 回退路径在 `snd_pcm_recover` 后重试写入并循环补写短写帧，不再丢弃 PCM 块；同步消除 Windows/Linux `preview()` 分离线程 `[this]` 悬空风险并补齐 `waveOutPrepareHeader` / `waveOutWrite` 错误恢复；
+  5. **Linux 自定义皮肤头部花纹冻结**：`linux/src/CatRenderer.hpp` 为头部/头骨烘焙缓存键补齐量化 `yaw / pitch / tilt / headScale / headSurface`，并将缓存容量升级为 256 项 FIFO 淘汰，修复导入皮肤转头/点头时面部条纹滞留在首帧姿态、滑出头部轮廓的问题；同时 macOS 音乐被动通知缓存绑定播放器启动/退出生命周期，防止崩溃重启后沿用旧状态。
+
+### `v1.7.0`（2026-12-01）
+
+- **小猫呼噜声（白噪音合成，2026-12-01）**：在「设置 → 互动」中为三端新增**「呼噜声」**（`关闭 / 摸头与睡觉（默认）/ 常驻白噪音（生气/眩晕停止）`）与**「呼噜音量」**（默认 55%，选择/拖动可试听）。日常摸头（`petHeadIntensity`/`petBodyIntensity`）与睡觉（`sleepiness`/`lieIntensity`）时自动渐入温暖低频呼噜声与轻柔呼吸白噪音（约 25 Hz 脉动 + 2.45 秒吸/呼气包络，代码实时合成，0 音频资源体积）；「常驻白噪音」模式下平时也会轻声呼噜伴随；只要进入**生气（anger）或眩晕（dizzy / scruffDizzy）**状态立即平滑渐出停止。共享逻辑在 `shared/KeySound.hpp`（`PurrSynth` / `purrTargetLevel`）与 `Sources/KeySound.swift`，复用 macOS `AVAudioEngine`、Windows `waveOut`、Linux `dlopen` PulseAudio/ALSA 音频管线，空闲自动释放设备。
+
+- **机械键盘：立体键帽 + 可选键盘音效（2026-12-01）**：应用户反馈，三端键盘改为机械键帽外观——键帽整块作为深色「裙边」，顶面内缩并留出约 2px 前壁，按下时只有顶面下沉约 1.4px（不再整键平移），顶面后缘加一道高光；暗色键盘顶面略提亮保证层次；机身厚度 4.5 → 6px。几何与配色参数三端一致（`keycapInset` / `keycapShades`）。新增**可选**键盘音效：设置 →「互动」→「键盘音效」可选 关闭（默认）/ 红轴 / 茶轴 / 青轴，并可调音量（macOS / Linux 滑块，Windows 5 档下拉）；选择时会试听。音效在代码中实时合成（无音频资源，`shared/KeySound.hpp` 供 Windows / Linux，`Sources/KeySound.swift` 为 macOS 同配方移植），按下 / 抬起各有声音，空格、回车、Shift、退格、大写锁定为更低沉的卫星轴音色，每次随机微调音高避免机械重复。输出：macOS `AVAudioEngine`；Windows `waveOut`（winmm，兼容 Win7）；Linux 运行时 `dlopen` PulseAudio / PipeWire（回退 ALSA），无新增编译或安装依赖，缺少音频库时静默。设备仅在有按键时打开、空闲约 1.5–2 秒后释放。三端「卡键复位」路径不再触发 `onKeyUp`，避免复位时一串抬起音。新增测试 `tests/key-sound/key_sound_test.cpp`（已接入 CI）。
+
+- **触控板模式（macOS，#86）**：无独立鼠标且连接 Magic Trackpad / 内置触控板时，桌上的小鼠标换成整面玻璃触控板，左爪随指针位置在触控板上移动、拎起随键盘带走，点击不改变触控板外观；数位板优先，「设置 → 互动 → 触控板」可选自动检测、始终触控板或始终鼠标。
+
+- **Windows 单次按键重复键帽 / 计数（#75 / #88）**：提取纯 C++17 `KeyboardState.hpp`，Raw 按设备与规范化键位跟踪，Hook 独立跟踪并延迟 40ms 优先让 Raw 接管；按系统事件时间（30ms 关联窗口）、接收时间（1s 历史）、扫描码与规范化 VK 一对一关联跨源手势，保留统一上升沿与同源快速连击。拔除设备释放其持键；Async 释放后 80ms 内不复活旧手势，静默 200ms 后修复漏抬键；过滤 overrun / phantom，规范化 E0/E1。
+
+- **macOS 改键工具下长时间运行卡死（#87）**：HID 管理器改为只创建一次并复用，部分设备被独占时不再反复重建，修复内核 HID 连接泄漏与内存上涨。
+- **Windows 渲染性能（#83）**：主合成从 GDI+ `CompositingQualityHighQuality` 改为 `HighSpeed`，并缓存键帽图例字体；720×640 基准 18.4ms→约4.1ms，1080×960 36.6ms→约6.7ms，视觉差平均 1.06/255，眼睛 80×80 超采样仍保留 HighQuality。
+- **Windows / Linux 额外鼠标集合过滤**：忽略键盘设备附加的鼠标 HID collection 防误触；Linux X11 统一根窗口像素坐标系修复高 DPI 光标与抚摸偏移（#74）。
+- **Windows 直播窗口模式重构**：绿幕模式使用从未 layered 的全新普通应用窗口，固定原生边框、复用内置缩放与 GDI+ 猫绘制；切换完整重绑窗口资源、保护进程级清理，关闭标题栏返回桌宠。标准 WM_PAINT 提交与客户区坐标适配，绿幕兜底首帧，直播豁免全屏隐藏；仅透明捕获允许后台移屏，修复恢复时移屏位置被覆盖。设置与托盘提供中英俄模式说明。MinGW SDK 音量计接口补兼容声明并显式链接 ole32；macOS/Linux 沿用各自捕获机制及文案，不套用 Windows WGC/B站推荐。交叉编译与 rig/皮肤/闭眼/皮肤格式自检通过，B站直播姬原环境捕获效果待复测。
+
+- **代码签名政策**：新增 [`docs/CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md)（签名范围、团队角色、隐私政策，中英双语），README 三语与官网页脚加入「Code signing policy」链接，为申请 SignPath Foundation 免费签名做准备（[#41](https://github.com/chanke17/KuroCat/issues/41)）。
 - **换肤过渡动画**：三端切换皮肤时播放「新猫滑入 → 顶头 → 旧猫滑出」过渡，外观设置新增开关（[#76](https://github.com/chanke17/KuroCat/pull/76)）。
 - Linux X11 在计算光标跟随与抚摸命中时统一窗口和 XInput2 光标的坐标单位，修复高 DPI 缩放下的位置偏差。
+- **GitHub README 三语视觉重设计（2026-11-30）**：英 / 中 / 俄 README 顶部改为「主视觉 → 真实演示 GIF → 一句话介绍 → 对比表 → 工作原理 → 功能列表」；新增 `assets/readme/` 下三语 `hero*.svg`（黑猫按键盘 + 键帽弹出，配色取自 `linux/kurocat.svg`）与 `how-it-works*.svg`（三端输入 API → 原生渲染 → 透明叠加层），生成脚本见 `assets/readme/source/`。徽章统一为黑色，标题去 emoji；安装、FAQ、生态、代码签名政策等正文保持原样。仅文档改动，不涉及代码。
+- **耳机黑猫新图标（2026-11-30）**：应用图标与官网 favicon 统一换成「戴耳机的小黑猫」，矢量源在 `assets/readme/source/catart.py`，`python3 scripts/gen-icons.py` 一键生成 `assets/brand/kurocat-icon.svg`、macOS `Resources/AppIcon.icns`、Windows `windows/kurocat.ico`、Linux `linux/kurocat.svg` 与 `homepage/` 下全部 favicon；官网首页（中 / 英）与 OBS 指南的导航 logo 也改用新图标。官网分享卡片 `og-cover.png` 由旧版网站截图换成耳机猫头图样式，并新增英文版 `og-cover-en.png`（英文首页 og:image / twitter:image / JSON-LD 改用英文卡片，中英 og:image:alt 同步更新）；404 页图标同步换新。分享卡片同样由 `scripts/gen-icons.py` 生成。Windows `resource.rc` 新增 `1 ICON`，exe 首次带上资源管理器 / 任务栏图标（含 256px，exe 约增 48 KB）。README 三语头图换成同款耳机猫按 Fn / F1，「工作原理」图右侧改用新图标。三端托盘 / 菜单栏小图标仍为代码绘制，未改。
 
 ### 本地修复（2026-11-29 · 未发布）
 

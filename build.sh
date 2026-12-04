@@ -97,12 +97,14 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/CatPhysics.swift"
     "$ROOT/Sources/BeagleAtlas.swift"
     "$ROOT/Sources/CatRenderer.swift"
+    "$ROOT/Sources/KeySound.swift"
     "$ROOT/Sources/DoraemonRenderer.swift"
     "$ROOT/Sources/PikachuRenderer.swift"
     "$ROOT/Sources/GengarArt.swift"
     "$ROOT/Sources/GengarRenderer.swift"
     "$ROOT/Sources/CoatPatterns.swift"
     "$ROOT/Sources/OverlayWindow.swift"
+    "$ROOT/Sources/NowPlayingMonitor.swift"
     "$ROOT/Sources/AppDelegate.swift"
     "$ROOT/Sources/main.swift"
 )
@@ -115,6 +117,7 @@ COMMON_FLAGS=(
     -framework QuartzCore
     -framework IOKit
     -framework CoreAudio
+    -framework AVFoundation
     -framework GameController
     -framework ApplicationServices
     -framework Carbon
@@ -134,29 +137,60 @@ lipo -create "$TMP_BIN_DIR/${APP_NAME}_arm64" "$TMP_BIN_DIR/${APP_NAME}_x86_64" 
 strip -x "$MACOS_DIR/$APP_NAME"
 lipo -info "$MACOS_DIR/$APP_NAME"
 
+# Now Playing reader (third_party/mediaremote-adapter, BSD-3). /usr/bin/perl loads the
+# framework, which still reads MediaRemote on macOS 15.4+. The app also checks its
+# music-player list, so it still works when the adapter doesn't.
+MRA_SRC="$ROOT/third_party/mediaremote-adapter"
+MRA_BUILD="$TMP_BIN_DIR/mediaremote-adapter"
+FRAMEWORKS_DIR="$CONTENTS/Frameworks"
+if ! command -v cmake >/dev/null 2>&1; then
+    echo "[ERROR] cmake is required to build the Now Playing adapter (brew install cmake)." >&2
+    exit 1
+fi
+echo "==> Building MediaRemoteAdapter (universal, macOS 11.0+)..."
+cmake -S "$MRA_SRC" -B "$MRA_BUILD" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 >/dev/null
+cmake --build "$MRA_BUILD" -j 4 >/dev/null
+rm -rf "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
+mkdir -p "$FRAMEWORKS_DIR"
+cp -R "$MRA_BUILD/MediaRemoteAdapter.framework" "$FRAMEWORKS_DIR/"
+cp "$MRA_BUILD/MediaRemoteAdapterTestClient" "$MACOS_DIR/"
+cp "$MRA_SRC/bin/mediaremote-adapter.pl" "$RES_DIR/"
+cp "$MRA_SRC/LICENSE" "$RES_DIR/mediaremote-adapter-LICENSE.txt"  # BSD-3: notice ships with the binaries
+
 # Keep a consistent signing identity across builds so macOS can match privacy grants.
 # Switching identities can require granting Input Monitoring again. Order of preference:
 #   1. $KUROCAT_SIGN_IDENTITY (CI imports the shared certificate and sets this)
 #   2. Developer ID Application / Apple Development certificate in the keychain
 #   3. Self-signed "KuroCat Code Signing" certificate (create once: scripts/create-macos-signing-cert.sh)
 #   4. Ad-hoc (last resort — permission will be lost on every update)
+# Sign by SHA-1 hash, not by common name: duplicate certificates with the same
+# display name make `codesign --sign "<name>"` fail with "ambiguous".
 SIGN_IDENTITY="${KUROCAT_SIGN_IDENTITY:-}"
 if [ -z "$SIGN_IDENTITY" ]; then
-    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application:/ {print $2; exit}')"
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application:/{print $2; exit}')"
 fi
 if [ -z "$SIGN_IDENTITY" ]; then
     # Prefer the long-lived shared "KuroCat Code Signing" cert (matches CI so permissions survive updates)
-    if security find-identity -p codesigning 2>/dev/null | grep -q '"KuroCat Code Signing"'; then
-        SIGN_IDENTITY="KuroCat Code Signing"
-    fi
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/"KuroCat Code Signing"/{print $2; exit}')"
 fi
 if [ -z "$SIGN_IDENTITY" ]; then
-    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development:/ {print $2; exit}')"
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development:/{print $2; exit}')"
 fi
 
+# Sign nested code first with its own identifier, then the app itself. (`--deep` with
+# `--identifier` would stamp com.chanke.kurocat onto the nested framework too.)
+sign_bundle() {
+    local identity="$1"
+    codesign --force --sign "$identity" "$FRAMEWORKS_DIR/MediaRemoteAdapter.framework"
+    codesign --force --sign "$identity" --identifier "com.chanke.kurocat.mediaremote-testclient" \
+        "$MACOS_DIR/MediaRemoteAdapterTestClient"
+    codesign --force --sign "$identity" --identifier "com.chanke.kurocat" "$APP_BUNDLE"
+}
+
 if [ -n "$SIGN_IDENTITY" ]; then
-    echo "==> Signing with stable certificate"
-    codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "com.chanke.kurocat" "$APP_BUNDLE"
+    echo "==> Signing with stable certificate: $SIGN_IDENTITY"
+    sign_bundle "$SIGN_IDENTITY"
 else
     echo "==> WARNING: no stable signing certificate found — signing ad-hoc." >&2
     echo "    Users will have to re-enable Input Monitoring after EVERY update." >&2
@@ -165,7 +199,7 @@ else
         echo "[ERROR] KUROCAT_REQUIRE_STABLE_SIGNATURE is set: refusing to ship an ad-hoc build." >&2
         exit 1
     fi
-    codesign --force --deep --sign - --identifier "com.chanke.kurocat" "$APP_BUNDLE"
+    sign_bundle -
 fi
 echo "==> Designated requirement (what macOS uses to recognise KuroCat across updates):"
 codesign -d -r- "$APP_BUNDLE" 2>&1 | grep -i designated || true

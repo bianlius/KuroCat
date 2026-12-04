@@ -72,6 +72,10 @@ struct CatSettings {
     bool footEasterEgg = true;
     bool tailEasterEgg = true;
     bool keyboardMarquee = true;
+    int keySoundProfile = 0; // keysound::Profile: 0 = off, 1 = linear, 2 = tactile, 3 = clicky, 4 = mahjong
+    int keySoundVolume = 60; // 0..100
+    int purrMode = 1;        // keysound::PurrMode: 0 = off, 1 = pet/sleep (default), 2 = always
+    int purrVolume = 55;     // 0..100
     bool skinSwapAnimation = true;
     bool levelKeyboard = true;
     int obsCaptureMode = 0; // 0 = off, 1 = OBS transparent window capture, 2 = OBS green screen (#00FF00)
@@ -139,6 +143,10 @@ struct CatSettings {
         footEasterEgg    = readDword(L"FootEasterEgg", 1) != 0;
         tailEasterEgg    = readDword(L"TailEasterEgg", 1) != 0;
         keyboardMarquee  = readDword(L"KeyboardMarquee", 1) != 0;
+        keySoundProfile  = std::clamp(static_cast<int>(readDword(L"KeySoundProfile", 0)), 0, 4);
+        keySoundVolume   = std::clamp(static_cast<int>(readDword(L"KeySoundVolume", 60)), 0, 100);
+        purrMode         = std::clamp(static_cast<int>(readDword(L"PurrMode", 1)), 0, 2);
+        purrVolume       = std::clamp(static_cast<int>(readDword(L"PurrVolume", 55)), 0, 100);
         skinSwapAnimation = readDword(L"SkinSwapAnimation", 1) != 0;
         levelKeyboard    = readDword(L"LevelKeyboard", 1) != 0;
         KeyboardLayout::levelKeyboard() = levelKeyboard;
@@ -241,6 +249,10 @@ struct CatSettings {
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
         writeDword(L"TailEasterEgg", tailEasterEgg ? 1 : 0);
         writeDword(L"KeyboardMarquee", keyboardMarquee ? 1 : 0);
+        writeDword(L"KeySoundProfile", static_cast<DWORD>(keySoundProfile));
+        writeDword(L"KeySoundVolume", static_cast<DWORD>(keySoundVolume));
+        writeDword(L"PurrMode", static_cast<DWORD>(purrMode));
+        writeDword(L"PurrVolume", static_cast<DWORD>(purrVolume));
         writeDword(L"SkinSwapAnimation", skinSwapAnimation ? 1 : 0);
         writeDword(L"LevelKeyboard", levelKeyboard ? 1 : 0);
         writeDword(L"OBSCaptureMode", (DWORD)obsCaptureMode);
@@ -540,7 +552,19 @@ public:
     bool isYawning_ = false;
     bool hasYawnedThisIdle_ = false;
 
+    bool passwordFieldFocused = false;
+
+    void setPasswordFieldFocused(bool focused) {
+        if (focused && !passwordFieldFocused) {
+            floatingKeycaps.clear();
+            keyGlow.clear();
+            kbSparkTimer = 0.0f;
+        }
+        passwordFieldFocused = focused;
+    }
+
     float effectiveEyeClosure() const {
+        if (passwordFieldFocused) return 1.0f;
         float petClose = std::max(petHeadIntensity, petBodyIntensity * 0.62f);
         float sleepClose = std::max(sleepiness * 0.92f, yawnAmount * 0.96f);
         return std::min(1.0f, std::max(blinkProgress_, std::max(petClose, sleepClose)));
@@ -548,7 +572,7 @@ public:
 
     float blinkProgress() const { return blinkProgress_; }
     float breathingOffset() const { return std::sin(time * 2.1f) * 1.6f; }
-    bool isHappyClosedEyes() const { return petHeadIntensity > 0.45f; }
+    bool isHappyClosedEyes() const { return passwordFieldFocused || petHeadIntensity > 0.45f; }
     bool isBlissfulSquint() const { return petBodyIntensity > 0.35f && !isHappyClosedEyes(); }
 
     void triggerKeyDown(PhysicalKey key, const CatSettings& settings, bool douniTyping = false,
@@ -804,8 +828,10 @@ public:
         engine.pollMouse(dt);
 
         double now = nowSeconds();
-        const auto& activeKeys = engine.activeKeys;
-        const auto& orderedKeys = engine.pressedOrder;
+        static const std::unordered_set<PhysicalKey> noKeys;
+        const auto& activeKeys = passwordFieldFocused ? noKeys : engine.activeKeys;
+        static const std::vector<PhysicalKey> noOrderedKeys;
+        const auto& orderedKeys = passwordFieldFocused ? noOrderedKeys : engine.pressedOrder;
 
         // 1. Petting decay & sparkles
         if (now - lastPetTime_ > 0.28) {

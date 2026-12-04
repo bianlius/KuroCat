@@ -23,6 +23,7 @@ final class RenderSettings {
     let appLanguage = AppLanguage.zh
     let skinSwapAnimation = false
     let alwaysHunt = false
+    let trackpadMode = 0
     let scale: CGFloat = 1
     let showMouseBadges = false
     let enableDragAnimation = true
