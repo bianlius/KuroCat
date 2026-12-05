@@ -1,4 +1,7 @@
 {
     "python.analysis.stubPath": "/Users/gaohangxin/.kendryte/k230_canmv_pylance/b0151efdd6ac1458/typings",
-    "cmake.sourceDirectory": "/Users/gaohangxin/Desktop/Mine/KuroCat/windows"
+    "cmake.sourceDirectory": "/Users/gaohangxin/Desktop/Mine/KuroCat/windows",
+    "python.analysis.extraPaths": [
+        "/Users/gaohangxin/.kendryte/k230_canmv_stubs/b77d458260c8eb366c8f24af93dd0b4746bfc9ce"
+    ]
 }

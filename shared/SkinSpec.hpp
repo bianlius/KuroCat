@@ -3,6 +3,7 @@
 // Header-only, C++17, no third-party dependencies, locale-independent number parsing.
 #pragma once
 #include "UiLanguage.hpp"
+#include "Rig.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -54,6 +55,7 @@ struct SkinMark {
     SkinColor color;
     std::vector<SkinPoint> points;
     bool clipToBib = false;
+    bool preserveShape = false;
     SkinBrush brush = SkinBrush::Round;
     float softness = 0.65f;
 };
@@ -63,6 +65,7 @@ struct SkinShape {
     float bodyWidth = 1, headScale = 1, earSize = 1, earBaseWidth = 1, earPointiness = 1, earSpacing = 1;
     float tailLength = 1, tailThickness = 1, tailRootY = 0;
     float cheekFullness = 1, neckWidth = 1, pawStagger = 1;
+    float faceTaper = 0, tailTaper = 0, earLance = 0, tailLance = 0;
     float armSpacing = 1, armLength = 1, armRootY = 0;
     float hindLegRootX = 0, hindLegRootY = 0, hindLegWidth = 1, hindLegReach = 1;
 };
@@ -123,7 +126,7 @@ struct SkinSpec {
     std::vector<uint8_t> preview;
 
     bool isCharacterSkin() const {
-        return builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar");
+        return builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu");
     }
     bool supportsGamepad() const {
         return !isCharacterSkin() && renderStyle != SkinRenderStyle::Douni && renderStyle != SkinRenderStyle::Beagle;
@@ -575,6 +578,8 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         SkinShape& h = s.shape;
         if (!number(c, sh->get("bodyWidth"), "shape.bodyWidth", 0.85, 1.35, h.bodyWidth) ||
             !number(c, sh->get("headScale"), "shape.headScale", 0.90, 1.15, h.headScale) ||
+            !number(c, sh->get("earLance"), "shape.earLance", 0, 1, h.earLance) ||
+            !number(c, sh->get("tailLance"), "shape.tailLance", 0, 1, h.tailLance) ||
             !number(c, sh->get("earSize"), "shape.earSize", 0.80, 1.25, h.earSize) ||
             !number(c, sh->get("earBaseWidth"), "shape.earBaseWidth", 0.65, 1.40, h.earBaseWidth) ||
             !number(c, sh->get("earPointiness"), "shape.earPointiness", 0.50, 1.50, h.earPointiness) ||
@@ -583,6 +588,8 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
             !number(c, sh->get("tailThickness"), "shape.tailThickness", 0.70, 1.50, h.tailThickness) ||
             !number(c, sh->get("tailRootY"), "shape.tailRootY", -30.0, 30.0, h.tailRootY) ||
             !number(c, sh->get("cheekFullness"), "shape.cheekFullness", 0.85, 1.25, h.cheekFullness) ||
+            !number(c, sh->get("faceTaper"), "shape.faceTaper", 0.0, 1.0, h.faceTaper) ||
+            !number(c, sh->get("tailTaper"), "shape.tailTaper", 0.0, 1.0, h.tailTaper) ||
             !number(c, sh->get("neckWidth"), "shape.neckWidth", 0.65, 1.40, h.neckWidth) ||
             !number(c, sh->get("pawStagger"), "shape.pawStagger", 0.0, 1.0, h.pawStagger) ||
             !number(c, sh->get("armSpacing"), "shape.armSpacing", 0.50, 1.60, h.armSpacing) ||
@@ -706,6 +713,10 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
                     error = f + ".points[" + std::to_string(k) + kuro_i18n::tr("] 必须是 [x, y]", "] must be [x, y]", "] должно быть [x, y]"); return false;
                 }
                 mark.points.push_back({clampf(pt.items[0].n, -400, 400), clampf(pt.items[1].n, -400, 400)});
+            }
+            if (const Value* rigid = m.get("preserveShape")) {
+                if (rigid->type != Value::JBool) { error = f + kuro_i18n::tr(".preserveShape 必须是布尔值", ".preserveShape must be a boolean", ".preserveShape должно быть логическим значением"); return false; }
+                mark.preserveShape = rigid->b;
             }
             if (const Value* cb = m.get("clipToBib")) mark.clipToBib = (cb->type == Value::JBool && cb->b);
             if (const Value* br = m.get("brush"); br && br->type == Value::JString) {
@@ -832,9 +843,13 @@ inline std::string SkinSpec::contentId(const std::string& bytes) {
 // Head/body split used to clip regions (docs/skin-format.md §2.3): the jaw line runs from under one
 // cheek (±44·cheekFullness, 8) down to the chin (0, 34) in head space; head + skull regions are drawn
 // on the side above it, body regions below it. The polygon is in head space (projected like head marks).
-inline std::vector<SkinPoint> skinJawSide(bool headSide, float cheekFullness) {
+inline std::vector<SkinPoint> skinJawSide(bool headSide, float cheekFullness, float faceTaper = 0) {
     float c = cheekFullness, edgeY = headSide ? -400.0f : 400.0f;
-    std::vector<SkinPoint> pts = {{-400, edgeY}, {400, edgeY}, {400, 8}};
+    const float jy = 8 + (kurorig::ProfileFaceJawEdgeY - 8) * faceTaper;
+    const float cy = 22 + (kurorig::ProfileFaceJawControlY - 22) * faceTaper;
+    const float chinX = 24 + (kurorig::ProfileFaceChinControlX - 24) * faceTaper;
+    const float chinY = 34 + (kurorig::ProfileFaceChinY - 34) * faceTaper;
+    std::vector<SkinPoint> pts = {{-400, edgeY}, {400, edgeY}, {400, jy}};
     auto cubicTo = [&](SkinPoint p0, SkinPoint p1, SkinPoint p2, SkinPoint p3) {
         for (int i = 1; i <= 16; ++i) {
             float t = i / 16.0f, u = 1 - t;
@@ -842,10 +857,10 @@ inline std::vector<SkinPoint> skinJawSide(bool headSide, float cheekFullness) {
                            u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y});
         }
     };
-    pts.push_back({44 * c, 8});
-    cubicTo({44 * c, 8}, {44 * c, 22}, {24 * c, 34}, {0, 34});
-    cubicTo({0, 34}, {-24 * c, 34}, {-44 * c, 22}, {-44 * c, 8});
-    pts.push_back({-400, 8});
+    pts.push_back({44 * c, jy});
+    cubicTo({44 * c, jy}, {44 * c, cy}, {chinX * c, chinY}, {0, chinY});
+    cubicTo({0, chinY}, {-chinX * c, chinY}, {-44 * c, cy}, {-44 * c, jy});
+    pts.push_back({-400, jy});
     return pts;
 }
 

@@ -22,10 +22,11 @@ enum class CatCoatTheme : int {
     Tabby = 5,
     Dazed = 6,
     Pikachu = 7,
-    Gengar = 8
+    Gengar = 8,
+    Mimikyu = 9
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Gengar) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Mimikyu) + 1;
 
 enum class CatHitZone {
     None,
@@ -110,7 +111,7 @@ struct CatSettings {
     bool usesBuiltInCoat(CatCoatTheme coat) const { return coatTheme == coat && customSkin.empty(); }
 
     bool supportsFootEasterEgg() const {
-        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) && !usesBuiltInCoat(CatCoatTheme::Gengar);
+        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) && !usesBuiltInCoat(CatCoatTheme::Gengar) && !usesBuiltInCoat(CatCoatTheme::Mimikyu);
     }
 
     void loadFromRegistry() {
@@ -174,7 +175,10 @@ struct CatSettings {
         alwaysOnTop      = readDword(L"AlwaysOnTop", 1) != 0;
         runAsAdmin       = readDword(L"RunAsAdmin", 0) != 0;
         scale            = std::clamp((float)readDword(L"ScalePct", 100) / 100.0f, 0.45f, 2.50f);
-        coatTheme        = (CatCoatTheme)std::clamp((int)readDword(L"CoatTheme", 0), 0, BuiltInCoatCount - 1);
+        // Preserve the Mimikyu selection saved by earlier local builds.
+        const DWORD savedCoat = readDword(L"CoatTheme", 0);
+        const DWORD coat = savedCoat == 10 ? static_cast<DWORD>(CatCoatTheme::Mimikyu) : savedCoat;
+        coatTheme        = coat < static_cast<DWORD>(BuiltInCoatCount) ? static_cast<CatCoatTheme>(coat) : CatCoatTheme::ClassicBlack;
         keyboardTheme    = (KeyboardTheme)std::clamp((int)readDword(L"KeyboardTheme", 0), 0, 2);
         eyeTheme         = (EyeColorTheme)std::clamp((int)readDword(L"EyeTheme", 0), 0, (int)EyeColorTheme::OliveGold);
         overrideSkinIris = readDword(L"OverrideSkinIris", 0) != 0;
@@ -397,6 +401,7 @@ public:
     static constexpr Pt HindFootRest    = { 214.0f, 234.0f };
     static constexpr Pt MouseBaseCenter = { 78.0f, 258.0f };
 
+    Spring1D leftPawReach{0.0f}, rightPawReach{0.0f};
     Spring2D leftPaw{LeftPawRest};
     Spring2D rightPaw{RightPawRest};
     Spring2D hindFoot{HindFootRest};
@@ -1300,6 +1305,10 @@ public:
         tailCurl.step(dt, 135.0f, 10.5f);
         tailAgility.step(dt, 40.0f, 10.0f);
 
+        leftPawReach.target = (leftPawTyping || leftPawOnMouse) ? 1.0f : 0.0f;
+        rightPawReach.target = rightPawTyping ? 1.0f : 0.0f;
+        leftPawReach.step(dt, 360.0f, 24.0f);
+        rightPawReach.step(dt, 360.0f, 24.0f);
         leftPaw.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
         hindFoot.step(dt, 320.0f, 22.0f);

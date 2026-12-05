@@ -40,6 +40,7 @@ extension CatCoatTheme {
         case .doraemon: return L(rawValue, "Doraemon", "Дораэмон")
         case .pikachu: return L(rawValue, "Pikachu", "Пикачу")
         case .gengar: return L(rawValue, "Gengar", "Генгар")
+        case .mimikyu: return L(rawValue, "Mimikyu (Hand Drawn)", "Мимикью (рисованный)")
         }
     }
 }
@@ -86,8 +87,9 @@ enum CatCoatTheme: String, CaseIterable {
     case doraemon = "哆啦A梦"
     case pikachu = "皮卡丘"
     case gengar = "耿鬼"
+    case mimikyu = "谜拟丘（手绘）"
 
-    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar }
+    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu }
 }
 
 enum EyeColorTheme: String, CaseIterable {
@@ -558,6 +560,8 @@ final class CatPhysics {
     static let mouseBaseCenter = CGPoint(x: 78, y: 258)
 
     // Springs
+    var leftPawReach = Spring1D(0)
+    var rightPawReach = Spring1D(0)
     var leftPaw = Spring2D(leftPawRest)
     var rightPaw = Spring2D(rightPawRest)
     var hindFoot = Spring2D(hindFootRest)
@@ -1646,6 +1650,10 @@ final class CatPhysics {
         tailCurl.step(dt: dt, stiffness: 135, damping: 10.5)
         tailAgility.step(dt: dt, stiffness: 40, damping: 10)
 
+        leftPawReach.target = (leftPawTyping || leftPawOnMouse) ? 1 : 0
+        rightPawReach.target = rightPawTyping ? 1 : 0
+        leftPawReach.step(dt: dt, stiffness: 360, damping: 24)
+        rightPawReach.step(dt: dt, stiffness: 360, damping: 24)
         leftPaw.step(dt: dt, stiffness: 360, damping: 24)
         rightPaw.step(dt: dt, stiffness: 360, damping: 24)
         hindFoot.step(dt: dt, stiffness: 320, damping: 22)
@@ -1897,6 +1905,22 @@ struct SkinRegion {
     var fill: SkinColor                  // alpha already multiplied in
     var anchors: [SkinBezierAnchor]      // closed path, >= 2 anchors
     var flat: [CGPoint]                  // 16 segments per cubic, in part space
+
+    init(space: SkinSpace, fill: SkinColor, anchors: [SkinBezierAnchor]) {
+        self.space = space
+        self.fill = fill
+        self.anchors = anchors
+        flat = []
+        flat.reserveCapacity(anchors.count * 16)
+        for (i, a) in anchors.enumerated() {
+            let b = anchors[(i + 1) % anchors.count]
+            for step in 0..<16 {
+                let t = CGFloat(step) / 16, u = 1 - t
+                flat.append(CGPoint(x: u*u*u*a.x + 3*u*u*t*a.outX + 3*u*t*t*b.inX + t*t*t*b.x,
+                                    y: u*u*u*a.y + 3*u*u*t*a.outY + 3*u*t*t*b.inY + t*t*t*b.y))
+            }
+        }
+    }
 }
 
 enum SkinBrush: String {
@@ -1909,9 +1933,57 @@ struct SkinMark {
     var width: CGFloat
     var color: SkinColor
     var points: [CGPoint]
+    var preserveShape: Bool = false
     var clipToBib: Bool = false
     var brush: SkinBrush = .round
     var softness: CGFloat = 0.65
+}
+
+extension KuroRig {
+    static func fitLanceEarTip(base: CGPoint, tip: CGPoint, center: CGPoint, scale: CGFloat, tilt: CGFloat, side: CGFloat) -> CGPoint {
+        let c=cos(tilt), s=sin(tilt)
+        if center.y + scale * (tip.x*s + tip.y*c) >= profileEarTopMargin { return tip }
+        let baseX=center.x+scale*(base.x*c-base.y*s), baseY=center.y+scale*(base.x*s+base.y*c)
+        let length=hypot(tip.x-base.x,tip.y-base.y)*scale, dy=profileEarTopMargin-baseY
+        let x=baseX+side*sqrt(max(0,length*length-dy*dy))
+        let rx=(x-center.x)/scale, ry=(profileEarTopMargin-center.y)/scale
+        return CGPoint(x:rx*c+ry*s,y:-rx*s+ry*c)
+    }
+    static func lanceEarUV(_ t: CGFloat, _ side: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(x: side * (3*u*u*t*profileEarBladeControl1X + 3*u*t*t*profileEarBladeControl2X),
+                       y: 3*u*u*t*profileEarBladeControl1Y + 3*u*t*t*profileEarBladeControl2Y - 100*t*t*t)
+    }
+    static func lanceTailPoint(_ root: CGPoint, t: CGFloat, length: CGFloat, wag1: CGFloat, wag2: CGFloat) -> CGPoint {
+        CGPoint(x: root.x + t * length * (profileTailLanceReachX + wag2 * profileTailLanceWagGain),
+                y: root.y + t * length * (profileTailLanceReachY + wag1 * profileTailLanceWagGain))
+    }
+    static func tuckLanceTailPoint(root: CGPoint, point: CGPoint, tip: CGPoint, progress: CGFloat) -> CGPoint {
+        let dx = tip.x - root.x, dy = tip.y - root.y
+        let spanSquared = dx * dx + dy * dy
+        guard spanSquared >= 0.0001 else { return point }
+        let span = sqrt(spanSquared)
+        let endX = span * profileTailSleepLengthScale * cos(profileTailSleepAngle)
+        let endY = span * profileTailSleepLengthScale * profileTailSleepVerticalScale * sin(profileTailSleepAngle)
+        let tuckedX = dx + (endX - dx) * progress
+        let tuckedY = dy + (endY - dy) * progress + 4 * progress * (1 - progress) * span * profileTailSleepArcDepth
+        let c = (dx * tuckedX + dy * tuckedY) / spanSquared
+        let s = (dx * tuckedY - dy * tuckedX) / spanSquared
+        let x = point.x - root.x, y = point.y - root.y
+        return CGPoint(x: root.x + x * c - y * s, y: root.y + x * s + y * c)
+    }
+    static func rigidArmMarkPoint(_ offset: CGPoint, anchor: CGPoint, tangent: CGPoint, across: CGPoint) -> CGPoint {
+        let len = hypot(tangent.x, tangent.y)
+        let axis = len > 0.00001 ? CGPoint(x: tangent.x / len, y: tangent.y / len) : CGPoint(x: 0, y: 1)
+        let side: CGFloat = -axis.y * across.x + axis.x * across.y < 0 ? -1 : 1
+        let x = offset.x * profileArmMarkScaleX, y = offset.y * profileArmMarkScaleY * side
+        return CGPoint(x: anchor.x + axis.x * x - axis.y * y, y: anchor.y + axis.y * x + axis.x * y)
+    }
+    static func tailProfileScale(_ t: CGFloat, _ taper: CGFloat) -> CGFloat {
+        if taper <= 0 { return 1 }
+        let t = max(0, min(1, t))
+        return 1 - taper + taper * profileTailRootGain * 4 * t * (1 - t)
+    }
 }
 
 struct SkinShape: Hashable {
@@ -1919,6 +1991,7 @@ struct SkinShape: Hashable {
     var bodyWidth: CGFloat = 1, headScale: CGFloat = 1, earSize: CGFloat = 1, earBaseWidth: CGFloat = 1, earPointiness: CGFloat = 1, earSpacing: CGFloat = 1
     var tailLength: CGFloat = 1, tailThickness: CGFloat = 1, tailRootY: CGFloat = 0
     var cheekFullness: CGFloat = 1, neckWidth: CGFloat = 1, pawStagger: CGFloat = 1
+    var faceTaper: CGFloat = 0, tailTaper: CGFloat = 0, earLance: CGFloat = 0, tailLance: CGFloat = 0
     var armSpacing: CGFloat = 1, armLength: CGFloat = 1, armRootY: CGFloat = 0
     var hindLegRootX: CGFloat = 0, hindLegRootY: CGFloat = 0, hindLegWidth: CGFloat = 1, hindLegReach: CGFloat = 1
 }
@@ -1980,6 +2053,7 @@ extension SkinSpec {
         case "builtin:doraemon": return CatCoatTheme.doraemon.localizedName
         case "builtin:pikachu": return CatCoatTheme.pikachu.localizedName
         case "builtin:gengar": return CatCoatTheme.gengar.localizedName
+        case "builtin:mimikyu": return CatCoatTheme.mimikyu.localizedName
         default: return name
         }
     }
@@ -2027,7 +2101,7 @@ struct SkinSpec {
     }
 
     var isCharacterSkin: Bool {
-        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar")
+        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu")
     }
     var supportsGamepad: Bool { !isCharacterSkin && renderStyle != .douni && renderStyle != .beagle }
     var supportsSkinSwap: Bool { !isCharacterSkin && renderStyle.supportsSkinSwap }
@@ -2106,8 +2180,12 @@ struct SkinSpec {
         gengar.id = "builtin:gengar"
         gengar.name = CatCoatTheme.gengar.rawValue
         gengar.palette.body = .hex(0x817197)
+        var mimikyu = k
+        mimikyu.id = "builtin:mimikyu"
+        mimikyu.name = CatCoatTheme.mimikyu.rawValue
+        mimikyu.palette.body = .hex(0xD9D0A4)
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
-                .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar]
+                .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar, .mimikyu: mimikyu]
     }()
 
     private static func skinMark(_ m: CoatMark) -> SkinMark {
@@ -2117,9 +2195,13 @@ struct SkinSpec {
 
     // MARK: Jaw line used to split head and body regions (docs/skin-format.md §2.3)
 
-    static func jawSide(head headSide: Bool, cheekFullness c: CGFloat) -> [CGPoint] {
+    static func jawSide(head headSide: Bool, cheekFullness c: CGFloat, faceTaper: CGFloat = 0) -> [CGPoint] {
         let edgeY: CGFloat = headSide ? -400 : 400
-        var pts = [CGPoint(x: -400, y: edgeY), CGPoint(x: 400, y: edgeY), CGPoint(x: 400, y: 8)]
+        let jy = 8 + (KuroRig.profileFaceJawEdgeY - 8) * faceTaper
+        let cy = 22 + (KuroRig.profileFaceJawControlY - 22) * faceTaper
+        let chinX = 24 + (KuroRig.profileFaceChinControlX - 24) * faceTaper
+        let chinY = 34 + (KuroRig.profileFaceChinY - 34) * faceTaper
+        var pts = [CGPoint(x: -400, y: edgeY), CGPoint(x: 400, y: edgeY), CGPoint(x: 400, y: jy)]
         func cubicTo(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint) {
             for i in 1...16 {
                 let t = CGFloat(i) / 16, u = 1 - t
@@ -2127,10 +2209,10 @@ struct SkinSpec {
                                    y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y))
             }
         }
-        pts.append(CGPoint(x: 44 * c, y: 8))
-        cubicTo(CGPoint(x: 44 * c, y: 8), CGPoint(x: 44 * c, y: 22), CGPoint(x: 24 * c, y: 34), CGPoint(x: 0, y: 34))
-        cubicTo(CGPoint(x: 0, y: 34), CGPoint(x: -24 * c, y: 34), CGPoint(x: -44 * c, y: 22), CGPoint(x: -44 * c, y: 8))
-        pts.append(CGPoint(x: -400, y: 8))
+        pts.append(CGPoint(x: 44 * c, y: jy))
+        cubicTo(CGPoint(x: 44 * c, y: jy), CGPoint(x: 44 * c, y: cy), CGPoint(x: chinX * c, y: chinY), CGPoint(x: 0, y: chinY))
+        cubicTo(CGPoint(x: 0, y: chinY), CGPoint(x: -chinX * c, y: chinY), CGPoint(x: -44 * c, y: cy), CGPoint(x: -44 * c, y: jy))
+        pts.append(CGPoint(x: -400, y: jy))
         return pts
     }
 
@@ -2266,6 +2348,8 @@ struct SkinSpec {
             }
             spec.shape.bodyWidth = try number(sh["bodyWidth"], "shape.bodyWidth", 0.85, 1.35, 1)
             spec.shape.headScale = try number(sh["headScale"], "shape.headScale", 0.90, 1.15, 1)
+            spec.shape.earLance = try number(sh["earLance"], "shape.earLance", 0, 1, 0)
+            spec.shape.tailLance = try number(sh["tailLance"], "shape.tailLance", 0, 1, 0)
             spec.shape.earSize = try number(sh["earSize"], "shape.earSize", 0.80, 1.25, 1)
             spec.shape.earBaseWidth = try number(sh["earBaseWidth"], "shape.earBaseWidth", 0.65, 1.40, 1)
             spec.shape.earPointiness = try number(sh["earPointiness"], "shape.earPointiness", 0.50, 1.50, 1)
@@ -2274,6 +2358,8 @@ struct SkinSpec {
             spec.shape.tailThickness = try number(sh["tailThickness"], "shape.tailThickness", 0.70, 1.50, 1)
             spec.shape.tailRootY = try number(sh["tailRootY"], "shape.tailRootY", -30, 30, 0)
             spec.shape.cheekFullness = try number(sh["cheekFullness"], "shape.cheekFullness", 0.85, 1.25, 1)
+            spec.shape.faceTaper = try number(sh["faceTaper"], "shape.faceTaper", 0, 1, 0)
+            spec.shape.tailTaper = try number(sh["tailTaper"], "shape.tailTaper", 0, 1, 0)
             spec.shape.neckWidth = try number(sh["neckWidth"], "shape.neckWidth", 0.65, 1.40, 1)
             spec.shape.pawStagger = try number(sh["pawStagger"], "shape.pawStagger", 0, 1, 1)
             spec.shape.armSpacing = try number(sh["armSpacing"], "shape.armSpacing", 0.50, 1.60, 1)
@@ -2339,16 +2425,7 @@ struct SkinSpec {
                     let outY = try number(a["outY"], "\(af).outY", -400, 400, y)
                     anchors.append(SkinBezierAnchor(x: x, y: y, inX: inX, inY: inY, outX: outX, outY: outY))
                 }
-                var flat: [CGPoint] = []
-                for k in 0..<anchors.count {
-                    let a = anchors[k], b = anchors[(k + 1) % anchors.count]
-                    for step in 0..<16 {
-                        let t = CGFloat(step) / 16, u = 1 - t
-                        flat.append(CGPoint(x: u*u*u*a.x + 3*u*u*t*a.outX + 3*u*t*t*b.inX + t*t*t*b.x,
-                                            y: u*u*u*a.y + 3*u*u*t*a.outY + 3*u*t*t*b.inY + t*t*t*b.y))
-                    }
-                }
-                spec.regions.append(SkinRegion(space: sp, fill: fill, anchors: anchors, flat: flat))
+                spec.regions.append(SkinRegion(space: sp, fill: fill, anchors: anchors))
             }
         }
 
@@ -2377,10 +2454,14 @@ struct SkinSpec {
                     }
                     pts.append(CGPoint(x: min(400, max(-400, x)), y: min(400, max(-400, y))))
                 }
+                if let value = m["preserveShape"], !isBool(value) {
+                    throw fail(L("\(f).preserveShape 必须是布尔值", "\(f).preserveShape must be a boolean", "\(f).preserveShape должно быть логическим значением"))
+                }
+                let preserveShape = (m["preserveShape"] as? Bool) == true
                 let clipToBib = (m["clipToBib"] as? Bool) == true
                 let brush = (m["brush"] as? String).flatMap(SkinBrush.init(rawValue:)) ?? .round
                 let softness = try number(m["softness"], "\(f).softness", 0, 1, 0.65)
-                spec.marks.append(SkinMark(space: sp, stroke: stroke, width: width, color: c, points: pts, clipToBib: clipToBib, brush: brush, softness: softness))
+                spec.marks.append(SkinMark(space: sp, stroke: stroke, width: width, color: c, points: pts, preserveShape: preserveShape, clipToBib: clipToBib, brush: brush, softness: softness))
             }
         }
 
@@ -2868,6 +2949,91 @@ enum KuroRig {
     static let lieSquash: CGFloat = 0.42
     static let squashWiden: CGFloat = 0.55
     static let lieWiden: CGFloat = 0.03
+    static let neckMinimumWidth: CGFloat = 0.65
+    static let neckCheekHandleX: CGFloat = 1.5
+    static let profileFaceCrownY: CGFloat = -36.0
+    static let profileFaceCheekY: CGFloat = -6.0
+    static let profileFaceCheekTopY: CGFloat = -24.0
+    static let profileFaceJawEdgeY: CGFloat = -2.0
+    static let profileFaceJawControlY: CGFloat = 22.0
+    static let profileFaceChinControlX: CGFloat = 12.0
+    static let profileFaceChinY: CGFloat = 40.0
+    static let profileTailRootGain: CGFloat = 2.5
+    static let profileTailPower: CGFloat = 0.65
+    static let profileTailSegments: CGFloat = 64.0
+    static let profileTailRootRise: CGFloat = 0.25
+    static let profileTailHipY: CGFloat = -14.0
+    static let profileEarSharpnessStart: CGFloat = 1.0
+    static let profileEarSharpnessEnd: CGFloat = 1.5
+    static let profileArmMarkScaleX: CGFloat = 0.28
+    static let profileArmMarkScaleY: CGFloat = 0.7
+    static let profileEarRootX: CGFloat = 29.0
+    static let profileEarRootY: CGFloat = -16.0
+    static let profileEarBladeWidth: CGFloat = 22.0
+    static let profileEarLanceTipX: CGFloat = 64.0
+    static let profileEarLanceTipBaseY: CGFloat = -66.0
+    static let profileEarBladeControl1X: CGFloat = 60.0
+    static let profileEarBladeControl1Y: CGFloat = -25.0
+    static let profileEarBladeControl2X: CGFloat = 55.0
+    static let profileEarBladeControl2Y: CGFloat = -65.0
+    static let profileTailLanceReachX: CGFloat = 94.0
+    static let profileTailLanceReachY: CGFloat = -84.0
+    static let profileTailLanceWagGain: CGFloat = 0.25
+    static let profileTailLanceSwingGain: CGFloat = 0.35
+    static let profileTailSleepAngle: CGFloat = 2.65
+    static let profileTailSleepLengthScale: CGFloat = 0.76
+    static let profileTailSleepVerticalScale: CGFloat = 0.32
+    static let profileTailSleepArcDepth: CGFloat = 0.59
+    static let profileEarTopMargin: CGFloat = 8.0
+    static let mimikyuScale: CGFloat = 0.88
+    static let mimikyuOutlineWidth: CGFloat = 2.0
+    static let mimikyuArtCenterX: CGFloat = 100.0
+    static let mimikyuArtSeatY: CGFloat = 260.0
+    static let mimikyuSeatOffsetX: CGFloat = 8.0
+    static let mimikyuSeatY: CGFloat = 244.0
+    static let mimikyuArtGripY: CGFloat = 89.0
+    static let mimikyuCanvasGripY: CGFloat = 88.0
+    static let mimikyuHeadCenterY: CGFloat = 139.0
+    static let mimikyuHeadDepth: CGFloat = 3.5
+    static let mimikyuFaceDepth: CGFloat = 1.5
+    static let mimikyuSleepHeadDrop: CGFloat = 42.0
+    static let mimikyuRootX: CGFloat = 17.0
+    static let mimikyuRootY: CGFloat = 241.0
+    static let mimikyuIdleWristX: CGFloat = 18.0
+    static let mimikyuIdleWristY: CGFloat = 251.0
+    static let mimikyuHangingWristX: CGFloat = 55.0
+    static let mimikyuHangingWristY: CGFloat = 254.0
+    static let mimikyuArmWidth: CGFloat = 4.2
+    static let mimikyuKeyboardGripU: CGFloat = 0.67
+    static let mimikyuKeyboardGripV: CGFloat = 0.0
+    static let mimikyuPickupReachEnd: CGFloat = 0.22
+    static let mimikyuKeyboardCarryY: CGFloat = 258.0
+    static let mimikyuKeyboardLoweringEnd: CGFloat = 0.3
+    static let mimikyuKeyboardCarryAngle: CGFloat = 0.0
+    static let mimikyuKeyboardSwingGain: CGFloat = 0.0
+    static let mimikyuPointerCarryAngle: CGFloat = 0.54
+    static let mimikyuMouseHangingWristX: CGFloat = 36.0
+    static let mimikyuMouseHangingWristY: CGFloat = 278.0
+    static let mimikyuMouseCarryAngle: CGFloat = 0.28
+    static let mimikyuMouseAxisAngle: CGFloat = 0.22
+    static let mimikyuDeviceSwingGain: CGFloat = 0.23
+    static let mimikyuSleepBodySquash: CGFloat = 0.34
+    static let mimikyuBodyTiltGain: CGFloat = 0.3
+    static let mimikyuSwingGain: CGFloat = 0.14
+    static let mimikyuTorsoStretch: CGFloat = 0.03
+    static let mimikyuHeadTiltGain: CGFloat = 0.28
+    static let mimikyuWristSwing: CGFloat = 5.0
+    static let mimikyuWristVertical: CGFloat = 4.0
+    static let mimikyuReachDistance: CGFloat = 8.0
+    static let mimikyuArmBend: CGFloat = 20.0
+    static let mimikyuTailRootX: CGFloat = 133.0
+    static let mimikyuTailRootY: CGFloat = 239.0
+    static let mimikyuTailWagGain: CGFloat = 0.035
+    static let mimikyuTailSleepAngle: CGFloat = 0.45
+    static let mimikyuEyeClosedAt: CGFloat = 0.92
+    static let mimikyuBellyGazeX: CGFloat = 1.2
+    static let mimikyuBellyGazeY: CGFloat = 0.8
+    static let mimikyuBellyBlinkY: CGFloat = 213.796993
     static let keyboardGripV: CGFloat = 0.52
     static let doraemonArtGripY: CGFloat = 18.0
     static let doraemonCanvasGripY: CGFloat = 39.0

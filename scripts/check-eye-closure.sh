@@ -25,7 +25,7 @@ PY
 swiftc -module-cache-path "$CHECK_DIR/cache" \
     "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" \
     "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" \
-    "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" \
+    "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
     "$CHECK_DIR/CatPhysics.swift" "$CHECK_DIR/OriginalRenderer.swift" "$CHECK_DIR/FixedRenderer.swift" \
     "$ROOT/tests/eye-closure/main.swift" -o "$CHECK_DIR/check" \
     -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon -framework ImageIO

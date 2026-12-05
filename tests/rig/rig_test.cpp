@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "../../shared/Rig.hpp"
+#include "../../shared/SkinSpec.hpp"
 
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: %s golden.tsv\n", argv[0]); return 2; }
@@ -24,12 +25,39 @@ int main(int argc, char** argv) {
         double d;
         while (ss >> d) v.push_back(d);
         kurorig::Vec2 got{};
-        if (kind == "head" && v.size() == 12) {
+        if (kind == "lanceEar" && v.size()==4) {
+            got=kurorig::lanceEarUV(v[0],v[1]);
+        } else if (kind == "lanceTail" && v.size()==8) {
+            got=kurorig::lanceTailPoint({(float)v[0],(float)v[1]},v[2],v[3],v[4],v[5]);
+        } else if (kind == "sleepTail" && v.size() == 9) {
+            got = kurorig::tuckLanceTailPoint(
+                {(float)v[0], (float)v[1]}, {(float)v[2], (float)v[3]},
+                {(float)v[4], (float)v[5]}, (float)v[6]);
+        } else if (kind == "earFit" && v.size()==11) {
+            got=kurorig::fitLanceEarTip({(float)v[0],(float)v[1]},{(float)v[2],(float)v[3]},{(float)v[4],(float)v[5]},v[6],v[7],v[8]);
+        } else if (kind == "rigidMark" && v.size() == 10) {
+            got = kurorig::rigidArmMarkPoint({(float)v[0],(float)v[1]}, {(float)v[2],(float)v[3]}, {(float)v[4],(float)v[5]}, {(float)v[6],(float)v[7]});
+        } else if (kind == "taper" && v.size() == 4) {
+            got.x = kurorig::tailProfileScale((float)v[0], (float)v[1]); got.y = 5.5f * got.x;
+        } else if (kind == "faceJaw" && v.size() == 5) {
+            const auto points = skinJawSide(true, (float)v[0], (float)v[1]);
+            const auto p = points.at((size_t)v[2]); got = {p.x, p.y};
+        } else if (kind == "head" && v.size() == 12) {
             got = kurorig::headPoint((float)v[0], (float)v[1], v[2] != 0, v[3] != 0, (float)v[4],
                                      (float)v[5], (float)v[6], (float)v[7], (float)v[8], (float)v[9]);
         } else if (kind == "body" && v.size() == 10) {
             got = kurorig::bodyPoint((float)v[0], (float)v[1], (float)v[2], (float)v[3], (float)v[4], (float)v[5],
                                      (float)v[6], (float)v[7]);
+        } else if (kind == "jaw" && v.size() == 7) {
+            got = kurorig::roundNeckJawPoint({(float)v[0], (float)v[1]}, {(float)v[2], (float)v[3]}, (float)v[4]);
+        } else if (kind == "neck" && v.size() == 9) {
+            got = kurorig::roundNeckHandle({(float)v[0], (float)v[1]}, {(float)v[2], (float)v[3]},
+                                          {(float)v[4], (float)v[5]}, (float)v[6]);
+            if (std::fabs(v[6] - kurorig::NeckMinimumWidth) < 1e-6) {
+                const double dx = v[0] - v[2], dy = v[1] - v[3];
+                const double cross = dx * (got.y - v[1]) - dy * (got.x - v[0]);
+                if (std::fabs(cross) > 2e-3) { std::fprintf(stderr, "Neck join has a corner\n"); return 1; }
+            }
         } else {
             std::fprintf(stderr, "bad golden line: %s\n", line.c_str());
             return 2;

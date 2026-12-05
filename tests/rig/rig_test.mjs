@@ -26,7 +26,10 @@ function loadRenderer(dir) {
   window.Path2D = class { constructor() { return new Proxy({}, { get: () => noop }); } };
   const ctx = vm.createContext(window);
   for (const file of ['spec.js', 'renderer.js']) {
-    vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), ctx, { filename: path.join(dir, file) });
+    // Expose the private contour helper only in this test VM, like the Swift harness.
+    const source = fs.readFileSync(path.join(dir, file), 'utf8')
+      .replace('global.KuroRenderer = {', 'global.KuroRenderer = { roundNeckHandle, roundNeckJawPoint, tailProfileScale, rigidArmMarkPoint, lanceEarUV, lanceTailPoint, tuckLanceTailPoint, fitLanceEarTip, jawSide,');
+    vm.runInContext(source, ctx, { filename: path.join(dir, file) });
   }
   if (!window.KuroRenderer || !window.KuroRenderer.mapPointToCanvas) throw new Error(`${dir}: no KuroRenderer.mapPointToCanvas`);
   return window.KuroRenderer;
@@ -41,11 +44,33 @@ function check(dir) {
     const v = rest.map(Number);
     const [ex, ey] = v.slice(-2);
     let got;
-    if (kind === 'head') {
+    if (kind === 'lanceEar') {
+      got=R.lanceEarUV(v[0],v[1]);
+    } else if (kind === 'lanceTail') {
+      got=R.lanceTailPoint({x:v[0],y:v[1]},v[2],v[3],v[4],v[5]);
+    } else if (kind === 'sleepTail') {
+      got = R.tuckLanceTailPoint({ x: v[0], y: v[1] }, { x: v[2], y: v[3] }, { x: v[4], y: v[5] }, v[6]);
+    } else if (kind === 'earFit') {
+      got=R.fitLanceEarTip({x:v[0],y:v[1]},{x:v[2],y:v[3]},{x:v[4],y:v[5]},v[6],v[7],v[8]);
+    } else if (kind === 'rigidMark') {
+      got = R.rigidArmMarkPoint({x:v[0],y:v[1]},{x:v[2],y:v[3]},{x:v[4],y:v[5]},{x:v[6],y:v[7]});
+    } else if (kind === 'taper') {
+      const gain = R.tailProfileScale(v[0], v[1]); got = {x: gain, y: 5.5 * gain};
+    } else if (kind === 'faceJaw') {
+      got = R.jawSide(true, v[0], v[1])[v[2]];
+    } else if (kind === 'head') {
       const [x, y, skull, dome, headScale, headYaw, headPitch, headTilt, hx, hy] = v;
       const skin = { headSurface: dome ? 'dome' : 'plane', shape: { headScale, bodyWidth: 1 } };
       const state = { headYaw, headPitch, headTilt, bodySquash: 1, bodyTilt: 0, lieIntensity: 0 };
       got = R.mapPointToCanvas({ x, y }, skull ? 'skull' : 'head', skin, 184, 226, { x: hx, y: hy }, state);
+    } else if (kind === 'jaw') {
+      got = R.roundNeckJawPoint({ x: v[0], y: v[1] }, { x: v[2], y: v[3] }, v[4]);
+    } else if (kind === 'neck') {
+      got = R.roundNeckHandle({ x: v[0], y: v[1] }, { x: v[2], y: v[3] }, { x: v[4], y: v[5] }, v[6]);
+      if (v[6] === .65) {
+        const cross = (v[0] - v[2]) * (got.y - v[1]) - (v[1] - v[3]) * (got.x - v[0]);
+        if (Math.abs(cross) > 1e-8) throw new Error('Neck join has a corner');
+      }
     } else {
       const [x, y, bodyWidth, bodySquash, lieIntensity, bodyTilt, sx, sy] = v;
       const skin = { headSurface: 'dome', shape: { headScale: 1, bodyWidth } };

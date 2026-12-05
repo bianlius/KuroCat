@@ -22,10 +22,11 @@ enum class CatCoatTheme : int {
     Siamese = 1,
     Shorthair = 2,
     OrangeWhite = 3,
-    Gengar = 4
+    Gengar = 4,
+    Mimikyu = 5
 };
 
-inline constexpr int BuiltInCoatCount = 5;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Mimikyu) + 1;
 
 enum class KeyboardTheme : int {
     ClassicMilk = 0,
@@ -144,7 +145,12 @@ struct CatSettings {
                 else if (k == "alwaysOnTop") alwaysOnTop = (std::stoi(v) != 0);
                 else if (k == "highFrameRate") highFrameRate = (std::stoi(v) != 0);
                 else if (k == "scale") scale = std::clamp(std::stof(v), 0.45f, 2.50f);
-                else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 0, BuiltInCoatCount - 1);
+                else if (k == "coatTheme") {
+                    // Preserve the Mimikyu selection saved by earlier local builds.
+                    const int savedCoat = std::stoi(v);
+                    const int coat = savedCoat == 6 ? static_cast<int>(CatCoatTheme::Mimikyu) : savedCoat;
+                    coatTheme = coat >= 0 && coat < BuiltInCoatCount ? static_cast<CatCoatTheme>(coat) : CatCoatTheme::ClassicBlack;
+                }
                 else if (k == "keyboardTheme") keyboardTheme = (KeyboardTheme)std::clamp(std::stoi(v), 0, 2);
                 else if (k == "eyeTheme") eyeTheme = (EyeColorTheme)std::clamp(std::stoi(v), 0, 5);
                 else if (k == "overrideSkinIris") overrideSkinIris = (std::stoi(v) != 0);
@@ -307,6 +313,7 @@ public:
     static constexpr Pt HindFootRest    = { 214.0f, 234.0f };
     static constexpr Pt MouseBaseCenter = { 78.0f, 258.0f };
 
+    Spring1D leftPawReach{0.0f}, rightPawReach{0.0f};
     Spring2D leftPaw{LeftPawRest};
     Spring2D rightPaw{RightPawRest};
     Spring2D hindFoot{HindFootRest};
@@ -955,7 +962,7 @@ public:
             rightKey = sorted.back();
         }
 
-        if (settings.footEasterEgg && !(settings.coatTheme == CatCoatTheme::Gengar && settings.customSkin.empty())) {
+        if (settings.footEasterEgg && !((settings.coatTheme == CatCoatTheme::Gengar || settings.coatTheme == CatCoatTheme::Mimikyu) && settings.customSkin.empty())) {
             if (orderedKeys.size() >= 3) {
                 for (PhysicalKey k : orderedKeys) {
                     if (k != leftKey && k != rightKey) { footKey = k; break; }
@@ -1220,6 +1227,10 @@ public:
         tailCurl.step(dt, 135.0f, 10.5f);
         tailAgility.step(dt, 40.0f, 10.0f);
 
+        leftPawReach.target = (leftPawTyping || leftPawOnMouse) ? 1.0f : 0.0f;
+        rightPawReach.target = rightPawTyping ? 1.0f : 0.0f;
+        leftPawReach.step(dt, 360.0f, 24.0f);
+        rightPawReach.step(dt, 360.0f, 24.0f);
         leftPaw.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
         hindFoot.step(dt, 320.0f, 22.0f);

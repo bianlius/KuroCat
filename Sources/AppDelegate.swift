@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastAnnouncedHour: Int = -1
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.4"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1270,7 +1270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CatSettings.shared.eyeTheme = .warmAmber
         case .doraemon:
             CatSettings.shared.eyeTheme = .iceCyan
-        case .pikachu, .gengar:
+        case .pikachu, .gengar, .mimikyu:
             CatSettings.shared.eyeTheme = .warmAmber
         }
         purgeSkinCachesIfNeeded()

@@ -14,7 +14,7 @@ import path from "node:path";
 
 const SERVER_INFO = {
   name: "kurocat-mcp",
-  version: "1.5.2",
+  version: "1.6.4",
 };
 
 const PROTOCOL_VERSION = "2024-11-05";
@@ -84,8 +84,13 @@ function validateCatSkin(obj) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
     return { valid: false, errors: ["Root value must be a JSON object."] };
   }
-  if (obj.formatVersion !== 1) {
-    errors.push(`formatVersion must be integer 1 (got ${JSON.stringify(obj.formatVersion)}).`);
+  if (obj.formatVersion !== 1 && obj.formatVersion !== 2) {
+    errors.push(`formatVersion must be integer 1 or 2 (got ${JSON.stringify(obj.formatVersion)}).`);
+  }
+  if (obj.shape && typeof obj.shape === "object") {
+    for (const key of ["faceTaper", "tailTaper", "earLance", "tailLance"]) {
+      if (obj.shape[key] !== undefined && (typeof obj.shape[key] !== "number" || !Number.isFinite(obj.shape[key]))) errors.push(`shape.${key} must be a finite number.`);
+    }
   }
   const name = cleanText(obj.name, 40);
   if (!name) errors.push("name is required and cannot be empty.");
@@ -108,7 +113,7 @@ function validateCatSkin(obj) {
     }
   }
 
-  const validSpaces = new Set(["head", "skull", "body", "tail", "leftEar", "rightEar", "hindLeg"]);
+  const validSpaces = new Set(["head", "skull", "body", "tail", "leftEar", "rightEar", "leftArm", "rightArm", "hindLeg"]);
   if (obj.regions !== undefined) {
     if (!Array.isArray(obj.regions)) {
       errors.push("regions must be an array.");
@@ -141,6 +146,7 @@ function validateCatSkin(obj) {
           errors.push(`marks[${idx}] must be an object.`);
           return;
         }
+        if (m.preserveShape !== undefined && typeof m.preserveShape !== "boolean") errors.push(`marks[${idx}].preserveShape must be a boolean.`);
         if (m.brush !== undefined && !validBrushes.has(m.brush)) {
           errors.push(`marks[${idx}].brush must be one of round/soft/airbrush/smudge.`);
         }
@@ -276,7 +282,7 @@ const TOOLS = [
         },
         shape: {
           type: "object",
-          description: "Optional shape sliders: build ('standard'|'sleek'), bodyWidth (0.85..1.35), headScale (0.9..1.15), cheekFullness (0.85..1.25), earSize (0.8..1.25), earPointiness (0.5..1.5), tailLength (0.7..1.3), tailThickness (0.7..1.5), pawStagger (0..1).",
+          description: "Optional shape sliders: build ('standard'|'sleek'), bodyWidth (0.85..1.35), headScale (0.9..1.15), cheekFullness (0.85..1.25), earSize (0.8..1.25), earPointiness (0.5..1.5), tailLength (0.7..1.3), tailThickness (0.7..1.5), pawStagger (0..1), faceTaper (0..1 rounded teardrop face, 1.6.4+), tailTaper (0..1 spindle tail), earLance (0..1 long outward ears), tailLance (0..1 extended diagonal tail), all 1.6.4+.",
         },
         regions: {
           type: "array",
@@ -285,9 +291,10 @@ const TOOLS = [
         },
         marks: {
           type: "array",
-          description: "Optional vector stripe/spot marks (<= 256).",
+          description: "Optional vector stripe/spot marks (<= 256); preserveShape: true keeps leftArm/rightArm art rigid (1.6.4+).",
           items: { type: "object" },
         },
+        partGradients: {type: "object", description: "Optional per-part gradients."},
         headSurface: { type: "string", enum: ["dome", "plane"], description: "3D head projection surface (default: dome)." },
         install: { type: "boolean", description: "If true, writes the validated .kurocat file straight into the local KuroCat skins library." },
       },
@@ -474,19 +481,25 @@ async function handleToolCall(name, args = {}) {
       earPointiness: [0.5, 1.5],
       tailLength: [0.7, 1.3],
       tailThickness: [0.7, 1.5],
+      faceTaper: [0, 1], tailTaper: [0, 1], earLance: [0, 1], tailLance: [0, 1],
+      neckWidth: [0.65, 1.4], earBaseWidth: [0.65, 1.4], earSpacing: [0.6, 1.5],
+      tailRootY: [-30, 30], armSpacing: [0.5, 1.6], armLength: [0.6, 1.5], armRootY: [-30, 30],
       pawStagger: [0, 1],
     };
     for (const [k, [mn, mx]] of Object.entries(bounds)) {
       if (rawShape[k] !== undefined) shape[k] = Number(clamp(rawShape[k], mn, mx).toFixed(3));
     }
 
+    const profiled = ["faceTaper","tailTaper","earLance","tailLance"].some(k => (shape[k] || 0) > 0) || (Array.isArray(args.marks) && args.marks.some(m => m.preserveShape === true));
     const skin = {
-      formatVersion: 1,
+      formatVersion: profiled ? 2 : 1,
+      ...(profiled ? {minAppVersion: "1.6.4"} : {}),
       name: cleanText(args.name, 40),
       ...(args.author ? { author: cleanText(args.author, 40) } : { author: "KuroCat MCP" }),
       palette,
       ...(Object.keys(shape).length ? { shape } : {}),
       ...(args.headSurface ? { headSurface: args.headSurface } : {}),
+      ...(args.partGradients ? {partGradients: args.partGradients} : {}),
       ...(Array.isArray(args.regions) && args.regions.length ? { regions: args.regions } : {}),
       ...(Array.isArray(args.marks) && args.marks.length ? { marks: args.marks } : {}),
     };

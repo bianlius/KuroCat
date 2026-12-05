@@ -67,7 +67,7 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b, 0x9d, 0x00, 
 
 namespace {
 
-constexpr const wchar_t* APP_VERSION = L"1.6.3";
+constexpr const wchar_t* APP_VERSION = L"1.6.4";
 constexpr const wchar_t* VERSION_PROP = L"KuroCatVersion"; // set on the tray owner window so newer builds can take over older ones
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"KuroCatTrayOwnerClass";
 constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatOverlayWindowClass";
@@ -130,6 +130,7 @@ enum MenuCmd : UINT {
     CMD_COAT_DORAEMON,
     CMD_COAT_PIKACHU,
     CMD_COAT_GENGAR,
+    CMD_COAT_MIMIKYU,
     CMD_EYE_OLIVE_GOLD,
     CMD_TABLET_AUTO,
     CMD_TABLET_ON,
@@ -496,6 +497,7 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
         if (skin.id == "builtin:5") return pickLang(lang, L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот");
         if (skin.id == "builtin:doraemon") return pickLang(lang, L"\u54C6\u5566A\u68A6", L"Doraemon", L"Дораэмон");
         if (skin.id == "builtin:pikachu") return pickLang(lang, L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу");
+        if (skin.id == "builtin:mimikyu") return pickLang(lang, L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)");
         if (skin.id == "builtin:gengar") return pickLang(lang, L"\u803F\u9B3C", L"Gengar", L"Генгар");
     }
     return utf8ToWide(skin.name);
@@ -1951,7 +1953,8 @@ void rebuildCombosAndSync(AppState& app) {
             tr(L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот"),
             tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"),
             tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"),
-            tr(L"\u803F\u9B3C", L"Gengar", L"Генгар")
+            tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"),
+            tr(L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)")
         };
         for (const wchar_t* coat : builtins) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)coat);
         int sel = (int)app.settings.coatTheme;
@@ -2477,6 +2480,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                             case CatCoatTheme::Shorthair:    app->settings.eyeTheme = EyeColorTheme::ReferenceHazel; break;
                             case CatCoatTheme::OrangeWhite:  app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Doraemon:     app->settings.eyeTheme = EyeColorTheme::IceCyan; break;
+                            case CatCoatTheme::Mimikyu:
                             case CatCoatTheme::Gengar:
                             case CatCoatTheme::Pikachu:      app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Dazed:        app->settings.eyeTheme = EyeColorTheme::SoftAmber; break;
@@ -3019,6 +3023,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Pikachu),
                 CMD_COAT_PIKACHU, tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Gengar), CMD_COAT_GENGAR, tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"));
+    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Mimikyu), CMD_COAT_MIMIKYU, tr(L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Dazed), CMD_COAT_DAZED, tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Tabby), CMD_COAT_TABBY, tr(L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -3259,6 +3264,13 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.customSkin.clear();
             app.settings.coatTheme = CatCoatTheme::Doraemon;
             app.settings.eyeTheme = EyeColorTheme::IceCyan;
+            app.settings.saveToRegistry();
+            break;
+        case CMD_COAT_MIMIKYU:
+            app.settings.overrideSkinIris = false;
+            app.settings.customSkin.clear();
+            app.settings.coatTheme = CatCoatTheme::Mimikyu;
+            app.settings.eyeTheme = EyeColorTheme::WarmAmber;
             app.settings.saveToRegistry();
             break;
         case CMD_COAT_GENGAR:
@@ -3677,7 +3689,10 @@ void tickAndRender(AppState& app) {
     curPose.marquee20 = app.settings.showsKeyboardMarquee() ? (int)std::lround(app.physics.marqueePhase * 20.0f) : 0;
     curPose.skinSwapMs = app.physics.isSkinSwapping() ? (int)std::lround(app.physics.skinSwap.elapsed() * 1000.0f) : -1;
 
-    if (!app.forceRedraw && curPose == app.lastRenderedPose) {
+    const bool shadowHandsMoving = curSkin.builtIn && curSkin.id == "builtin:mimikyu"
+        && (std::abs(app.physics.leftPawReach.value-app.physics.leftPawReach.target) > .001f
+            || std::abs(app.physics.rightPawReach.value-app.physics.rightPawReach.target) > .001f);
+    if (!app.forceRedraw && !shadowHandsMoving && curPose == app.lastRenderedPose) {
         return;
     }
     app.lastRenderedPose = curPose;

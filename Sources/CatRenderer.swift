@@ -244,6 +244,7 @@ enum CatRenderer {
         switch skin.id {
         case "builtin:doraemon" where skin.builtIn && DoraemonRenderer.bundled != nil: grip = DoraemonRenderer.scruffGrip
         case "builtin:pikachu" where skin.builtIn: grip = PikachuRenderer.scruffGrip
+        case "builtin:mimikyu" where skin.builtIn: grip = MimikyuRenderer.scruffGrip
         case "builtin:gengar" where skin.builtIn: grip = GengarRenderer.scruffGrip
         case _ where skin.renderStyle == .beagle: grip = CGPoint(x: 180, y: 58)
         default:
@@ -310,6 +311,24 @@ enum CatRenderer {
         sleekEyes: true)
     private static func build(_ skin: SkinSpec) -> Build { skin.shape.build == .sleek ? sleekBuild : standardBuild }
 
+    private static func roundNeckJawPoint(turned: CGPoint, flat: CGPoint, neckWidth: CGFloat) -> CGPoint {
+        if neckWidth >= 1 { return turned }
+        let blend = max(0, min(1, (1 - neckWidth) / (1 - KuroRig.neckMinimumWidth)))
+        return CGPoint(x: turned.x + (flat.x - turned.x) * blend,
+                       y: turned.y + (flat.y - turned.y) * blend)
+    }
+
+    private static func roundNeckHandle(cheek: CGPoint, upper: CGPoint, legacy: CGPoint, neckWidth: CGFloat) -> CGPoint {
+        if neckWidth >= 1 { return legacy }
+        let dx = cheek.x - upper.x, dy = cheek.y - upper.y
+        let length2 = dx * dx + dy * dy
+        if length2 == 0 { return legacy }
+        let projection = ((legacy.x - cheek.x) * dx + (legacy.y - cheek.y) * dy) / length2
+        let blend = max(0, min(1, (1 - neckWidth) / (1 - KuroRig.neckMinimumWidth)))
+        return CGPoint(x: legacy.x + (cheek.x + dx * projection - legacy.x) * blend,
+                       y: legacy.y + (cheek.y + dy * projection - legacy.y) * blend)
+    }
+
     /// Scale v around c by k; returns v untouched when k == 1 so default shapes stay bit-identical.
     private static func around(_ v: CGFloat, _ c: CGFloat, _ k: CGFloat) -> CGFloat { k == 1 ? v : c + (v - c) * k }
 
@@ -322,6 +341,9 @@ enum CatRenderer {
 
         let settings = CatSettings.shared
         let keyboardRect = CGRect(x: 58, y: 232, width: 236, height: 64)
+        if settings.characterCoat == .mimikyu {
+            return MimikyuRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
+        }
         if settings.characterCoat == .gengar {
             return GengarRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
         }
@@ -513,6 +535,7 @@ enum CatRenderer {
         let skin = settings.activeSkin
         let isPikachu = settings.characterCoat == .pikachu
         let isGengar = settings.characterCoat == .gengar
+        let isMimikyu = settings.characterCoat == .mimikyu
         let doraemon = settings.characterCoat == .doraemon ? DoraemonRenderer.bundled : nil
         let scruff = max(0, min(1, physics.scruffDrag.value))
         let lie = max(0, min(1, physics.lieIntensity.value))
@@ -568,7 +591,7 @@ enum CatRenderer {
 
         // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
         // carrying their keyboard & mouse/tablet+stylus cleanly with 2D pendulum inertia!)
-        if scruff > 0.005, !isPikachu, !isGengar, doraemon == nil {
+        if scruff > 0.005, !isPikachu, !isGengar, !isMimikyu, doraemon == nil {
             drawNativeScruffDragCat(in: ctx, physics: physics, skin: skin, eyeTheme: settings.eyeTheme, lift: scruff,
                                     kbSkin: kbSkin, keyboardTheme: settings.keyboardTheme,
                                     showKeyLegends: settings.showKeyLegends, flipped: flipped,
@@ -591,18 +614,23 @@ enum CatRenderer {
         let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
         let characterDrag = CharacterDragPose(physics)
         let hands = characterDrag.lift > 0
-            ? (isGengar ? GengarRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) }))
+            ? (isMimikyu ? MimikyuRenderer.dragHands(physics) : (isGengar ? GengarRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) })))
             : nil
-        let pointerInFrontOfFeet = (doraemon != nil || isGengar) && hands != nil
+        let propsCarried = hands != nil && (!isMimikyu || MimikyuRenderer.Pose(physics).carry > 0)
+        let pointerInFrontOfFeet = (doraemon != nil || isGengar || isMimikyu) && propsCarried
         // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
         func drawPointer() {
             if let hands {
                 ctx.saveGState()
-                ctx.concatenate(characterDrag.pointerTransform(physics: physics, to: hands.left))
+                ctx.concatenate(isMimikyu ? MimikyuRenderer.Pose(physics).pointerTransform : characterDrag.pointerTransform(physics: physics, to: hands.left))
             }
             if physics.isTabletActive {
                 drawTablet(in: ctx, physics: physics, theme: settings.keyboardTheme, eyeTheme: settings.eyeTheme)
-                if hands != nil || !physics.leftPawOnMouse || scruff > 0.25 || dizzy > 0.35 || lie > 0.45 {
+                if (isMimikyu && !propsCarried) && physics.leftPawOnMouse && dizzy <= 0.35 && lie <= 0.45 {
+                    drawHeldStylus(in: ctx, physics: physics, theme: settings.keyboardTheme, eyeTheme: settings.eyeTheme)
+                }
+                let parkedStylus = isMimikyu ? (propsCarried || !physics.leftPawOnMouse) : (hands != nil || !physics.leftPawOnMouse || scruff > 0.25 || dizzy > 0.35 || lie > 0.45)
+                if parkedStylus {
                     drawParkedStylus(in: ctx, theme: settings.keyboardTheme, eyeTheme: settings.eyeTheme)
                 }
             } else {
@@ -615,7 +643,7 @@ enum CatRenderer {
         // 2. Mini Angled 65% Mechanical Keyboard + Dynamic Keycap Glow
         var keyboardDeck: CGPath = CGMutablePath()
         if !holdingGamepad {
-            var keyboardTransform = hands.map { characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
+            var keyboardTransform = hands.map { isMimikyu ? MimikyuRenderer.Pose(physics).keyboardTransform : characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
             if hands != nil {
                 ctx.saveGState()
                 ctx.concatenate(keyboardTransform)
@@ -626,7 +654,10 @@ enum CatRenderer {
             if hands != nil { ctx.restoreGState() }
             keyboardDeck = keyboardTransform.isIdentity ? deck : (deck.copy(using: &keyboardTransform) ?? deck)
         }
-        if isGengar {
+        if isMimikyu {
+            MimikyuRenderer.draw(in: ctx, physics: physics, keyboardDeck: keyboardDeck,
+                                 drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+        } else if isGengar {
             GengarRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                 keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
         } else if isPikachu {
@@ -649,7 +680,7 @@ enum CatRenderer {
                                       whiteOutline: settings.whiteOutline, flipped: flipped,
                                       overrideSkinIris: settings.overrideSkinIris)
         }
-        if isGengar || isPikachu || doraemon != nil {
+        if isGengar || isPikachu || isMimikyu || doraemon != nil {
             drawSceneEffects(in: ctx, physics: physics, eyeTheme: settings.eyeTheme, flipped: flipped)
         }
 
@@ -1017,7 +1048,8 @@ enum CatRenderer {
             ? (standardBuild.headLift - build(skin).headLift) * lieS : 0
         let localHeadCenter = CGPoint(x: baseHead.x - lieS * 4.0, y: baseHead.y + lieS * 60.0 + sharedSleepHead)
         let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
-        let tailInFront = !holdingGamepad && (physics.tailTyping.value > 0.05 || lieS >= 0.45)
+        let sleepingLance = lieS > 0 && skin.shape.tailLance > 0 && skin.shape.tailTaper > 0
+        let tailInFront = !holdingGamepad && (sleepingLance || physics.tailTyping.value > 0.05 || lieS >= 0.45)
 
         ctx.saveGState()
         if dizzy > 0.01 {
@@ -1061,7 +1093,7 @@ enum CatRenderer {
         }
 
         let tcSplit = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
-        let tailSplitT: CGFloat = tailInFront
+        let tailSplitT: CGFloat = sleepingLance ? 0 : tailInFront
             ? findTailFrontSplitT(root: tcSplit.root, c1: tcSplit.c1, c2: tcSplit.c2, tip: tcSplit.tip,
                                   seatX: seatX, bodyWidth: skin.shape.bodyWidth, lieIntensity: physics.lieIntensity.value)
             : 1.0
@@ -2466,7 +2498,8 @@ enum CatRenderer {
         let markColors: [CGColor?]
     }
 
-    private static var jawSideCache: [CGFloat: (body: [CGPoint], head: [CGPoint])] = [:]
+    private struct JawProfileKey: Hashable { let fullness, taper: CGFloat }
+    private static var jawSideCache: [JawProfileKey: (body: [CGPoint], head: [CGPoint])] = [:]
     private static var partGradientCache: [PartGradientKey: CGGradient] = [:]
     private static var bodyShadeGradientCache: [ColorPairKey: CGGradient] = [:]
     private static var pointsGradientCache: [ColorPairKey: PointsGradients] = [:]
@@ -2931,18 +2964,19 @@ enum CatRenderer {
         return entry
     }
 
-    private static func cachedJawSide(head: Bool, cheekFullness: CGFloat) -> [CGPoint] {
-        if let hit = jawSideCache[cheekFullness] {
+    private static func cachedJawSide(head: Bool, cheekFullness: CGFloat, faceTaper: CGFloat = 0) -> [CGPoint] {
+        let key = JawProfileKey(fullness: cheekFullness, taper: faceTaper)
+        if let hit = jawSideCache[key] {
             return head ? hit.head : hit.body
         }
         if jawSideCache.count > 16 {
             jawSideCache.removeAll(keepingCapacity: true)
         }
         let entry = (
-            body: SkinSpec.jawSide(head: false, cheekFullness: cheekFullness),
-            head: SkinSpec.jawSide(head: true, cheekFullness: cheekFullness)
+            body: SkinSpec.jawSide(head: false, cheekFullness: cheekFullness, faceTaper: faceTaper),
+            head: SkinSpec.jawSide(head: true, cheekFullness: cheekFullness, faceTaper: faceTaper)
         )
-        jawSideCache[cheekFullness] = entry
+        jawSideCache[key] = entry
         return head ? entry.head : entry.body
     }
 
@@ -3009,11 +3043,12 @@ enum CatRenderer {
             || skin.regions.contains { $0.space == .head || $0.space == .skull }
             || skin.marks.contains { $0.space == .head || $0.space == .skull }
 
+        let jawMap: (CGPoint) -> CGPoint = { skin.shape.neckWidth >= 1 ? t.mapRelative($0, skull: false) : Self.roundNeckJawPoint(turned: t.mapRelative($0, skull: false), flat: t.mapRelative($0, skull: true), neckWidth: skin.shape.neckWidth) }
         let jawBodyPath: CGPath? = needsJawBody
-            ? polyline(cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness), closed: true) { t.mapRelative($0, skull: false) }
+            ? polyline(cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper), closed: true, map: jawMap)
             : nil
         let jawHeadPath: CGPath? = needsJawHead
-            ? polyline(cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness), closed: true) { t.mapRelative($0, skull: false) }
+            ? polyline(cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper), closed: true, map: jawMap)
             : nil
 
         var headRegions: [(path: CGPath, color: CGColor)] = []
@@ -3212,7 +3247,16 @@ enum CatRenderer {
     private static func drawMark(in ctx: CGContext, _ mark: SkinMark, cap: CGLineCap = .round, srgb: Bool = false, map: (CGPoint) -> CGPoint) {
         guard !mark.points.isEmpty else { return }
         ctx.saveGState()
-        let mapped = mark.points.map(map)
+        let mapped: [CGPoint]
+        if mark.preserveShape && (mark.space == .leftArm || mark.space == .rightArm) {
+            let xs = mark.points.map { $0.x }, ys = mark.points.map { $0.y }
+            let center = CGPoint(x: (xs.min()! + xs.max()!) * 0.5, y: (ys.min()! + ys.max()!) * 0.5)
+            let anchor = map(center)
+            let before = map(CGPoint(x: center.x - 1, y: center.y)), after = map(CGPoint(x: center.x + 1, y: center.y))
+            let cross0 = map(CGPoint(x: center.x, y: center.y - 1)), cross1 = map(CGPoint(x: center.x, y: center.y + 1))
+            mapped = mark.points.map { KuroRig.rigidArmMarkPoint(CGPoint(x: $0.x - center.x, y: $0.y - center.y), anchor: anchor,
+                tangent: CGPoint(x: after.x - before.x, y: after.y - before.y), across: CGPoint(x: cross1.x - cross0.x, y: cross1.y - cross0.y)) }
+        } else { mapped = mark.points.map(map) }
         let color = srgb ? mark.color.srgbNS : mark.color.ns
         let isSingleDot = mapped.count <= 1 || mapped.dropFirst().allSatisfy {
             hypot($0.x - mapped[0].x, $0.y - mapped[0].y) < 0.001
@@ -3324,6 +3368,7 @@ enum CatRenderer {
 
     private struct TailCurve {
         let root: CGPoint, c1: CGPoint, c2: CGPoint, tip: CGPoint, thickness: CGFloat
+        var taper: CGFloat = 0
         /// Tail space: x = 0 (root) .. 100 (tip) along the curve, y = offset along the left-hand normal.
         func at(_ p: CGPoint) -> CGPoint {
             let t = max(0, min(1, p.x / 100))
@@ -3332,7 +3377,7 @@ enum CatRenderer {
                             y: u*u*u*root.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*tip.y)
             let dx = 3*u*u*(c1.x-root.x)+6*u*t*(c2.x-c1.x)+3*t*t*(tip.x-c2.x)
             let dy = 3*u*u*(c1.y-root.y)+6*u*t*(c2.y-c1.y)+3*t*t*(tip.y-c2.y)
-            let length = max(0.001, hypot(dx,dy)), n = p.y * thickness
+            let length = max(0.001, hypot(dx,dy)), n = p.y * thickness * KuroRig.tailProfileScale(t, taper)
             return CGPoint(x: q.x + -dy/length*n, y: q.y + dx/length*n)
         }
     }
@@ -3388,11 +3433,32 @@ enum CatRenderer {
         let wrapC2 = CGPoint(x: seatX + 14, y: seatY + 17)
         let wrapTip = CGPoint(x: seatX - 28, y: seatY + 8 + sleepWag)
 
-        let root = CGPoint(x: baseRoot.x + (wrapRoot.x - baseRoot.x) * lieS, y: baseRoot.y + (wrapRoot.y - baseRoot.y) * lieS)
-        let c1 = CGPoint(x: baseC1.x + (wrapC1.x - baseC1.x) * lieS, y: baseC1.y + (wrapC1.y - baseC1.y) * lieS)
-        let c2 = CGPoint(x: baseC2.x + (wrapC2.x - baseC2.x) * lieS, y: baseC2.y + (wrapC2.y - baseC2.y) * lieS)
-        let tip = CGPoint(x: baseTip.x + (wrapTip.x - baseTip.x) * lieS, y: baseTip.y + (wrapTip.y - baseTip.y) * lieS)
-        return TailCurve(root: root, c1: c1, c2: c2, tip: tip, thickness: skin.shape.tailThickness)
+        let sleepingLance = lieS > 0 && skin.shape.tailLance > 0 && skin.shape.tailTaper > 0
+        let wrap = sleepingLance ? 0 : lieS
+        var root = CGPoint(x: baseRoot.x + (wrapRoot.x - baseRoot.x) * wrap, y: baseRoot.y + (wrapRoot.y - baseRoot.y) * wrap)
+        var c1 = CGPoint(x: baseC1.x + (wrapC1.x - baseC1.x) * wrap, y: baseC1.y + (wrapC1.y - baseC1.y) * wrap)
+        var c2 = CGPoint(x: baseC2.x + (wrapC2.x - baseC2.x) * wrap, y: baseC2.y + (wrapC2.y - baseC2.y) * wrap)
+        var tip = CGPoint(x: baseTip.x + (wrapTip.x - baseTip.x) * wrap, y: baseTip.y + (wrapTip.y - baseTip.y) * wrap)
+        if skin.shape.tailTaper > 0 {
+            let hip = bodyPoint(CGPoint(x: build(skin).hipHalfW, y: KuroRig.profileTailHipY), skin: skin, seatX: seatX, seatY: seatY, physics: physics)
+            let dx = (hip.x - root.x) * skin.shape.tailTaper, dy = (hip.y - root.y) * skin.shape.tailTaper
+            root.x += dx; root.y += dy; c1.x += dx; c1.y += dy; c2.x += dx; c2.y += dy; tip.x += dx; tip.y += dy
+        }
+        if skin.shape.tailLance > 0 {
+            let a = skin.shape.tailLance * (1 - reach) * (1 - wrap)
+            let p1 = KuroRig.lanceTailPoint(root, t: 1/3, length: tl, wag1: wag1, wag2: wag2)
+            let p2 = KuroRig.lanceTailPoint(root, t: 2/3, length: tl, wag1: wag1, wag2: wag2)
+            let p3 = KuroRig.lanceTailPoint(root, t: 1, length: tl, wag1: wag1, wag2: wag2)
+            c1 = CGPoint(x: lerp(c1.x,p1.x,a), y: lerp(c1.y,p1.y,a))
+            c2 = CGPoint(x: lerp(c2.x,p2.x,a), y: lerp(c2.y,p2.y,a))
+            tip = CGPoint(x: lerp(tip.x,p3.x,a), y: lerp(tip.y,p3.y,a))
+        }
+        if sleepingLance {
+            c1 = KuroRig.tuckLanceTailPoint(root: root, point: c1, tip: tip, progress: lieS)
+            c2 = KuroRig.tuckLanceTailPoint(root: root, point: c2, tip: tip, progress: lieS)
+            tip = KuroRig.tuckLanceTailPoint(root: root, point: tip, tip: tip, progress: lieS)
+        }
+        return TailCurve(root: root, c1: c1, c2: c2, tip: tip, thickness: skin.shape.tailThickness, taper: skin.shape.tailTaper)
     }
 
     // MARK: - Monster Hunter Dazed Cat Special Renderer (renderStyle == .dazed)
@@ -3837,6 +3903,58 @@ enum CatRenderer {
         }
     }
 
+    private static func profileTailPath(_ curve: TailCurve, width: CGFloat, start: CGFloat = 0, end: CGFloat = 1) -> CGPath {
+        let path = CGMutablePath()
+        let steps = Int(KuroRig.profileTailSegments)
+        let offset = width * 0.5 / curve.thickness
+        for (side, indices) in [(CGFloat(1), Array(0...steps)), (CGFloat(-1), Array((0...steps).reversed()))] {
+            for i in indices {
+                let t = start + (end - start) * CGFloat(i) / CGFloat(steps)
+                let p = curve.at(CGPoint(x: t * 100, y: side * offset))
+                if side == 1 && i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private static func drawProfileTail(in ctx: CGContext, curve input: TailCurve, width: CGFloat, skin: SkinSpec,
+                                        outlineOnly: Bool = false, start: CGFloat = 0, end: CGFloat = 1) {
+        var curve = input
+        curve.taper = skin.shape.tailTaper
+        let path = profileTailPath(curve, width: width, start: start, end: end)
+        ctx.saveGState()
+        ctx.setLineJoin(.round)
+        if outlineOnly {
+            ctx.setStrokeColor(blackOutlineColor.cgColor)
+            ctx.setLineWidth(blackOutlineWidth * 2)
+            ctx.addPath(path); ctx.strokePath()
+        } else {
+            let srgb = usesSRGB(skin)
+            ctx.saveGState(); ctx.addPath(path); ctx.clip()
+            if let gradient = skin.partGradients["tail"] {
+                drawClampedPartGradient(in: ctx, gradient, start: curve.root, end: curve.tip, srgb: srgb)
+            } else {
+                ctx.setFillColor(sc(skin.palette.tail, skin).cgColor); ctx.addPath(path); ctx.fillPath()
+            }
+            if let tip = skin.palette.tailTip {
+                ctx.setFillColor(sc(tip, skin).cgColor)
+                ctx.addPath(profileTailPath(curve, width: width, start: 0.78)); ctx.fillPath()
+            }
+            for region in skin.regions where region.space == .tail { drawRegion(in: ctx, region, srgb: srgb, map: { curve.at($0) }) }
+            for mark in skin.marks where mark.space == .tail { drawMark(in: ctx, mark, cap: .butt, srgb: srgb, map: { curve.at($0) }) }
+            if let texture = skin.partTexture("tail") {
+                drawTailPartTexture(in: ctx, tex: texture, curve: curve, tStart: start, tEnd: end, tailThickness: curve.thickness)
+            }
+            ctx.restoreGState()
+            if let ink = skin.palette.outline {
+                ctx.setStrokeColor(sc(ink, skin).cgColor); ctx.setLineWidth(1.2)
+                ctx.addPath(path); ctx.strokePath()
+            }
+        }
+        ctx.restoreGState()
+    }
+
     private static func drawTail(in ctx: CGContext, seatX: CGFloat, seatY: CGFloat, physics: CatPhysics, skin: SkinSpec, outlineOnly: Bool = false, tStart: CGFloat = 0, tEnd: CGFloat = 1) {
         let srgb = usesSRGB(skin)
         let curve = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
@@ -3845,6 +3963,12 @@ enum CatRenderer {
         let lieS = lie * lie * (3.0 - 2.0 * lie)
         let sharedSleep = ["builtin:0", "builtin:1", "builtin:2", "builtin:3"].contains(skin.id) ? lieS : 0
         let width = awakeTailWidth + (standardBuild.tailWidth - awakeTailWidth) * sharedSleep
+
+        if skin.shape.tailTaper > 0 {
+            drawProfileTail(in: ctx, curve: curve, width: width, skin: skin, outlineOnly: outlineOnly,
+                            start: outlineOnly ? 0 : tStart, end: outlineOnly ? 1 : tEnd)
+            return
+        }
 
         ctx.saveGState()
         if outlineOnly {
@@ -3984,8 +4108,8 @@ enum CatRenderer {
         let crownDrop = pitch * 2.0
         let cheekHalfW: CGFloat = sleepShape(bd.cheekHalfW * skin.shape.cheekFullness, standardBuild.cheekHalfW)
         let crownCtrlW: CGFloat = sleepShape(bd.crownCtrlW, standardBuild.crownCtrlW)
-        let crownBaseY: CGFloat = sleepShape(bd.crownBaseY, standardBuild.crownBaseY)
-        let cheekY: CGFloat = sleepShape(bd.cheekY, standardBuild.cheekY)
+        let crownBaseY: CGFloat = lerp(sleepShape(bd.crownBaseY, standardBuild.crownBaseY), KuroRig.profileFaceCrownY, skin.shape.faceTaper)
+        let cheekY: CGFloat = lerp(sleepShape(bd.cheekY, standardBuild.cheekY), KuroRig.profileFaceCheekY, skin.shape.faceTaper)
         let neckPinchX: CGFloat = sleepShape(bd.neckPinchX, standardBuild.neckPinchX)
         let neckCtrlY: CGFloat = sleepShape(bd.neckCtrlY, standardBuild.neckCtrlY)
         let hipHalfW: CGFloat = sleepShape(bd.hipHalfW, standardBuild.hipHalfW)
@@ -4006,7 +4130,7 @@ enum CatRenderer {
         let lHip   = B(-hipHalfW, -14)
         let lCheek = H(leftCheekX, cheekY)
 
-        let cheekCtrlTopY: CGFloat = sleepShape(bd.cheekCtrlTopY, standardBuild.cheekCtrlTopY)
+        let cheekCtrlTopY: CGFloat = lerp(sleepShape(bd.cheekCtrlTopY, standardBuild.cheekCtrlTopY), KuroRig.profileFaceCheekTopY, skin.shape.faceTaper)
         let nw = skin.shape.neckWidth
         let neckCenter = cheekShift * 0.4
         let rNeckX = neckCenter + (rightCheekX - neckPinchX - neckCenter) * nw
@@ -4014,13 +4138,13 @@ enum CatRenderer {
         let neckWaistW = waistCtrlW * (1.0 + (nw - 1.0) * 0.32)
         let path = CGMutablePath()
         path.move(to: crown)
-        path.addCurve(to: rCheek, control1: H(crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop), control2: H(rightCheekX + 1.5, cheekCtrlTopY))
-        path.addCurve(to: rHip,   control1: H(rNeckX, neckCtrlY), control2: B(neckWaistW, waistCtrlY + breath * 0.5))
+        path.addCurve(to: rCheek, control1: H(crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop), control2: H(rightCheekX + KuroRig.neckCheekHandleX, cheekCtrlTopY))
+        path.addCurve(to: rHip,   control1: roundNeckHandle(cheek: rCheek, upper: H(rightCheekX + KuroRig.neckCheekHandleX, cheekCtrlTopY), legacy: H(rNeckX, neckCtrlY), neckWidth: nw), control2: B(neckWaistW, waistCtrlY + breath * 0.5))
         path.addCurve(to: rBot,   control1: B(botOuterW, 5), control2: B(botInnerW, 12))
         path.addLine(to: lBot)
         path.addCurve(to: lHip,   control1: B(-botInnerW, 12), control2: B(-botOuterW, 5))
-        path.addCurve(to: lCheek, control1: B(-neckWaistW, waistCtrlY + breath * 0.5), control2: H(lNeckX, neckCtrlY))
-        path.addCurve(to: crown,  control1: H(leftCheekX - 1.5, cheekCtrlTopY), control2: H(-crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop))
+        path.addCurve(to: lCheek, control1: B(-neckWaistW, waistCtrlY + breath * 0.5), control2: roundNeckHandle(cheek: lCheek, upper: H(leftCheekX - KuroRig.neckCheekHandleX, cheekCtrlTopY), legacy: H(lNeckX, neckCtrlY), neckWidth: nw))
+        path.addCurve(to: crown,  control1: H(leftCheekX - KuroRig.neckCheekHandleX, cheekCtrlTopY), control2: H(-crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop))
         path.closeSubpath()
 
         let stagger = skin.shape.pawStagger
@@ -4070,8 +4194,8 @@ enum CatRenderer {
                 // white torso underpaint cannot leave an antialiased seam.
                 let join = CGMutablePath()
                 join.move(to: lCheek)
-                join.addCurve(to: crown, control1: H(leftCheekX - 1.5, cheekCtrlTopY), control2: H(-crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop))
-                join.addCurve(to: rCheek, control1: H(crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop), control2: H(rightCheekX + 1.5, cheekCtrlTopY))
+                join.addCurve(to: crown, control1: H(leftCheekX - KuroRig.neckCheekHandleX, cheekCtrlTopY), control2: H(-crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop))
+                join.addCurve(to: rCheek, control1: H(crownCtrlW + cheekShift * 0.3, crownBaseY + crownDrop), control2: H(rightCheekX + KuroRig.neckCheekHandleX, cheekCtrlTopY))
                 ctx.setStrokeColor(sc(pal.earOuter, skin).cgColor); ctx.setLineWidth(1.0); ctx.setLineCap(.round)
                 ctx.addPath(join); ctx.strokePath()
             }
@@ -4490,20 +4614,22 @@ enum CatRenderer {
         center: CGPoint,
         physics: CatPhysics,
         skin: SkinSpec,
-        outlineOnly: Bool = false
+        outlineOnly: Bool = false, parentTilt: CGFloat = 0, parentPivot: CGPoint = .zero
     ) {
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: physics.headTilt.value)
         if skin.shape.headScale != 1 { ctx.scaleBy(x: skin.shape.headScale, y: skin.shape.headScale) }
 
+        let dx = center.x-parentPivot.x, dy = center.y-parentPivot.y
+        let canvasCenter = CGPoint(x:parentPivot.x+dx*cos(parentTilt)-dy*sin(parentTilt),y:parentPivot.y+dx*sin(parentTilt)+dy*cos(parentTilt))
         let yawRad = physics.headYaw.value * KuroRig.yawPerUnit
         let pitchRad = physics.headPitch.value * KuroRig.pitchPerUnit
         let fold = physics.earFold.value
         let twitch = physics.earTwitch.value * 0.045
 
-        drawEar3D(in: ctx, isLeft: true, yawRad: yawRad, pitchRad: pitchRad, fold: fold, twitch: twitch, skin: skin, outlineOnly: outlineOnly)
-        drawEar3D(in: ctx, isLeft: false, yawRad: yawRad, pitchRad: pitchRad, fold: fold, twitch: -twitch, skin: skin, outlineOnly: outlineOnly)
+        drawEar3D(in: ctx, isLeft: true, yawRad: yawRad, pitchRad: pitchRad, fold: fold, twitch: twitch, skin: skin, outlineOnly: outlineOnly, headCenter: canvasCenter, headTilt: physics.headTilt.value + parentTilt)
+        drawEar3D(in: ctx, isLeft: false, yawRad: yawRad, pitchRad: pitchRad, fold: fold, twitch: -twitch, skin: skin, outlineOnly: outlineOnly, headCenter: canvasCenter, headTilt: physics.headTilt.value + parentTilt)
 
         ctx.restoreGState()
     }
@@ -4866,7 +4992,7 @@ enum CatRenderer {
         fold: CGFloat,
         twitch: CGFloat,
         skin: SkinSpec,
-        outlineOnly: Bool = false
+        outlineOnly: Bool = false, headCenter: CGPoint = .zero, headTilt: CGFloat = 0
     ) {
         if skin.renderStyle == .dazed {
             if !outlineOnly { drawDazedEar(in: ctx, sign: isLeft ? -1.0 : 1.0, yawRad: yawRad, pitchRad: pitchRad, fold: fold, twitch: twitch) }
@@ -4885,6 +5011,15 @@ enum CatRenderer {
         var innerBase3D = projectHead3D(x: sign * (bd.earInX + earShiftX), y: bd.earInY, z: 0.0, yawRad: yawRad, pitchRad: pitchRad).pt
         var outerBase3D = projectHead3D(x: sign * (bd.earOutX + earShiftX), y: bd.earOutY, z: -2.0, yawRad: yawRad, pitchRad: pitchRad).pt
         var tip3D       = projectHead3D(x: sign * (bd.earTipX + earShiftX) + tipDx, y: bd.earTipY + tipDy, z: -3.0, yawRad: yawRad, pitchRad: pitchRad).pt
+        if skin.shape.earLance > 0 {
+            let a = skin.shape.earLance
+            let inner = projectHead3D(x: sign * (KuroRig.profileEarRootX - KuroRig.profileEarBladeWidth * 0.5 + earShiftX), y: KuroRig.profileEarRootY, z: 0, yawRad: yawRad, pitchRad: pitchRad).pt
+            let outer = projectHead3D(x: sign * (KuroRig.profileEarRootX + KuroRig.profileEarBladeWidth * 0.5 + earShiftX), y: KuroRig.profileEarRootY, z: -2, yawRad: yawRad, pitchRad: pitchRad).pt
+            let tip = projectHead3D(x: sign * (KuroRig.profileEarLanceTipX + earShiftX) + tipDx, y: KuroRig.profileEarLanceTipBaseY + tipDy, z: -3, yawRad: yawRad, pitchRad: pitchRad).pt
+            innerBase3D = CGPoint(x: lerp(innerBase3D.x, inner.x, a), y: lerp(innerBase3D.y, inner.y, a))
+            outerBase3D = CGPoint(x: lerp(outerBase3D.x, outer.x, a), y: lerp(outerBase3D.y, outer.y, a))
+            tip3D = CGPoint(x: lerp(tip3D.x, tip.x, a), y: lerp(tip3D.y, tip.y, a))
+        }
         let es = skin.shape.earSize
         if es != 1 { // grow / shrink around the middle of the ear base
             let m = CGPoint(x: (innerBase3D.x + outerBase3D.x) * 0.5, y: (innerBase3D.y + outerBase3D.y) * 0.5)
@@ -4899,24 +5034,44 @@ enum CatRenderer {
             outerBase3D = CGPoint(x: around(outerBase3D.x, m.x, ebw), y: around(outerBase3D.y, m.y, ebw))
         }
 
+        if skin.shape.earLance > 0 {
+            let base = CGPoint(x:(innerBase3D.x+outerBase3D.x)*0.5,y:(innerBase3D.y+outerBase3D.y)*0.5)
+            tip3D = KuroRig.fitLanceEarTip(base:base,tip:tip3D,center:headCenter,scale:skin.shape.headScale,tilt:headTilt,side:sign)
+        }
         // Soft plush rounded-tip feline ear
         let ep = skin.shape.earPointiness
-        let tipSpread: CGFloat = bd.earTipSpread / ep
-        let tipLeft  = CGPoint(x: tip3D.x - sign * tipSpread, y: tip3D.y + 2.8)
-        let tipRight = CGPoint(x: tip3D.x + sign * tipSpread, y: tip3D.y + 3.2)
+        let roundness = max(0, min(1, (KuroRig.profileEarSharpnessEnd - ep) / (KuroRig.profileEarSharpnessEnd - KuroRig.profileEarSharpnessStart)))
+        let tipSpread: CGFloat = bd.earTipSpread / ep * roundness
+        let tipLeft  = CGPoint(x: tip3D.x - sign * tipSpread, y: tip3D.y + 2.8 * roundness)
+        let tipRight = CGPoint(x: tip3D.x + sign * tipSpread, y: tip3D.y + 3.2 * roundness)
 
-        let ear = CGMutablePath()
+        var ear = CGMutablePath()
         ear.move(to: innerBase3D)
         ear.addQuadCurve(
             to: tipLeft,
             control: CGPoint(x: (innerBase3D.x + tipLeft.x) * 0.5 - sign * 1.5, y: (innerBase3D.y + tipLeft.y) * 0.5 - 2.0)
         )
-        ear.addQuadCurve(to: tipRight, control: CGPoint(x: tip3D.x, y: tip3D.y - 2.2 * ep))
+        if roundness > 0 { ear.addQuadCurve(to: tipRight, control: CGPoint(x: tip3D.x, y: tip3D.y - 2.2 * ep * roundness)) }
         ear.addQuadCurve(
             to: outerBase3D,
             control: CGPoint(x: (outerBase3D.x + tipRight.x) * 0.5 + sign * 2.5, y: (outerBase3D.y + tipRight.y) * 0.5 - 2.0)
         )
         ear.closeSubpath()
+        if skin.shape.earLance > 0 {
+            let m = CGPoint(x: (innerBase3D.x + outerBase3D.x) * 0.5, y: (innerBase3D.y + outerBase3D.y) * 0.5)
+            let u = CGPoint(x: outerBase3D.x - innerBase3D.x, y: outerBase3D.y - innerBase3D.y)
+            let v = CGPoint(x: tip3D.x - m.x, y: tip3D.y - m.y)
+            ear = CGMutablePath()
+            for side: CGFloat in [-1, 1] {
+                for j in 0...32 {
+                    let t = CGFloat(side < 0 ? j : 32 - j) / 32
+                    let p = KuroRig.lanceEarUV(t, side)
+                    let q = CGPoint(x: m.x + p.x/100*u.x - p.y/100*v.x, y: m.y + p.x/100*u.y - p.y/100*v.y)
+                    if side < 0 && j == 0 { ear.move(to: q) } else { ear.addLine(to: q) }
+                }
+            }
+            ear.closeSubpath()
+        }
 
         ctx.saveGState()
         if outlineOnly {
@@ -9447,8 +9602,8 @@ enum CatRenderer {
         )
 
         let cheekHalfW = bd.cheekHalfW * skin.shape.cheekFullness * hs
-        let crownY = bd.crownBaseY * hs
-        let cheekY = bd.cheekY * hs
+        let crownY = lerp(bd.crownBaseY, KuroRig.profileFaceCrownY, skin.shape.faceTaper) * hs
+        let cheekY = lerp(bd.cheekY, KuroRig.profileFaceCheekY, skin.shape.faceTaper) * hs
         let chinY = 33.0 * hs
 
         // Soft lifted scruff fur gather right between the ears (gentle rounded pinch — never pointy, never overlaps ears!)
@@ -9494,11 +9649,11 @@ enum CatRenderer {
             longCatPath.addCurve(
                 to: CGPoint(x: rCheekX, y: cheekPosY),
                 control1: CGPoint(x: headCenter.x + bd.crownCtrlW * hs, y: headCenter.y + crownY),
-                control2: CGPoint(x: rCheekX + 1.5 * hs, y: headCenter.y + bd.cheekCtrlTopY * hs)
+                control2: CGPoint(x: rCheekX + KuroRig.neckCheekHandleX * hs, y: headCenter.y + lerp(bd.cheekCtrlTopY, KuroRig.profileFaceCheekTopY, skin.shape.faceTaper) * hs)
             )
             longCatPath.addCurve(
                 to: CGPoint(x: rumpCenterX + hipHalfW, y: hipY),
-                control1: CGPoint(x: headCenter.x + neckHalfW, y: neckCtrlY),
+                control1: roundNeckHandle(cheek: CGPoint(x: rCheekX, y: cheekPosY), upper: CGPoint(x: rCheekX + KuroRig.neckCheekHandleX * hs, y: headCenter.y + lerp(bd.cheekCtrlTopY, KuroRig.profileFaceCheekTopY, skin.shape.faceTaper) * hs), legacy: CGPoint(x: headCenter.x + neckHalfW, y: neckCtrlY), neckWidth: nw),
                 control2: CGPoint(x: waistCenterX + waistHalfW, y: waistY)
             )
             longCatPath.addCurve(
@@ -9514,11 +9669,11 @@ enum CatRenderer {
             longCatPath.addCurve(
                 to: CGPoint(x: lCheekX, y: cheekPosY),
                 control1: CGPoint(x: waistCenterX - waistHalfW, y: waistY),
-                control2: CGPoint(x: headCenter.x - neckHalfW, y: neckCtrlY)
+                control2: roundNeckHandle(cheek: CGPoint(x: lCheekX, y: cheekPosY), upper: CGPoint(x: lCheekX - KuroRig.neckCheekHandleX * hs, y: headCenter.y + lerp(bd.cheekCtrlTopY, KuroRig.profileFaceCheekTopY, skin.shape.faceTaper) * hs), legacy: CGPoint(x: headCenter.x - neckHalfW, y: neckCtrlY), neckWidth: nw)
             )
             longCatPath.addCurve(
                 to: CGPoint(x: headCenter.x - tuftBaseX, y: headCenter.y + crownY + 0.5 * hs),
-                control1: CGPoint(x: lCheekX - 1.5 * hs, y: headCenter.y + bd.cheekCtrlTopY * hs),
+                control1: CGPoint(x: lCheekX - KuroRig.neckCheekHandleX * hs, y: headCenter.y + lerp(bd.cheekCtrlTopY, KuroRig.profileFaceCheekTopY, skin.shape.faceTaper) * hs),
                 control2: CGPoint(x: headCenter.x - bd.crownCtrlW * hs, y: headCenter.y + crownY)
             )
             longCatPath.addCurve(
@@ -9544,20 +9699,32 @@ enum CatRenderer {
         }
 
         // 2. Dangling limp tail emerging from lower-right behind the hip with graceful outward separation from right hind paw
-        let tailPivot = CGPoint(x: rumpCenterX + hipHalfW * 0.60, y: torsoBottomY - 16.0)
+        let tailPivot = CGPoint(x: rumpCenterX + hipHalfW * lerp(0.60, 1, skin.shape.tailTaper), y: torsoBottomY + lerp(-16, KuroRig.profileTailHipY, skin.shape.tailTaper))
         let tailLen: CGFloat = 76.0 * skin.shape.tailLength * (1.0 + swingY * 0.14)
         let tailW: CGFloat = max(8.0, (isDazed ? 13.0 : bd.tailWidth * skin.shape.tailThickness) * 1.08)
         let rawTailAng = (tailSwing * (1.0 - startle * 0.25) + idleSway * 1.5) * 0.85
-        let tailAng = max(-1.05, min(0.75, rawTailAng))
-        let baseC1 = CGPoint(x: tailPivot.x + 26 + upBillow * 10, y: tailPivot.y + tailLen * 0.22 - upBillow * 10)
-        let baseC2 = CGPoint(x: tailPivot.x + 36 + upBillow * 18, y: tailPivot.y + tailLen * 0.64 - upBillow * 26)
-        let baseTip = CGPoint(x: tailPivot.x + 24 + upBillow * 24, y: tailPivot.y + tailLen - upBillow * 40)
+        let tailAng = max(-1.05, min(0.75, rawTailAng)) * lerp(1, KuroRig.profileTailLanceSwingGain, skin.shape.tailLance)
+        var baseC1 = CGPoint(x: tailPivot.x + 26 + upBillow * 10, y: tailPivot.y + tailLen * 0.22 - upBillow * 10)
+        var baseC2 = CGPoint(x: tailPivot.x + 36 + upBillow * 18, y: tailPivot.y + tailLen * 0.64 - upBillow * 26)
+        var baseTip = CGPoint(x: tailPivot.x + 24 + upBillow * 24, y: tailPivot.y + tailLen - upBillow * 40)
+        if skin.shape.tailLance > 0 {
+            let tip = CGPoint(x: tailPivot.x + KuroRig.profileTailLanceReachX * skin.shape.tailLength,
+                              y: tailPivot.y - KuroRig.profileTailLanceReachY * skin.shape.tailLength)
+            func blade(_ p: CGPoint, _ t: CGFloat) -> CGPoint {
+                CGPoint(x: lerp(p.x, tailPivot.x + (tip.x-tailPivot.x)*t, skin.shape.tailLance),
+                        y: lerp(p.y, tailPivot.y + (tip.y-tailPivot.y)*t, skin.shape.tailLance))
+            }
+            baseC1 = blade(baseC1, 1/3); baseC2 = blade(baseC2, 2/3); baseTip = blade(baseTip, 1)
+        }
         let tailC1 = rot(baseC1, around: tailPivot, angle: tailAng * 0.45)
         let tailC2 = rot(baseC2, around: tailPivot, angle: tailAng * 0.92)
         let tailTip = rot(baseTip, around: tailPivot, angle: tailAng * 1.26)
         let tailCurvePath = CGMutablePath()
         tailCurvePath.move(to: tailPivot)
         tailCurvePath.addCurve(to: tailTip, control1: tailC1, control2: tailC2)
+        var carriedTailCurve = TailCurve(root: tailPivot, c1: tailC1, c2: tailC2, tip: tailTip, thickness: skin.shape.tailThickness)
+        carriedTailCurve.taper = skin.shape.tailTaper
+        let carriedTailOutline: CGPath? = skin.shape.tailTaper > 0 ? profileTailPath(carriedTailCurve, width: tailW) : nil
 
         // 3. Four symmetric front-facing dangling limbs:
         //    - Front arms root snugly along the outer shoulder slopes and drape softly downward/slightly inward,
@@ -9855,15 +10022,15 @@ enum CatRenderer {
             let whiteRimW = blackOutlineWidth * 2.0 + extraOutlineW
             ctx.saveGState()
             ctx.setStrokeColor(blackOutlineColor.cgColor)
-            ctx.setLineWidth(tailW + whiteRimW)
-            ctx.addPath(tailCurvePath)
+            ctx.setLineWidth(carriedTailOutline == nil ? tailW + whiteRimW : whiteRimW)
+            ctx.addPath(carriedTailOutline ?? tailCurvePath)
             ctx.strokePath()
             ctx.setLineWidth(whiteRimW)
             for l in [backLeftLimb, backRightLimb, frontLeftLimb, frontRightLimb] {
                 ctx.addPath(limbGeo(l).rim)
                 ctx.strokePath()
             }
-            drawEarsLayer(in: ctx, center: headCenter, physics: physics, skin: skin, outlineOnly: true)
+            drawEarsLayer(in: ctx, center: headCenter, physics: physics, skin: skin, outlineOnly: true, parentTilt: bodyPendulum, parentPivot: scruffPinch)
             ctx.addPath(longCatPath)
             ctx.strokePath()
             ctx.restoreGState()
@@ -9873,8 +10040,8 @@ enum CatRenderer {
         if let customOutline = pal.outline, !isDazed {
             ctx.saveGState()
             ctx.setStrokeColor(sc(customOutline, skin).cgColor)
-            ctx.setLineWidth(tailW + 2.4)
-            ctx.addPath(tailCurvePath)
+            ctx.setLineWidth(carriedTailOutline == nil ? tailW + 2.4 : 2.4)
+            ctx.addPath(carriedTailOutline ?? tailCurvePath)
             ctx.strokePath()
             ctx.setLineWidth(2.4)
             for l in [backLeftLimb, backRightLimb, frontLeftLimb, frontRightLimb] {
@@ -9886,6 +10053,9 @@ enum CatRenderer {
             ctx.restoreGState()
         }
 
+        if carriedTailOutline != nil {
+            drawProfileTail(in: ctx, curve: carriedTailCurve, width: tailW, skin: skin)
+        } else {
         // 1. Limp drooping/whipping tail behind the lower body
         ctx.saveGState()
         ctx.setLineCap(.round)
@@ -9951,6 +10121,8 @@ enum CatRenderer {
         }
         ctx.restoreGState()
 
+        }
+
         if !skin.decorations.isEmpty {
             drawDecorations(in: ctx, seatX: rumpCenterX, seatY: torsoBottomY, head: headCenter, physics: physics, skin: skin,
                             tailTipOverride: tailTip, anchors: [.tailTip])
@@ -9961,12 +10133,13 @@ enum CatRenderer {
         drawDragLimb(backRightLimb)
 
         // 3. Native 3D Ears tucked cleanly behind the head crown (seamless ear bases just like seated mode!)
-        drawEarsLayer(in: ctx, center: headCenter, physics: physics, skin: skin)
+        drawEarsLayer(in: ctx, center: headCenter, physics: physics, skin: skin, parentTilt: bodyPendulum, parentPivot: scruffPinch)
 
         // 4. Unified Front-Facing Long-Cat Head + Subtle Scruff Pinch + Stretched Torso
         let headMap: (CGPoint) -> CGPoint = { Self.headPoint($0, skull: false, skin: skin, head: headCenter, physics: physics) }
         let headWhiteMap: (CGPoint) -> CGPoint = { Self.headPoint($0, skull: false, skin: skin, head: headCenter, physics: physics, whiteSurface: true) }
         let skullMap: (CGPoint) -> CGPoint = { Self.headPoint($0, skull: true, skin: skin, head: headCenter, physics: physics) }
+        let jawMap: (CGPoint) -> CGPoint = { skin.shape.neckWidth >= 1 ? headMap($0) : Self.roundNeckJawPoint(turned: headMap($0), flat: skullMap($0), neckWidth: skin.shape.neckWidth) }
 
         if isDazed {
             // Authentic stretched Monster Hunter Palico hood + indigo tunic + cream lower tummy
@@ -10042,8 +10215,8 @@ enum CatRenderer {
 
             if let bodyGrad = skin.partGradients["body"] {
                 ctx.saveGState()
-                let bodySide = cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness)
-                ctx.addPath(polyline(bodySide, closed: true, map: headMap))
+                let bodySide = cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper)
+                ctx.addPath(polyline(bodySide, closed: true, map: jawMap))
                 ctx.clip()
                 drawClampedPartGradient(in: ctx, bodyGrad, start: CGPoint(x: headCenter.x, y: headCenter.y + 20), end: CGPoint(x: rumpCenterX, y: torsoBottomY + bottomDip), srgb: srgb)
                 ctx.restoreGState()
@@ -10051,8 +10224,8 @@ enum CatRenderer {
 
             if let headBody = pal.headBody, headBody != pal.body {
                 ctx.saveGState()
-                let headSide = cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness)
-                ctx.addPath(polyline(headSide, closed: true, map: headMap))
+                let headSide = cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper)
+                ctx.addPath(polyline(headSide, closed: true, map: jawMap))
                 ctx.clip()
                 ctx.setFillColor(sc(headBody, skin).cgColor)
                 ctx.addPath(longCatPath)
@@ -10062,8 +10235,8 @@ enum CatRenderer {
 
             if let headGrad = skin.partGradients["head"] {
                 ctx.saveGState()
-                let headSide = cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness)
-                ctx.addPath(polyline(headSide, closed: true, map: headMap))
+                let headSide = cachedJawSide(head: true, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper)
+                ctx.addPath(polyline(headSide, closed: true, map: jawMap))
                 ctx.clip()
                 drawClampedPartGradient(in: ctx, headGrad, start: CGPoint(x: headCenter.x, y: headCenter.y - 48), end: CGPoint(x: headCenter.x, y: headCenter.y + 40), srgb: srgb)
                 ctx.restoreGState()
@@ -10083,18 +10256,18 @@ enum CatRenderer {
             }
 
             // Curve regions: body regions below jawline first, then skull/head regions above jawline
-            let dragBodySide = cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness)
+            let dragBodySide = cachedJawSide(head: false, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper)
             for region in skin.regions where region.space == .body {
                 ctx.saveGState()
-                ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                ctx.addPath(polyline(dragBodySide, closed: true, map: jawMap))
                 ctx.clip()
                 drawRegion(in: ctx, region, srgb: srgb, map: dragBodyMap)
                 ctx.restoreGState()
             }
-            let dragHeadSide = SkinSpec.jawSide(head: true, cheekFullness: skin.shape.cheekFullness)
+            let dragHeadSide = SkinSpec.jawSide(head: true, cheekFullness: skin.shape.cheekFullness, faceTaper: skin.shape.faceTaper)
             for region in skin.regions where region.space == .head || region.space == .skull {
                 ctx.saveGState()
-                ctx.addPath(polyline(dragHeadSide, closed: true, map: headMap))
+                ctx.addPath(polyline(dragHeadSide, closed: true, map: jawMap))
                 ctx.clip()
                 drawRegion(in: ctx, region, srgb: srgb, map: region.space == .skull ? skullMap : headMap)
                 ctx.restoreGState()
@@ -10105,7 +10278,7 @@ enum CatRenderer {
                 switch mark.space {
                 case .body:
                     ctx.saveGState()
-                    ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                    ctx.addPath(polyline(dragBodySide, closed: true, map: jawMap))
                     ctx.clip()
                     drawMark(in: ctx, mark, srgb: srgb, map: dragBodyMap)
                     ctx.restoreGState()
@@ -10116,7 +10289,7 @@ enum CatRenderer {
                         drawMark(in: ctx, mark, srgb: srgb, map: mapFn)
                     } else {
                         ctx.saveGState()
-                        ctx.addPath(polyline(dragHeadSide, closed: true, map: headMap))
+                        ctx.addPath(polyline(dragHeadSide, closed: true, map: jawMap))
                         ctx.clip()
                         drawMark(in: ctx, mark, srgb: srgb, map: mapFn)
                         ctx.restoreGState()
@@ -10131,11 +10304,11 @@ enum CatRenderer {
                 // zero 0.5px anti-aliasing seam at the chin while never bleeding into the upper face.
                 if dragHeadTex != nil {
                     ctx.translateBy(x: 0, y: -1.5)
-                    ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                    ctx.addPath(polyline(dragBodySide, closed: true, map: jawMap))
                     ctx.clip()
                     ctx.translateBy(x: 0, y: 1.5)
                 } else {
-                    ctx.addPath(polyline(dragBodySide, closed: true, map: headMap))
+                    ctx.addPath(polyline(dragBodySide, closed: true, map: jawMap))
                     ctx.clip()
                 }
                 var bodySamples: [StripMeshSample] = []
@@ -10156,7 +10329,7 @@ enum CatRenderer {
                                                       yawRad: physics.headYaw.value * KuroRig.yawPerUnit,
                                                       pitchRad: physics.headPitch.value * KuroRig.pitchPerUnit) {
                 ctx.saveGState()
-                ctx.addPath(polyline(dragHeadSide, closed: true, map: headMap))
+                ctx.addPath(polyline(dragHeadSide, closed: true, map: jawMap))
                 ctx.clip()
                 ctx.translateBy(x: headCenter.x, y: headCenter.y)
                 ctx.rotate(by: physics.headTilt.value)
@@ -10178,7 +10351,7 @@ enum CatRenderer {
             }
 
             // Subtle soft chin shadow curve (only when no custom head pixel texture is painted, to avoid a double-chin seam)
-            if dragHeadTex == nil {
+            if dragHeadTex == nil && skin.shape.faceTaper <= 0 {
                 ctx.saveGState()
                 ctx.setStrokeColor(isBlackRim
                     ? NSColor(calibratedWhite: 1.0, alpha: 0.16).cgColor

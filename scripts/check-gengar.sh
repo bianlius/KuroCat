@@ -25,7 +25,7 @@ cp -R "$ROOT/Resources/Doraemon" "$bundle/Resources/"
 swiftc -module-cache-path "$CHECK_DIR/cache" \
     "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" \
     "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" \
-    "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$CHECK_DIR/CatPhysics.swift" \
+    "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" "$CHECK_DIR/CatPhysics.swift" \
     "$CHECK_DIR/CatRenderer.swift" "$ROOT/tests/gengar/main.swift" -o "$bundle/MacOS/KuroCat" \
     -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices
 "$bundle/MacOS/KuroCat" "${1:-$CHECK_DIR}" "$CHECK_DIR/poses.tsv"

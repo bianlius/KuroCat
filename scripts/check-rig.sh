@@ -19,6 +19,7 @@ if [ -f "$WORKSHOP/renderer.js" ]; then
 else
     python3 "$ROOT/scripts/gen-rig.py" --check
 fi
+python3 "$ROOT/scripts/gen-mimikyu.py" --check
 python3 "$ROOT/tests/rig/reference.py" --check
 bash "$ROOT/scripts/sync-web-spec.sh" --check
 bash "$ROOT/scripts/sync-web-renderer.sh" --check
@@ -46,12 +47,12 @@ root, out = map(Path, sys.argv[1:])
 (out / 'CatPhysics.swift').write_text((root / 'Sources/CatPhysics.swift').read_text().replace('private(set) ', ''))
 src = (root / 'Sources/CatRenderer.swift').read_text()
 src = src.replace('enum CatRenderer {', 'enum CurrentRenderer {').replace('CatSettings.shared', 'RenderSettings.shared')
-for fn in ('headPoint', 'bodyPoint'):
+for fn in ('headPoint', 'bodyPoint', 'roundNeckHandle', 'roundNeckJawPoint'):
     src = src.replace(f'private static func {fn}(', f'static func {fn}(')
 (out / 'CurrentRenderer.swift').write_text(src)
 PY
     swiftc -module-cache-path "$WORK/cache" \
-        "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" \
+        "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
         "$WORK/CatPhysics.swift" "$WORK/CurrentRenderer.swift" "$ROOT/tests/rig/main.swift" -o "$WORK/rig_swift" \
         -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon
     "$WORK/rig_swift" "$ROOT/tests/rig/golden.tsv"
