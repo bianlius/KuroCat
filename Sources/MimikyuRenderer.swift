@@ -114,13 +114,6 @@ enum MimikyuRenderer {
         var out=Scene();let s=p.state
         func layer(_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ stroke:CGFloat=0,_ clip:CGPath?=nil)->Layer{Layer(path:path,transform:m,color:color,stroke:stroke,clip:clip)}
         func paint(_ layers:inout [Layer],_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ width:CGFloat=1.2){layers.append(layer(path,m,color));if width>0{layers.append(layer(path,m,MimikyuArt.inkColor,width))}}
-        /// The reference cloth is flat two-tone with a narrow soft rim. Eight shrinking strokes of the
-        /// boundary reproduce that ramp; the clip is the silhouette minus the cream region, so the rim
-        /// only ever paints over the tan side and never mirrors back into the cream.
-        func soften(_ layers:inout [Layer],_ edge:CGPath,_ m:CGAffineTransform,_ silhouette:CGPath,_ hole:CGPath){
-            let clip=CGMutablePath();clip.addPath(silhouette);clip.addPath(hole)
-            for (width,color) in MimikyuArt.clothRamp {layers.append(layer(edge,m,color,width,clip))}
-        }
         let torso=p.torso.concatenating(p.body)
         let tail=p.tail.concatenating(p.body)
         let head=p.head.concatenating(p.body)
@@ -137,7 +130,6 @@ enum MimikyuRenderer {
         // its full width wherever the cream reaches the silhouette.
         out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.clothColor))
         out.back.append(layer(MimikyuArt.bodyBelly,torso,MimikyuArt.lightColor,0,MimikyuArt.body))
-        soften(&out.back,MimikyuArt.bodyEdge,torso,MimikyuArt.body,MimikyuArt.bodyBasinHole)
         out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.inkColor,1.2))
         let gaze=CGAffineTransform(translationX:s.gaze.x*KuroRig.mimikyuBellyGazeX,y:s.gaze.y*KuroRig.mimikyuBellyGazeY).concatenating(torso)
         if s.closure>=KuroRig.mimikyuEyeClosedAt {
@@ -154,7 +146,6 @@ enum MimikyuRenderer {
         // the face plus the belly dome turn to cream. No third tone, no turning-away band.
         out.back.append(layer(MimikyuArt.head,head,MimikyuArt.headColor))
         out.back.append(layer(MimikyuArt.headLight,head,MimikyuArt.lightColor,0,MimikyuArt.head))
-        soften(&out.back,MimikyuArt.headEdge,head,MimikyuArt.head,MimikyuArt.headBasinHole)
         out.back.append(layer(MimikyuArt.head,head,MimikyuArt.inkColor,1.3))
         let face=CGAffineTransform(translationX:s.yaw*KuroRig.mimikyuFaceDepth,y:s.pitch*KuroRig.mimikyuFaceDepth).concatenating(head)
         // These eyes are pigment on the disguise. The living eyes below the head blink and follow input.

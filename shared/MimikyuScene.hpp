@@ -101,13 +101,6 @@ inline Scene scene(const Pose& p) {
     using namespace kurorig;Scene out;const auto& s=p.state;
     auto add=[](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float stroke=0,const Path* clip=nullptr){layers.push_back({path,m,color,0,stroke,clip?*clip:Path{},std::nullopt});};
     auto paint=[&](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float width=1.2f){add(layers,path,m,color);if(width>0)add(layers,path,m,art::inkColor,width);};
-    // The reference cloth is flat two-tone with a narrow soft rim. Eight shrinking strokes of the
-    // boundary reproduce that ramp; the clip is the silhouette minus the cream region, so the rim
-    // only ever paints over the tan side and never mirrors back into the cream.
-    auto soften=[&](const Path& edge,Matrix m,const Path& silhouette,const Path& hole){
-        Path clip=silhouette;clip.insert(clip.end(),hole.begin(),hole.end());
-        for(const auto& stroke:art::clothRamp) add(out.back,edge,m,stroke.color,stroke.width,&clip);
-    };
     const auto torso=p.body*p.torso,tail=p.body*p.tail,head=p.body*p.head;
     auto rim=[&](const Path& path,Matrix transform,float ink){
         add(out.whiteBack,transformed(path,transform),{},0xFFFFFF,2*MimikyuOutlineWidth+ink*MimikyuScale);
@@ -120,7 +113,6 @@ inline Scene scene(const Pose& p) {
     // its full width wherever the cream reaches the silhouette.
     add(out.back,art::body,torso,art::clothColor);
     add(out.back,art::bodyBelly,torso,art::lightColor,0,&art::body);
-    soften(art::bodyEdge,torso,art::body,art::bodyBasinHole);
     add(out.back,art::body,torso,art::inkColor,1.2f);
     const auto gaze=torso*Matrix::translate(s.gaze.x*MimikyuBellyGazeX,s.gaze.y*MimikyuBellyGazeY);
     if(s.closure>=MimikyuEyeClosedAt) add(out.back,art::bellyLids,gaze,art::blackColor,1.2f);
@@ -135,7 +127,6 @@ inline Scene scene(const Pose& p) {
     // the face plus the belly dome turn to cream. No third tone, no turning-away band.
     add(out.back,art::head,head,art::headColor);
     add(out.back,art::headLight,head,art::lightColor,0,&art::head);
-    soften(art::headEdge,head,art::head,art::headBasinHole);
     add(out.back,art::head,head,art::inkColor,1.3f);
     const auto face=head*Matrix::translate(s.yaw*MimikyuFaceDepth,s.pitch*MimikyuFaceDepth);
     add(out.back,art::leftEye,face,art::eyeInkColor,1.7f);add(out.back,art::rightEye,face,art::eyeInkColor,1.7f);

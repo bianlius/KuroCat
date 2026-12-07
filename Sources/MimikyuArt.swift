@@ -5,14 +5,6 @@ enum MimikyuArt {
     static let clothColor = 0xA29476
     static let headColor = 0xA29476
     static let lightColor = 0xD5CDAC
-    static let edge1Color = 0xA59879
-    static let edge2Color = 0xAC9F80
-    static let edge3Color = 0xB2A687
-    static let edge4Color = 0xB8AD8E
-    static let edge5Color = 0xBFB494
-    static let edge6Color = 0xC5BB9B
-    static let edge7Color = 0xCBC2A2
-    static let edge8Color = 0xD2C9A9
     static let inkColor = 0x1A1816
     static let cheekColor = 0xBA823C
     static let cheekLightColor = 0xCD974C
@@ -20,8 +12,6 @@ enum MimikyuArt {
     static let woodColor = 0x6A5747
     static let woodDarkColor = 0x443729
     static let eyeInkColor = 0x14150F
-    /// Boundary strokes that fade the cream region into the tan cloth, widest first.
-    static let clothRamp: [(CGFloat, Int)] = [(5.4, edge1Color), (4.725, edge2Color), (4.05, edge3Color), (3.375, edge4Color), (2.7, edge5Color), (2.025, edge6Color), (1.35, edge7Color), (0.675, edge8Color)]
     static let body: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 74.2, y: 165.2))
@@ -395,37 +385,6 @@ enum MimikyuArt {
         p.addQuadCurve(to: CGPoint(x: 44.8, y: 238.4), control: CGPoint(x: 35.8, y: 240.2))
         p.addCurve(to: CGPoint(x: 49.6, y: 222.2), control1: CGPoint(x: 47.2, y: 234.2), control2: CGPoint(x: 47.2, y: 229.4))
         p.addCurve(to: CGPoint(x: 74.2, y: 165.2), control1: CGPoint(x: 55.6, y: 204.2), control2: CGPoint(x: 64.0, y: 183.2))
-        p.closeSubpath()
-        return p
-    }()
-    static let headBasinHole: CGPath = {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 71.0, y: 141.0))
-        p.addCurve(to: CGPoint(x: 64.0, y: 148.0), control1: CGPoint(x: 65.0, y: 142.0), control2: CGPoint(x: 63.0, y: 145.0))
-        p.addCurve(to: CGPoint(x: 72.0, y: 162.0), control1: CGPoint(x: 66.0, y: 152.0), control2: CGPoint(x: 69.0, y: 157.0))
-        p.addCurve(to: CGPoint(x: 84.0, y: 173.0), control1: CGPoint(x: 75.0, y: 167.0), control2: CGPoint(x: 79.0, y: 171.0))
-        p.addCurve(to: CGPoint(x: 106.0, y: 182.0), control1: CGPoint(x: 92.0, y: 176.0), control2: CGPoint(x: 100.0, y: 179.5))
-        p.addCurve(to: CGPoint(x: 119.0, y: 180.5), control1: CGPoint(x: 109.0, y: 182.0), control2: CGPoint(x: 113.0, y: 181.5))
-        p.addCurve(to: CGPoint(x: 138.0, y: 172.0), control1: CGPoint(x: 126.0, y: 179.0), control2: CGPoint(x: 133.0, y: 176.0))
-        p.addCurve(to: CGPoint(x: 150.0, y: 156.0), control1: CGPoint(x: 142.0, y: 169.0), control2: CGPoint(x: 147.0, y: 163.0))
-        p.addCurve(to: CGPoint(x: 126.0, y: 153.0), control1: CGPoint(x: 143.0, y: 154.0), control2: CGPoint(x: 132.0, y: 153.5))
-        p.addCurve(to: CGPoint(x: 116.0, y: 142.6), control1: CGPoint(x: 123.0, y: 148.0), control2: CGPoint(x: 120.0, y: 143.6))
-        p.addCurve(to: CGPoint(x: 99.0, y: 141.0), control1: CGPoint(x: 112.0, y: 142.0), control2: CGPoint(x: 107.0, y: 141.5))
-        p.addCurve(to: CGPoint(x: 71.0, y: 141.0), control1: CGPoint(x: 90.0, y: 140.4), control2: CGPoint(x: 79.0, y: 140.4))
-        p.closeSubpath()
-        return p
-    }()
-    static let bodyBasinHole: CGPath = {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 42.0, y: 252.0))
-        p.addLine(to: CGPoint(x: 42.0, y: 300.0))
-        p.addLine(to: CGPoint(x: 139.0, y: 300.0))
-        p.addLine(to: CGPoint(x: 139.0, y: 254.0))
-        p.addCurve(to: CGPoint(x: 128.0, y: 217.0), control1: CGPoint(x: 135.0, y: 241.0), control2: CGPoint(x: 132.0, y: 228.0))
-        p.addCurve(to: CGPoint(x: 106.0, y: 197.0), control1: CGPoint(x: 122.0, y: 207.0), control2: CGPoint(x: 115.0, y: 199.0))
-        p.addCurve(to: CGPoint(x: 82.0, y: 196.0), control1: CGPoint(x: 100.0, y: 196.0), control2: CGPoint(x: 92.0, y: 195.0))
-        p.addCurve(to: CGPoint(x: 54.0, y: 211.0), control1: CGPoint(x: 70.0, y: 200.0), control2: CGPoint(x: 60.0, y: 204.0))
-        p.addCurve(to: CGPoint(x: 42.0, y: 252.0), control1: CGPoint(x: 46.0, y: 226.0), control2: CGPoint(x: 45.0, y: 242.0))
         p.closeSubpath()
         return p
     }()

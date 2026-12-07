@@ -6,14 +6,6 @@ using kurogengar::Path;
 inline constexpr uint32_t clothColor = 0xA29476;
 inline constexpr uint32_t headColor = 0xA29476;
 inline constexpr uint32_t lightColor = 0xD5CDAC;
-inline constexpr uint32_t edge1Color = 0xA59879;
-inline constexpr uint32_t edge2Color = 0xAC9F80;
-inline constexpr uint32_t edge3Color = 0xB2A687;
-inline constexpr uint32_t edge4Color = 0xB8AD8E;
-inline constexpr uint32_t edge5Color = 0xBFB494;
-inline constexpr uint32_t edge6Color = 0xC5BB9B;
-inline constexpr uint32_t edge7Color = 0xCBC2A2;
-inline constexpr uint32_t edge8Color = 0xD2C9A9;
 inline constexpr uint32_t inkColor = 0x1A1816;
 inline constexpr uint32_t cheekColor = 0xBA823C;
 inline constexpr uint32_t cheekLightColor = 0xCD974C;
@@ -21,9 +13,6 @@ inline constexpr uint32_t blackColor = 0x202221;
 inline constexpr uint32_t woodColor = 0x6A5747;
 inline constexpr uint32_t woodDarkColor = 0x443729;
 inline constexpr uint32_t eyeInkColor = 0x14150F;
-struct ClothStroke { float width; uint32_t color; };
-/// Boundary strokes that fade the cream region into the tan cloth, widest first.
-inline const ClothStroke clothRamp[] = {{5.4f, edge1Color}, {4.725f, edge2Color}, {4.05f, edge3Color}, {3.375f, edge4Color}, {2.7f, edge5Color}, {2.025f, edge6Color}, {1.35f, edge7Color}, {0.675f, edge8Color}};
 inline const Path body = {
     {'M', {74.2f, 165.2f}},
     {'C', {64.0f, 183.2f, 55.6f, 204.2f, 49.6f, 222.2f}},
@@ -354,33 +343,6 @@ inline const Path bodyHole = {
     {'Q', {35.8f, 240.2f, 44.8f, 238.4f}},
     {'C', {47.2f, 234.2f, 47.2f, 229.4f, 49.6f, 222.2f}},
     {'C', {55.6f, 204.2f, 64.0f, 183.2f, 74.2f, 165.2f}},
-    {'Z', {}},
-};
-inline const Path headBasinHole = {
-    {'M', {71.0f, 141.0f}},
-    {'C', {65.0f, 142.0f, 63.0f, 145.0f, 64.0f, 148.0f}},
-    {'C', {66.0f, 152.0f, 69.0f, 157.0f, 72.0f, 162.0f}},
-    {'C', {75.0f, 167.0f, 79.0f, 171.0f, 84.0f, 173.0f}},
-    {'C', {92.0f, 176.0f, 100.0f, 179.5f, 106.0f, 182.0f}},
-    {'C', {109.0f, 182.0f, 113.0f, 181.5f, 119.0f, 180.5f}},
-    {'C', {126.0f, 179.0f, 133.0f, 176.0f, 138.0f, 172.0f}},
-    {'C', {142.0f, 169.0f, 147.0f, 163.0f, 150.0f, 156.0f}},
-    {'C', {143.0f, 154.0f, 132.0f, 153.5f, 126.0f, 153.0f}},
-    {'C', {123.0f, 148.0f, 120.0f, 143.6f, 116.0f, 142.6f}},
-    {'C', {112.0f, 142.0f, 107.0f, 141.5f, 99.0f, 141.0f}},
-    {'C', {90.0f, 140.4f, 79.0f, 140.4f, 71.0f, 141.0f}},
-    {'Z', {}},
-};
-inline const Path bodyBasinHole = {
-    {'M', {42.0f, 252.0f}},
-    {'L', {42.0f, 300.0f}},
-    {'L', {139.0f, 300.0f}},
-    {'L', {139.0f, 254.0f}},
-    {'C', {135.0f, 241.0f, 132.0f, 228.0f, 128.0f, 217.0f}},
-    {'C', {122.0f, 207.0f, 115.0f, 199.0f, 106.0f, 197.0f}},
-    {'C', {100.0f, 196.0f, 92.0f, 195.0f, 82.0f, 196.0f}},
-    {'C', {70.0f, 200.0f, 60.0f, 204.0f, 54.0f, 211.0f}},
-    {'C', {46.0f, 226.0f, 45.0f, 242.0f, 42.0f, 252.0f}},
     {'Z', {}},
 };
 } } // namespace kuromimikyu::art
