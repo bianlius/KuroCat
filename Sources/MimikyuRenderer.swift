@@ -105,10 +105,7 @@ enum MimikyuRenderer {
         func offset(_ i:Int,_ side:CGFloat)->CGPoint {CGPoint(x:centers[i].x+normals[i].x*radius*side,y:centers[i].y+normals[i].y*radius*side)}
         func edge(_ side:CGFloat)->CGPath {let path=CGMutablePath();path.move(to:offset(4,side));for i in 5...24{path.addLine(to:offset(i,side))};return path}
     }
-    /// Linear two-stop fill in local coordinates. Both ends are padded, so a shape edge past either
-    /// stop shows no seam — the tone is carried entirely by the gradient.
-    struct GradientFill {let from:Int;let to:Int;let p0:CGPoint;let p1:CGPoint}
-    struct Layer {let path:CGPath;let transform:CGAffineTransform;let color:Int;var stroke:CGFloat=0;var clip:CGPath?;var gradient:GradientFill?}
+    struct Layer {let path:CGPath;let transform:CGAffineTransform;let color:Int;var stroke:CGFloat=0;var clip:CGPath?}
     struct Scene {
         var back=[Layer]();var front=[Layer]();var onKeys=[Layer]()
         var whiteBack=[Layer]();var whiteFront=[Layer]();var whiteOnKeys=[Layer]()
@@ -117,7 +114,13 @@ enum MimikyuRenderer {
         var out=Scene();let s=p.state
         func layer(_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ stroke:CGFloat=0,_ clip:CGPath?=nil)->Layer{Layer(path:path,transform:m,color:color,stroke:stroke,clip:clip)}
         func paint(_ layers:inout [Layer],_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ width:CGFloat=1.2){layers.append(layer(path,m,color));if width>0{layers.append(layer(path,m,MimikyuArt.inkColor,width))}}
-        func shade(_ path:CGPath,_ m:CGAffineTransform,_ from:Int,_ to:Int,_ p0:CGPoint,_ p1:CGPoint,_ clip:CGPath){out.back.append(Layer(path:path,transform:m,color:from,stroke:0,clip:clip,gradient:GradientFill(from:from,to:to,p0:p0,p1:p1)))}
+        /// The reference cloth is flat two-tone with a narrow soft rim. Eight shrinking strokes of the
+        /// boundary reproduce that ramp; the clip is the silhouette minus the cream region, so the rim
+        /// only ever paints over the tan side and never mirrors back into the cream.
+        func soften(_ layers:inout [Layer],_ edge:CGPath,_ m:CGAffineTransform,_ silhouette:CGPath,_ hole:CGPath){
+            let clip=CGMutablePath();clip.addPath(silhouette);clip.addPath(hole)
+            for (width,color) in MimikyuArt.clothRamp {layers.append(layer(edge,m,color,width,clip))}
+        }
         let torso=p.torso.concatenating(p.body)
         let tail=p.tail.concatenating(p.body)
         let head=p.head.concatenating(p.body)
@@ -129,16 +132,13 @@ enum MimikyuRenderer {
                                        2*KuroRig.mimikyuOutlineWidth+ink*KuroRig.mimikyuScale))
         }
         paint(&out.back,MimikyuArt.tail,tail,MimikyuArt.woodColor)
-        out.back.append(Layer(path:MimikyuArt.tailShade,transform:tail,color:MimikyuArt.woodColor,stroke:0,clip:MimikyuArt.tail,
-                              gradient:GradientFill(from:MimikyuArt.woodColor,to:MimikyuArt.woodDarkColor,
-                                                    p0:CGPoint(x:168,y:172),p1:CGPoint(x:168,y:216))))
         out.back.append(layer(MimikyuArt.tailGrain,tail,MimikyuArt.woodDarkColor,0.8,MimikyuArt.tail))
-        paint(&out.back,MimikyuArt.body,torso,MimikyuArt.clothColor)
-        // Cream belly below the collar, then the cloth turning away along the left edge.
-        shade(MimikyuArt.bodyBelly,torso,MimikyuArt.clothColor,MimikyuArt.lightColor,
-              CGPoint(x:100,y:192),CGPoint(x:100,y:214),MimikyuArt.body)
-        shade(MimikyuArt.bodyShade,torso,MimikyuArt.clothColor,MimikyuArt.bodyShadowColor,
-              CGPoint(x:96,y:170),CGPoint(x:44,y:170),MimikyuArt.body)
+        // Flat tan cloth, a cream belly dome under the collar, then the rim last so the outline keeps
+        // its full width wherever the cream reaches the silhouette.
+        out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.clothColor))
+        out.back.append(layer(MimikyuArt.bodyBelly,torso,MimikyuArt.lightColor,0,MimikyuArt.body))
+        soften(&out.back,MimikyuArt.bodyEdge,torso,MimikyuArt.body,MimikyuArt.bodyBasinHole)
+        out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.inkColor,1.2))
         let gaze=CGAffineTransform(translationX:s.gaze.x*KuroRig.mimikyuBellyGazeX,y:s.gaze.y*KuroRig.mimikyuBellyGazeY).concatenating(torso)
         if s.closure>=KuroRig.mimikyuEyeClosedAt {
             out.back.append(layer(MimikyuArt.bellyLids,gaze,MimikyuArt.blackColor,1.2))
@@ -150,12 +150,12 @@ enum MimikyuRenderer {
             paint(&out.back,ear,head,MimikyuArt.headColor)
             out.back.append(layer(tip,head,MimikyuArt.blackColor,0,ear))
         }
-        paint(&out.back,MimikyuArt.head,head,MimikyuArt.headColor,1.3)
-        // The right cheek turns away, then the cream face basin lightens everything below the eyes.
-        shade(MimikyuArt.headShade,head,MimikyuArt.headColor,MimikyuArt.shadowColor,
-              CGPoint(x:112,y:140),CGPoint(x:152,y:140),MimikyuArt.head)
-        shade(MimikyuArt.headLight,head,MimikyuArt.headColor,MimikyuArt.lightColor,
-              CGPoint(x:100,y:146),CGPoint(x:100,y:168),MimikyuArt.head)
+        // The reference cloth is two flat tones: the whole disguise is tan, and only the lower-left of
+        // the face plus the belly dome turn to cream. No third tone, no turning-away band.
+        out.back.append(layer(MimikyuArt.head,head,MimikyuArt.headColor))
+        out.back.append(layer(MimikyuArt.headLight,head,MimikyuArt.lightColor,0,MimikyuArt.head))
+        soften(&out.back,MimikyuArt.headEdge,head,MimikyuArt.head,MimikyuArt.headBasinHole)
+        out.back.append(layer(MimikyuArt.head,head,MimikyuArt.inkColor,1.3))
         let face=CGAffineTransform(translationX:s.yaw*KuroRig.mimikyuFaceDepth,y:s.pitch*KuroRig.mimikyuFaceDepth).concatenating(head)
         // These eyes are pigment on the disguise. The living eyes below the head blink and follow input.
         out.back.append(layer(MimikyuArt.leftEye,face,MimikyuArt.eyeInkColor,1.7))
@@ -200,24 +200,11 @@ enum MimikyuRenderer {
             let rgb=layer.color;let color=CGColor(srgbRed:CGFloat((rgb>>16)&255)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
             if layer.stroke>0{
                 ctx.addPath(layer.path);ctx.setStrokeColor(color);ctx.setLineWidth(layer.stroke);ctx.strokePath()
-            }else if let g=layer.gradient,let grad=cachedGradient(g){
-                ctx.saveGState();ctx.addPath(layer.path);ctx.clip()
-                ctx.drawLinearGradient(grad,start:g.p0,end:g.p1,options:[.drawsBeforeStartLocation,.drawsAfterEndLocation])
-                ctx.restoreGState()
             }else{
                 ctx.addPath(layer.path);ctx.setFillColor(color);ctx.fillPath()
             }
             ctx.restoreGState()
         }
-    }
-    private static var gradientCache:[String:CGGradient]=[:]
-    private static func cachedGradient(_ g:GradientFill)->CGGradient? {
-        let key="\(g.from)-\(g.to)"
-        if let hit=gradientCache[key]{return hit}
-        func color(_ rgb:Int)->CGColor{CGColor(srgbRed:CGFloat((rgb>>16)&255)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)}
-        guard let grad=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:[color(g.from),color(g.to)] as CFArray,locations:[0,1]) else{return nil}
-        gradientCache[key]=grad
-        return grad
     }
     static func hitTest(point:CGPoint,physics p:CatPhysics)->CatHitZone? {
         let pose=Pose(p),q=point.applying(pose.body.inverted())

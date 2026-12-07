@@ -62,7 +62,7 @@
 | **P1** | 🟢 已修复（本地，补充键盘下移） | **谜拟丘拎起时手臂与键盘穿模**：修正握点和遮挡后，按反馈进一步下移键盘并稳定横放，提前在中段与身体白边拉开距离，手臂随握点延长。 | macOS / Windows / Linux | 3618 组连续状态中段起最小间隙约 4.4，包含底壳及阴影边界；动画见 `docs/screenshots/mimikyu-lowered-keyboard-pickup.gif`，对比见 `docs/screenshots/mimikyu-lowered-keyboard-comparison.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘白色外轮廓**：沿头、双耳、布身、木尾巴及伸出的黑手加一圈白边；保留黑色线稿、内部配色及直臂动作。 | macOS / Windows / Linux | 共享参数 `mimikyu.outlineWidth=2`；白边遵循布料与键盘遮挡。预览见 `docs/screenshots/mimikyu-white-outline-preview.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘肚子双眼统一大小**：以画面右侧小眼睛为模板，将左眼调整为相同形状与尺寸，保留各自中心及闭眼线。 | macOS / Windows / Linux | 共享 `bellyEyes` 路径同步三端；对比见 `docs/screenshots/mimikyu-belly-eyes-comparison.png`。 |
-| **P2** | 🟢 已完成（本地） | **谜拟丘腮红、涂鸦眼与头身明暗**：按站立参考图重画不规则赭橙色腮红和密集深墨线圈，头部使用上暗下亮的分色，身体阴影集中在颈下和左侧。 | macOS / Windows / Linux | 保留原外形、眼位、直臂与右移参数；对比见 `docs/screenshots/mimikyu-face-shading-comparison.png`，脸部细节见 `docs/screenshots/mimikyu-face-details.png`。 |
+| **P2** | 🟢 已完成（本地） | **谜拟丘腮红、涂鸦眼与头身明暗**：按站立参考图重画不规则赭橙色腮红和密集深墨线圈；布料只用棕褐与奶油两色——脸部是内缩的奶油盆形（左下留棕褐窄边、右脸颊保持棕褐），身体是奶油圆顶腹部，领口留棕褐带，边界带 8 级单向柔边。 | macOS / Windows / Linux | 保留原外形、眼位、直臂与右移参数；对比见 `docs/screenshots/mimikyu-face-shading-comparison.png` 与 `docs/screenshots/mimikyu-cloth-shading-comparison.png`，脸部细节见 `docs/screenshots/mimikyu-face-details.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘位置右移**：坐姿相对键盘向右微调 8 个画布单位，按键继续对准原键位，拎起平滑接入后颈锚点。 | macOS / Windows / Linux | 参数为 `shared/rig.json` 的 `mimikyu.seatOffsetX`；对比见 `docs/screenshots/mimikyu-position-comparison.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘直臂打字**：按键手从布底沿直线伸向键位，手掌与手臂同向，松键后随伸手弹簧平滑恢复弯曲。 | macOS / Windows / Linux | 3780 组逐键伸出检查、270 组跨端姿势与实际输入循环通过；对比见 `docs/screenshots/mimikyu-straight-typing-comparison.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘眼睛剪影对齐**：按站立参考图手工描摹脸部涂鸦眼与布身小眼睛，沿用头身的固定等比对齐，调整眼形、眼位、间距和倾斜角度；同步闭眼位置。 | macOS / Windows / Linux | 螺旋笔画保留；对比见 `docs/screenshots/mimikyu-eyes-comparison.png`，原生前后预览见 `docs/screenshots/mimikyu-eyes-preview.png`。 |
@@ -128,7 +128,7 @@
 
 ### `v1.7.3`（2026-12-04）
 
-- **谜拟丘阴影重做（2026-12-07）**：按用户提供的参考图，把原来「头部上灰下米、身体左侧灰楔」的硬边双色块改成柔和暖调阴影。头部底色改为暖棕褐（`#B7AE91`），脸颊下半是奶油色亮面（`#E0D9B8`）由竖直渐变过渡，右侧脸颊增加一道水平渐变的转向阴影；身体领口保留棕褐，腹部奶油色亮面由下往上渐入，左下边缘另有一道水平渐变的暗边；木尾的硬色块改为自下而上的渐变暗面。为此在 `Layer` 增加线性双色渐变填充（`shared/GengarScene.hpp` 的 `FillGradient`），macOS 用 CoreGraphics、Windows 用 GDI+ `LinearGradientBrush`、Linux 用 Cairo 线性 pattern 分别实现，三端都把渐变两端向外延伸（pad），使形状边缘落在纯色区，不会出现矩形接缝。绘制源仍是 `shared/mimikyu-art.json` 单源生成。270 组跨端姿势、剪影与眼睛阈值、3618 组拎起/放下、皮肤/坐标/闭眼/格式回归全部通过；`docs/screenshots/mimikyu-character.png` 与 `mimikyu-actions.png` 已更新。
+- **谜拟丘阴影重做（2026-12-07）**：按用户提供的参考图重做布料明暗，并按要求与参考图逐像素对齐。参考图只有两种布色——棕褐 `#A29476` 与奶油 `#D5CDAC`，因此撤掉上一版的多档渐变方案（`FillGradient` 与三端渐变原语一并回退），改回纯色平涂：整只布偶先铺棕褐，脸部再叠一块**内缩的奶油盆形**（左侧与左下留出棕褐窄边，右脸颊保持棕褐），身体叠一块**奶油圆顶腹部**，领口因此自然留下一道棕褐带。边界位置由参考图的 50% 混色点实测得出（脸界近乎水平于 `y≈141`，到 `x≈126` 后下探到 `y≈153`；圆顶最高点在 `x≈90, y≈196`），换算用 `assets/references/mimikyu-reference-contours.json` 的固定等比对齐（1 美术单位 = 3.5 参考像素）。柔边用 8 级递窄描边模拟（`shared/mimikyu-art.json` 的 `_ramp`），裁剪路径取「轮廓 + 反向奶油区」（`headBasinHole` / `bodyBasinHole`，由生成器反向推导），使柔边**只向棕褐一侧展开**，不会在奶油内侧镜像出一条暗边。绘制顺序改为先铺底色、再铺奶油、再描柔边、最后描墨线，避免奶油盖掉轮廓内半宽。绘制源仍是 `shared/mimikyu-art.json` 单源生成。奶油区与参考图重合 IoU 0.87（差异集中在腮红涂鸦与背景光晕处）；270 组跨端姿势、剪影与眼睛阈值、3618 组拎起/放下、皮肤/坐标/闭眼/格式回归全部通过；`docs/screenshots/mimikyu-character.png`、`mimikyu-actions.png` 已更新，头部对照见 `docs/screenshots/mimikyu-cloth-shading-comparison.png`。
 
 - **谜拟丘改名（2026-12-07）**：三端显示名由「谜拟丘（手绘）」统一为「谜拟丘」，英文 `Mimikyu`、俄文 `Мимикью`。macOS 的 `CatCoatTheme` 用 `rawValue` 作持久化键，新增 `CatCoatTheme.saved(_:)` 兼容旧值，已保存的选择不会回落到经典黑猫；Windows / Linux 存的是枚举数值，只改显示文案。
 

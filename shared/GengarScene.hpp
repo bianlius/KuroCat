@@ -109,12 +109,6 @@ struct FillFade {
     float startY, endY, startOpacity;
     Path overlap;
 };
-/// Linear two-stop fill in local (pre-transform) coordinates. Ends are padded, so a shape whose
-/// edge sits past either stop shows no seam.
-struct FillGradient {
-    Point p0, p1;
-    uint32_t color0 = 0, color1 = 0;
-};
 struct Layer {
     Path path;
     Matrix transform;
@@ -122,7 +116,6 @@ struct Layer {
     float outline=0,stroke=0;
     Path clip;
     std::optional<FillFade> fade;
-    std::optional<FillGradient> gradient;
 };
 struct Scene { std::vector<Layer> back,front; };
 inline Path ellipse(float x,float y,float w,float h) {
