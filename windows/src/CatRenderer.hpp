@@ -115,7 +115,7 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         SkinSpec& gengar = v[static_cast<size_t>(CatCoatTheme::Gengar)];
         gengar = v[0]; gengar.id = "builtin:gengar"; gengar.name = "耿鬼";
         SkinSpec& mimikyu = v[static_cast<size_t>(CatCoatTheme::Mimikyu)];
-        mimikyu = v[0]; mimikyu.id = "builtin:mimikyu"; mimikyu.name = "谜拟丘（手绘）";
+        mimikyu = v[0]; mimikyu.id = "builtin:mimikyu"; mimikyu.name = "谜拟丘";
         mimikyu.palette.body = SkinColor::hex(0xD9D0A4);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;

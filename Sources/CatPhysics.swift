@@ -40,7 +40,7 @@ extension CatCoatTheme {
         case .doraemon: return L(rawValue, "Doraemon", "Дораэмон")
         case .pikachu: return L(rawValue, "Pikachu", "Пикачу")
         case .gengar: return L(rawValue, "Gengar", "Генгар")
-        case .mimikyu: return L(rawValue, "Mimikyu (Hand Drawn)", "Мимикью (рисованный)")
+        case .mimikyu: return L(rawValue, "Mimikyu", "Мимикью")
         }
     }
 }
@@ -87,9 +87,17 @@ enum CatCoatTheme: String, CaseIterable {
     case doraemon = "哆啦A梦"
     case pikachu = "皮卡丘"
     case gengar = "耿鬼"
-    case mimikyu = "谜拟丘（手绘）"
+    case mimikyu = "谜拟丘"
 
     var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu }
+
+    /// The raw value is also the persisted key, so old spellings keep working after a rename.
+    static func saved(_ raw: String) -> Self {
+        if let theme = Self(rawValue: raw) { return theme }
+        // `谜拟丘（手绘）` was the name before it was shortened to `谜拟丘`.
+        if raw == "谜拟丘（手绘）" { return .mimikyu }
+        return .classicBlack
+    }
 }
 
 enum EyeColorTheme: String, CaseIterable {
@@ -371,7 +379,7 @@ final class CatSettings {
         hourlyAnnouncement = d.object(forKey: "KuroCat.HourlyAnnouncement") as? Bool ?? true
         let savedScale = d.double(forKey: "KuroCat.Scale")
         scale = savedScale > 0.3 ? CGFloat(savedScale) : 1.0
-        coatTheme = CatCoatTheme(rawValue: d.string(forKey: "KuroCat.CoatTheme") ?? "") ?? .classicBlack
+        coatTheme = CatCoatTheme.saved(d.string(forKey: "KuroCat.CoatTheme") ?? "")
         keyboardTheme = KeyboardTheme(rawValue: d.string(forKey: "KuroCat.KeyboardTheme") ?? "") ?? .classicMilk
         let savedEye = d.string(forKey: "KuroCat.EyeTheme") ?? ""
         eyeTheme = EyeColorTheme.saved(savedEye)

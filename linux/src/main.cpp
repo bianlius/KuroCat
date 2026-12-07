@@ -1222,7 +1222,7 @@ static std::string localizedSkinName(const SkinSpec& skin) {
         if (skin.id == "builtin:3") return T("橘白猫", "Orange & White Cat", "Рыже-белый кот");
         if (skin.id == "builtin:4") return T("呆猫", "Dazed Cat", "Растерянный кот");
         if (skin.id == "builtin:5") return T("狸花猫", "Tabby Cat", "Полосатый кот");
-        if (skin.id == "builtin:mimikyu") return T("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)");
+        if (skin.id == "builtin:mimikyu") return T("谜拟丘", "Mimikyu", "Мимикью");
         if (skin.id == "builtin:gengar") return T("耿鬼", "Gengar", "Генгар");
     }
     return skin.name;
@@ -1820,7 +1820,7 @@ static void refreshSettingsWindow(LinuxApp& app) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("美短（银虎斑加白）", "Silver Tabby Shorthair", "Серебристый табби с белым"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("耿鬼", "Gengar", "Генгар"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)"));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("谜拟丘", "Mimikyu", "Мимикью"));
         int sel = (int)app.settings.coatTheme;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), app.skins.skins[i].name.c_str());
@@ -2724,7 +2724,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         addCoat(tr("美短（银虎斑加白）", "Silver Tabby Shorthair", "Серебристый табби с белым"), CatCoatTheme::Shorthair);
         addCoat(tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"), CatCoatTheme::OrangeWhite);
         addCoat(tr("耿鬼", "Gengar", "Генгар"), CatCoatTheme::Gengar);
-        addCoat(tr("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)"), CatCoatTheme::Mimikyu);
+        addCoat(tr("谜拟丘", "Mimikyu", "Мимикью"), CatCoatTheme::Mimikyu);
         if (!app.skins.skins.empty()) gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
         for (const SkinSpec& s : app.skins.skins) {
             GtkWidget* it = gtk_check_menu_item_new_with_label(s.name.c_str());

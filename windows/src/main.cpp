@@ -529,7 +529,7 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
         if (skin.id == "builtin:5") return pickLang(lang, L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот");
         if (skin.id == "builtin:doraemon") return pickLang(lang, L"\u54C6\u5566A\u68A6", L"Doraemon", L"Дораэмон");
         if (skin.id == "builtin:pikachu") return pickLang(lang, L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу");
-        if (skin.id == "builtin:mimikyu") return pickLang(lang, L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)");
+        if (skin.id == "builtin:mimikyu") return pickLang(lang, L"谜拟丘", L"Mimikyu", L"Мимикью");
         if (skin.id == "builtin:gengar") return pickLang(lang, L"\u803F\u9B3C", L"Gengar", L"Генгар");
     }
     return utf8ToWide(skin.name);
@@ -3234,7 +3234,7 @@ void rebuildCombosAndSync(AppState& app) {
             tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"),
             tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"),
             tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"),
-            tr(L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)")
+            tr(L"谜拟丘", L"Mimikyu", L"Мимикью")
         };
         for (const wchar_t* coat : builtins) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)coat);
         int sel = (int)app.settings.coatTheme;
@@ -4492,7 +4492,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Pikachu),
                 CMD_COAT_PIKACHU, tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Gengar), CMD_COAT_GENGAR, tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Mimikyu), CMD_COAT_MIMIKYU, tr(L"谜拟丘（手绘）", L"Mimikyu (Hand Drawn)", L"Мимикью (рисованный)"));
+    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Mimikyu), CMD_COAT_MIMIKYU, tr(L"谜拟丘", L"Mimikyu", L"Мимикью"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Dazed), CMD_COAT_DAZED, tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Tabby), CMD_COAT_TABBY, tr(L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
