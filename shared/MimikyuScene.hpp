@@ -101,6 +101,10 @@ inline Scene scene(const Pose& p) {
     using namespace kurorig;Scene out;const auto& s=p.state;
     auto add=[](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float stroke=0,const Path* clip=nullptr){layers.push_back({path,m,color,0,stroke,clip?*clip:Path{},std::nullopt});};
     auto paint=[&](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float width=1.2f){add(layers,path,m,color);if(width>0)add(layers,path,m,art::inkColor,width);};
+    // Region edges sit in a padded gradient zone, so the tone comes only from the ramp.
+    auto shade=[&](const Path& path,Matrix m,uint32_t from,uint32_t to,Point p0,Point p1,const Path& clip){
+        Layer l;l.path=path;l.transform=m;l.color=from;l.clip=clip;l.gradient=kurogengar::FillGradient{p0,p1,from,to};out.back.push_back(l);
+    };
     const auto torso=p.body*p.torso,tail=p.body*p.tail,head=p.body*p.head;
     auto rim=[&](const Path& path,Matrix transform,float ink){
         add(out.whiteBack,transformed(path,transform),{},0xFFFFFF,2*MimikyuOutlineWidth+ink*MimikyuScale);
@@ -108,10 +112,11 @@ inline Scene scene(const Pose& p) {
     rim(art::tail,tail,1.2f);rim(art::body,torso,1.2f);
     rim(art::leftEar,head,1.2f);rim(art::rightEar,head,1.2f);rim(art::head,head,1.3f);
     paint(out.back,art::tail,tail,art::woodColor);
-    add(out.back,art::tailShade,tail,art::woodDarkColor,0,&art::tail);
+    shade(art::tailShade,tail,art::woodColor,art::woodDarkColor,{168,172},{168,216},art::tail);
     add(out.back,art::tailGrain,tail,art::woodDarkColor,.8f,&art::tail);
     paint(out.back,art::body,torso,art::clothColor);
-    add(out.back,art::bodyShade,torso,art::bodyShadowColor,0,&art::body);
+    shade(art::bodyBelly,torso,art::clothColor,art::lightColor,{100,192},{100,214},art::body);
+    shade(art::bodyShade,torso,art::clothColor,art::bodyShadowColor,{96,170},{44,170},art::body);
     const auto gaze=torso*Matrix::translate(s.gaze.x*MimikyuBellyGazeX,s.gaze.y*MimikyuBellyGazeY);
     if(s.closure>=MimikyuEyeClosedAt) add(out.back,art::bellyLids,gaze,art::blackColor,1.2f);
     else {
@@ -121,8 +126,9 @@ inline Scene scene(const Pose& p) {
     for(const auto& pair:{std::make_pair(&art::leftEar,&art::leftTip),std::make_pair(&art::rightEar,&art::rightTip)}) {
         paint(out.back,*pair.first,head,art::headColor);add(out.back,*pair.second,head,art::blackColor,0,pair.first);
     }
-    paint(out.back,art::head,head,art::lightColor,1.3f);
-    add(out.back,art::headShade,head,art::shadowColor,0,&art::head);
+    paint(out.back,art::head,head,art::headColor,1.3f);
+    shade(art::headShade,head,art::headColor,art::shadowColor,{112,140},{152,140},art::head);
+    shade(art::headLight,head,art::headColor,art::lightColor,{100,146},{100,168},art::head);
     const auto face=head*Matrix::translate(s.yaw*MimikyuFaceDepth,s.pitch*MimikyuFaceDepth);
     add(out.back,art::leftEye,face,art::eyeInkColor,1.7f);add(out.back,art::rightEye,face,art::eyeInkColor,1.7f);
     add(out.back,art::leftCheek,face,art::cheekColor);add(out.back,art::rightCheek,face,art::cheekColor);

@@ -128,6 +128,8 @@
 
 ### `v1.7.3`（2026-12-04）
 
+- **谜拟丘阴影重做（2026-12-07）**：按用户提供的参考图，把原来「头部上灰下米、身体左侧灰楔」的硬边双色块改成柔和暖调阴影。头部底色改为暖棕褐（`#B7AE91`），脸颊下半是奶油色亮面（`#E0D9B8`）由竖直渐变过渡，右侧脸颊增加一道水平渐变的转向阴影；身体领口保留棕褐，腹部奶油色亮面由下往上渐入，左下边缘另有一道水平渐变的暗边；木尾的硬色块改为自下而上的渐变暗面。为此在 `Layer` 增加线性双色渐变填充（`shared/GengarScene.hpp` 的 `FillGradient`），macOS 用 CoreGraphics、Windows 用 GDI+ `LinearGradientBrush`、Linux 用 Cairo 线性 pattern 分别实现，三端都把渐变两端向外延伸（pad），使形状边缘落在纯色区，不会出现矩形接缝。绘制源仍是 `shared/mimikyu-art.json` 单源生成。270 组跨端姿势、剪影与眼睛阈值、3618 组拎起/放下、皮肤/坐标/闭眼/格式回归全部通过；`docs/screenshots/mimikyu-character.png` 与 `mimikyu-actions.png` 已更新。
+
 - **谜拟丘改名（2026-12-07）**：三端显示名由「谜拟丘（手绘）」统一为「谜拟丘」，英文 `Mimikyu`、俄文 `Мимикью`。macOS 的 `CatCoatTheme` 用 `rawValue` 作持久化键，新增 `CatCoatTheme.saved(_:)` 兼容旧值，已保存的选择不会回落到经典黑猫；Windows / Linux 存的是枚举数值，只改显示文案。
 
 - **合并原版 `202bcc3`（v1.7.3）**：纳入 v1.7.0–v1.7.3 的机械立体键帽、红/茶/青/麻将键音与呼噜白噪音、系统「正在播放」耳机检测（`shared/music-players.json` + macOS `mediaremote-adapter`、Windows SMTC、Linux MPRIS）、密码框自动闭眼、macOS 触控板模式、Windows 自绘设置与跨 DPI 拖拽、Linux PangoCairo 字形回退，并移除 v1.7.2 的实验性「贴边扒边」（含升级复位）。三端保留哆啦 A 梦 / 皮卡丘 / 耿鬼、拎起时后颈对齐与本地手动更新策略。

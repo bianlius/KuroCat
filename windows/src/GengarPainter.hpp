@@ -42,6 +42,15 @@ struct GengarPainter {
         brush.SetInterpolationColors(colors, stops, 4);
         g.FillPath(&brush, &shape);
     }
+    static void fillGradient(Gdiplus::Graphics& g, Gdiplus::GraphicsPath& shape,
+                             const kurogengar::FillGradient& grad) {
+        using namespace Gdiplus;
+        // Pad both ends so a shape edge past either stop cannot show a seam.
+        LinearGradientBrush brush(PointF(grad.p0.x, grad.p0.y), PointF(grad.p1.x, grad.p1.y),
+                                  color(grad.color0), color(grad.color1));
+        brush.SetWrapMode(WrapModeTileFlipXY);
+        g.FillPath(&brush, &shape);
+    }
     static void draw(Gdiplus::Graphics& g,const std::vector<kurogengar::Layer>& layers) {
         using namespace Gdiplus;
         for(const auto& layer:layers) {
@@ -53,6 +62,7 @@ struct GengarPainter {
             if(layer.stroke>0) {
                 Pen pen(&brush,layer.stroke);pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);pen.SetLineJoin(LineJoinRound);g.DrawPath(&pen,&shape);
             } else if (layer.fade) fillFade(g, shape, layer.color, *layer.fade);
+            else if (layer.gradient) fillGradient(g, shape, *layer.gradient);
             else g.FillPath(&brush,&shape);
             if(layer.outline>0) { Pen edge(color(kurogengar::art::inkColor),layer.outline);edge.SetLineJoin(LineJoinRound);g.DrawPath(&edge,&shape); }
             g.Restore(state);

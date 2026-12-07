@@ -2,20 +2,17 @@
 import CoreGraphics
 
 enum MimikyuArt {
-    static let clothColor = 0xDDD6B6
-    static let headColor = 0xC4BD98
+    static let clothColor = 0xB3AA8E
+    static let headColor = 0xB7AE91
+    static let lightColor = 0xE0D9B8
+    static let shadowColor = 0x948A6E
+    static let bodyShadowColor = 0x9A9074
     static let inkColor = 0x292923
-    static let shadowColor = 0xAAA58D
-    static let lightColor = 0xE6DFC1
-    static let patchColor = 0xBDB48E
     static let cheekColor = 0xBA823C
     static let cheekLightColor = 0xCD974C
     static let blackColor = 0x202221
-    static let blackLightColor = 0x30332F
-    static let woodColor = 0x77634C
-    static let woodLightColor = 0x988267
+    static let woodColor = 0x7E6A51
     static let woodDarkColor = 0x4E4436
-    static let bodyShadowColor = 0xA5A087
     static let eyeInkColor = 0x14150F
     static let body: CGPath = {
         let p = CGMutablePath()
@@ -41,16 +38,10 @@ enum MimikyuArt {
     }()
     static let bodyShade: CGPath = {
         let p = CGMutablePath()
-        p.move(to: CGPoint(x: 69.0, y: 157.0))
-        p.addLine(to: CGPoint(x: 111.0, y: 165.0))
-        p.addLine(to: CGPoint(x: 120.5, y: 190.4))
-        p.addQuadCurve(to: CGPoint(x: 96.0, y: 186.4), control: CGPoint(x: 108.0, y: 188.5))
-        p.addCurve(to: CGPoint(x: 70.3, y: 201.9), control1: CGPoint(x: 84.5, y: 183.6), control2: CGPoint(x: 76.3, y: 188.8))
-        p.addCurve(to: CGPoint(x: 50.6, y: 237.0), control1: CGPoint(x: 63.7, y: 216.1), control2: CGPoint(x: 60.6, y: 228.8))
-        p.addQuadCurve(to: CGPoint(x: 28.4, y: 240.7), control: CGPoint(x: 43.6, y: 242.3))
-        p.addLine(to: CGPoint(x: 23.0, y: 247.0))
-        p.addLine(to: CGPoint(x: 40.0, y: 252.0))
-        p.addCurve(to: CGPoint(x: 60.6, y: 181.0), control1: CGPoint(x: 52.0, y: 232.0), control2: CGPoint(x: 48.5, y: 204.0))
+        p.move(to: CGPoint(x: 16.0, y: 146.0))
+        p.addLine(to: CGPoint(x: 100.0, y: 146.0))
+        p.addLine(to: CGPoint(x: 100.0, y: 192.0))
+        p.addLine(to: CGPoint(x: 16.0, y: 192.0))
         p.closeSubpath()
         return p
     }()
@@ -68,11 +59,10 @@ enum MimikyuArt {
     }()
     static let headShade: CGPath = {
         let p = CGMutablePath()
-        p.move(to: CGPoint(x: 44.0, y: 79.0))
-        p.addLine(to: CGPoint(x: 166.0, y: 79.0))
-        p.addLine(to: CGPoint(x: 166.0, y: 151.8))
-        p.addCurve(to: CGPoint(x: 107.0, y: 141.8), control1: CGPoint(x: 145.0, y: 150.2), control2: CGPoint(x: 128.0, y: 145.2))
-        p.addCurve(to: CGPoint(x: 46.0, y: 138.1), control1: CGPoint(x: 86.0, y: 138.3), control2: CGPoint(x: 66.0, y: 136.6))
+        p.move(to: CGPoint(x: 108.0, y: 86.0))
+        p.addLine(to: CGPoint(x: 178.0, y: 86.0))
+        p.addLine(to: CGPoint(x: 178.0, y: 212.0))
+        p.addLine(to: CGPoint(x: 108.0, y: 212.0))
         p.closeSubpath()
         return p
     }()
@@ -287,11 +277,10 @@ enum MimikyuArt {
     }()
     static let tailShade: CGPath = {
         let p = CGMutablePath()
-        p.move(to: CGPoint(x: 191.42272, y: 159.68576))
-        p.addQuadCurve(to: CGPoint(x: 184.2112, y: 189.3296), control: CGPoint(x: 193.97728, y: 170.11424))
-        p.addLine(to: CGPoint(x: 195.4, y: 183.8))
-        p.addQuadCurve(to: CGPoint(x: 200.72512, y: 159.58496), control: CGPoint(x: 202.53952, y: 169.18016))
-        p.addQuadCurve(to: CGPoint(x: 191.42272, y: 159.68576), control: CGPoint(x: 200.37664, y: 154.66112))
+        p.move(to: CGPoint(x: 125.0, y: 150.0))
+        p.addLine(to: CGPoint(x: 205.0, y: 150.0))
+        p.addLine(to: CGPoint(x: 205.0, y: 245.0))
+        p.addLine(to: CGPoint(x: 125.0, y: 245.0))
         p.closeSubpath()
         return p
     }()
@@ -346,6 +335,24 @@ enum MimikyuArt {
         p.move(to: CGPoint(x: 120.3, y: 172.8))
         p.addQuadCurve(to: CGPoint(x: 129.2, y: 175.4), control: CGPoint(x: 126.0, y: 173.6))
         p.addLine(to: CGPoint(x: 125.8, y: 175.0))
+        p.closeSubpath()
+        return p
+    }()
+    static let bodyBelly: CGPath = {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 26.0, y: 186.0))
+        p.addLine(to: CGPoint(x: 174.0, y: 186.0))
+        p.addLine(to: CGPoint(x: 174.0, y: 282.0))
+        p.addLine(to: CGPoint(x: 26.0, y: 282.0))
+        p.closeSubpath()
+        return p
+    }()
+    static let headLight: CGPath = {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 38.0, y: 146.0))
+        p.addLine(to: CGPoint(x: 172.0, y: 146.0))
+        p.addLine(to: CGPoint(x: 172.0, y: 220.0))
+        p.addLine(to: CGPoint(x: 38.0, y: 220.0))
         p.closeSubpath()
         return p
     }()

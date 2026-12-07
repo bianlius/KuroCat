@@ -51,6 +51,18 @@ struct GengarPainter {
         cairo_pattern_destroy(gradient);
         cairo_fill(cr);
     }
+    static void fillGradient(cairo_t* cr, const kurogengar::FillGradient& grad) {
+        auto* pattern = cairo_pattern_create_linear(grad.p0.x, grad.p0.y, grad.p1.x, grad.p1.y);
+        cairo_pattern_add_color_stop_rgb(pattern, 0,
+            ((grad.color0 >> 16) & 255) / 255.0, ((grad.color0 >> 8) & 255) / 255.0, (grad.color0 & 255) / 255.0);
+        cairo_pattern_add_color_stop_rgb(pattern, 1,
+            ((grad.color1 >> 16) & 255) / 255.0, ((grad.color1 >> 8) & 255) / 255.0, (grad.color1 & 255) / 255.0);
+        // Pad both ends so a shape edge past either stop cannot show a seam.
+        cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
+        cairo_set_source(cr, pattern);
+        cairo_pattern_destroy(pattern);
+        cairo_fill(cr);
+    }
     static void draw(cairo_t* cr,const std::vector<kurogengar::Layer>& layers) {
         for(const auto& layer:layers) {
             cairo_save(cr);transform(cr,layer.transform);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
@@ -58,6 +70,7 @@ struct GengarPainter {
             color(cr,layer.color);path(cr,layer.path);
             if(layer.stroke>0) { cairo_set_line_width(cr,layer.stroke);cairo_stroke(cr); }
             else if (layer.fade) fillFade(cr, layer, *layer.fade);
+            else if (layer.gradient) fillGradient(cr, *layer.gradient);
             else if(layer.outline>0) cairo_fill_preserve(cr);else cairo_fill(cr);
             if(layer.outline>0) { color(cr,kurogengar::art::inkColor);cairo_set_line_width(cr,layer.outline);cairo_stroke(cr); }
             cairo_restore(cr);

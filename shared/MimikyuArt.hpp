@@ -3,20 +3,17 @@
 #include "GengarScene.hpp"
 namespace kuromimikyu { namespace art {
 using kurogengar::Path;
-inline constexpr uint32_t clothColor = 0xDDD6B6;
-inline constexpr uint32_t headColor = 0xC4BD98;
+inline constexpr uint32_t clothColor = 0xB3AA8E;
+inline constexpr uint32_t headColor = 0xB7AE91;
+inline constexpr uint32_t lightColor = 0xE0D9B8;
+inline constexpr uint32_t shadowColor = 0x948A6E;
+inline constexpr uint32_t bodyShadowColor = 0x9A9074;
 inline constexpr uint32_t inkColor = 0x292923;
-inline constexpr uint32_t shadowColor = 0xAAA58D;
-inline constexpr uint32_t lightColor = 0xE6DFC1;
-inline constexpr uint32_t patchColor = 0xBDB48E;
 inline constexpr uint32_t cheekColor = 0xBA823C;
 inline constexpr uint32_t cheekLightColor = 0xCD974C;
 inline constexpr uint32_t blackColor = 0x202221;
-inline constexpr uint32_t blackLightColor = 0x30332F;
-inline constexpr uint32_t woodColor = 0x77634C;
-inline constexpr uint32_t woodLightColor = 0x988267;
+inline constexpr uint32_t woodColor = 0x7E6A51;
 inline constexpr uint32_t woodDarkColor = 0x4E4436;
-inline constexpr uint32_t bodyShadowColor = 0xA5A087;
 inline constexpr uint32_t eyeInkColor = 0x14150F;
 inline const Path body = {
     {'M', {74.2f, 165.2f}},
@@ -39,16 +36,10 @@ inline const Path body = {
     {'Z', {}},
 };
 inline const Path bodyShade = {
-    {'M', {69.0f, 157.0f}},
-    {'L', {111.0f, 165.0f}},
-    {'L', {120.5f, 190.4f}},
-    {'Q', {108.0f, 188.5f, 96.0f, 186.4f}},
-    {'C', {84.5f, 183.6f, 76.3f, 188.8f, 70.3f, 201.9f}},
-    {'C', {63.7f, 216.1f, 60.6f, 228.8f, 50.6f, 237.0f}},
-    {'Q', {43.6f, 242.3f, 28.4f, 240.7f}},
-    {'L', {23.0f, 247.0f}},
-    {'L', {40.0f, 252.0f}},
-    {'C', {52.0f, 232.0f, 48.5f, 204.0f, 60.6f, 181.0f}},
+    {'M', {16.0f, 146.0f}},
+    {'L', {100.0f, 146.0f}},
+    {'L', {100.0f, 192.0f}},
+    {'L', {16.0f, 192.0f}},
     {'Z', {}},
 };
 inline const Path head = {
@@ -62,11 +53,10 @@ inline const Path head = {
     {'Z', {}},
 };
 inline const Path headShade = {
-    {'M', {44.0f, 79.0f}},
-    {'L', {166.0f, 79.0f}},
-    {'L', {166.0f, 151.8f}},
-    {'C', {145.0f, 150.2f, 128.0f, 145.2f, 107.0f, 141.8f}},
-    {'C', {86.0f, 138.3f, 66.0f, 136.6f, 46.0f, 138.1f}},
+    {'M', {108.0f, 86.0f}},
+    {'L', {178.0f, 86.0f}},
+    {'L', {178.0f, 212.0f}},
+    {'L', {108.0f, 212.0f}},
     {'Z', {}},
 };
 inline const Path leftEar = {
@@ -255,11 +245,10 @@ inline const Path tail = {
     {'Z', {}},
 };
 inline const Path tailShade = {
-    {'M', {191.42272f, 159.68576f}},
-    {'Q', {193.97728f, 170.11424f, 184.2112f, 189.3296f}},
-    {'L', {195.4f, 183.8f}},
-    {'Q', {202.53952f, 169.18016f, 200.72512f, 159.58496f}},
-    {'Q', {200.37664f, 154.66112f, 191.42272f, 159.68576f}},
+    {'M', {125.0f, 150.0f}},
+    {'L', {205.0f, 150.0f}},
+    {'L', {205.0f, 245.0f}},
+    {'L', {125.0f, 245.0f}},
     {'Z', {}},
 };
 inline const Path tailGrain = {
@@ -308,6 +297,20 @@ inline const Path cheekGrain = {
     {'M', {120.3f, 172.8f}},
     {'Q', {126.0f, 173.6f, 129.2f, 175.4f}},
     {'L', {125.8f, 175.0f}},
+    {'Z', {}},
+};
+inline const Path bodyBelly = {
+    {'M', {26.0f, 186.0f}},
+    {'L', {174.0f, 186.0f}},
+    {'L', {174.0f, 282.0f}},
+    {'L', {26.0f, 282.0f}},
+    {'Z', {}},
+};
+inline const Path headLight = {
+    {'M', {38.0f, 146.0f}},
+    {'L', {172.0f, 146.0f}},
+    {'L', {172.0f, 220.0f}},
+    {'L', {38.0f, 220.0f}},
     {'Z', {}},
 };
 inline const Path bodyHole = {
