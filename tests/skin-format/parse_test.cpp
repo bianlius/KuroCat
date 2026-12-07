@@ -24,7 +24,7 @@ static SkinSpec accepts(const std::string& json) {
 int main() {
     // Templates + sample from the repo
     for (const char* f : {"skins/black.kurocat", "skins/siamese.kurocat", "skins/shorthair.kurocat", "skins/orangeWhite.kurocat",
-                          "skins/samples/curve-regions-demo.kurocat"}) {
+                          "skins/samples/curve-regions-demo.kurocat", "skins/umbreon.kurocat"}) {
         SkinSpec s; std::string err;
         bool ok = SkinSpec::loadFile(f, s, err);
         CHECK(ok, f);
@@ -38,6 +38,13 @@ int main() {
     CHECK(sh.headSurface == SkinHeadSurface::Plane && sh.shape.pawStagger == 0 && sh.marks.size() == 17, "shorthair template");
     CHECK(sh.marks.back().space == SkinSpace::Tail && sh.marks.back().stroke, "shorthair tail rings");
     CHECK(!sh.idleLegsTinted && demo.idleLegsTinted, "idleLegs: templates keep chest-coloured legs, other skins default to tinted");
+    SkinSpec profile = accepts(R"({"formatVersion":2,"name":"profile","palette":{"body":"#29343B"},"shape":{"faceTaper":2,"tailTaper":-1,"earLance":2,"tailLance":-1}})");
+    CHECK(profile.shape.faceTaper == 1 && profile.shape.tailTaper == 0 && profile.shape.earLance == 1 && profile.shape.tailLance == 0, "profile amounts clamp independently");
+    rejects(R"({"formatVersion":2,"name":"profile","palette":{"body":"#29343B"},"shape":{"faceTaper":"round"}})", "shape.faceTaper");
+
+    SkinSpec rigid = accepts(R"({"formatVersion":2,"name":"ring","palette":{"body":"#000000"},"marks":[{"space":"leftArm","kind":"stroke","color":"#FFD700","preserveShape":true,"points":[[30,0],[60,0]]}]})");
+    CHECK(rigid.marks[0].preserveShape && !sh.marks[0].preserveShape, "rigid arm art is opt-in");
+    rejects(R"({"formatVersion":2,"name":"ring","palette":{"body":"#000000"},"marks":[{"space":"leftArm","kind":"stroke","color":"#FFD700","preserveShape":"true","points":[[30,0],[60,0]]}]})", "preserveShape");
 
     // Malformed input is rejected with a Chinese reason
     rejects("", "空");

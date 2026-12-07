@@ -1,0 +1,28 @@
+{
+  "method": "Manual vector tracing of the user-supplied 514x500 standing Mimikyu reference. This is not automatic pixel segmentation. Background halo, shadows, interior paint, small underside feet and pose-dependent shadow hands are omitted. The second reference checks the under-cloth shadow hand attachment only.",
+  "alignment": {
+    "referenceAxisX": 220,
+    "referenceTopY": 47,
+    "referenceHemY": 467,
+    "artAxisX": 100,
+    "artTopY": 8,
+    "artHemY": 260,
+    "note": "One fixed uniform transform for all five contours; no independent part resizing or head straightening during comparison."
+  },
+  "before": {
+    "head": 0.4599,
+    "body": 0.7005,
+    "tail": 0.5531,
+    "whole": 0.5886,
+    "visibleBody": 0.7224,
+    "visibleTail": 0.5637
+  },
+  "after": {
+    "head": 0.9698,
+    "body": 0.9677,
+    "tail": 0.9351,
+    "whole": 0.9686,
+    "visibleBody": 0.967,
+    "visibleTail": 0.9374
+  }
+}

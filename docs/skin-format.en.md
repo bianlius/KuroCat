@@ -209,6 +209,8 @@ The same model as the built-in coats' `CoatMark` (the built-in Shorthair / Orang
 - Strokes can have a `brush`: `"round"` (default), `"soft"` (soft edge), `"airbrush"`, `"smudge"`, with `softness` 0–1 (default 0.65). Supported since 1.4.8.
 - Markings in `head` / `skull` / `body` are clipped to the whole cat silhouette; `tail` / ear markings are clipped to their own part (§2.3).
 
+- **1.6.4+** `preserveShape: true` on `leftArm` / `rightArm` markings keeps their size and proportions fixed. The bounding-box center follows the arm, and the artwork rotates with its local direction. The default is `false`, retaining the existing deforming artwork.
+
 ## 6. `shape` — body shape
 
 All defaults = today's Classic Black Cat. Scaling is always relative to the **cushion anchor**, so the front paws still reach the keyboard and mouse and the petting hit areas change along with it;
@@ -217,6 +219,8 @@ All defaults = today's Classic Black Cat. Scaling is always relative to the **cu
 | Key | Range | Default | Effect |
 |---|---|---|---|
 | `build` | `"standard"` / `"sleek"` | `"standard"` | Base skeleton: `sleek` has slimmer Siamese-like proportions (slightly taller head, narrower waist, thinner tail, smaller rounder ears; the eyes are also smaller with the "Siamese Ice Blue" eye color) |
+| `faceTaper` / `tailTaper` | 0–1 | 0 | **1.6.4+** Rounded teardrop face / cone-tail amount. Zero preserves the original contour; tail artwork follows the taper. |
+| `earLance` / `tailLance` | 0–1 | 0 | **1.6.4+** Long lance-shaped ears / extended diagonal tail spine. Pair the tail with `tailTaper: 1` for a spindle outline. Ears rotate outward at the canvas top while retaining length. |
 | `bodyWidth` | 0.85 – 1.35 | 1 | Chubby or slim: x of the body, hips, hind paws, shoulders and tail root |
 | `headScale` | 0.90 – 1.15 | 1 | Head-to-body ratio: the whole head (eyes, whiskers, ears and head markings included) |
 | `cheekFullness` | 0.85 – 1.25 | 1 | Cheek width |

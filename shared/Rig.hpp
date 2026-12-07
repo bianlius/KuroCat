@@ -24,6 +24,91 @@ constexpr float PlaneDepth = 27.5f;
 constexpr float LieSquash = 0.42f;
 constexpr float SquashWiden = 0.55f;
 constexpr float LieWiden = 0.03f;
+constexpr float NeckMinimumWidth = 0.65f;
+constexpr float NeckCheekHandleX = 1.5f;
+constexpr float ProfileFaceCrownY = -36.0f;
+constexpr float ProfileFaceCheekY = -6.0f;
+constexpr float ProfileFaceCheekTopY = -24.0f;
+constexpr float ProfileFaceJawEdgeY = -2.0f;
+constexpr float ProfileFaceJawControlY = 22.0f;
+constexpr float ProfileFaceChinControlX = 12.0f;
+constexpr float ProfileFaceChinY = 40.0f;
+constexpr float ProfileTailRootGain = 2.5f;
+constexpr float ProfileTailPower = 0.65f;
+constexpr float ProfileTailSegments = 64.0f;
+constexpr float ProfileTailRootRise = 0.25f;
+constexpr float ProfileTailHipY = -14.0f;
+constexpr float ProfileEarSharpnessStart = 1.0f;
+constexpr float ProfileEarSharpnessEnd = 1.5f;
+constexpr float ProfileArmMarkScaleX = 0.28f;
+constexpr float ProfileArmMarkScaleY = 0.7f;
+constexpr float ProfileEarRootX = 29.0f;
+constexpr float ProfileEarRootY = -16.0f;
+constexpr float ProfileEarBladeWidth = 22.0f;
+constexpr float ProfileEarLanceTipX = 64.0f;
+constexpr float ProfileEarLanceTipBaseY = -66.0f;
+constexpr float ProfileEarBladeControl1X = 60.0f;
+constexpr float ProfileEarBladeControl1Y = -25.0f;
+constexpr float ProfileEarBladeControl2X = 55.0f;
+constexpr float ProfileEarBladeControl2Y = -65.0f;
+constexpr float ProfileTailLanceReachX = 94.0f;
+constexpr float ProfileTailLanceReachY = -84.0f;
+constexpr float ProfileTailLanceWagGain = 0.25f;
+constexpr float ProfileTailLanceSwingGain = 0.35f;
+constexpr float ProfileTailSleepAngle = 2.65f;
+constexpr float ProfileTailSleepLengthScale = 0.76f;
+constexpr float ProfileTailSleepVerticalScale = 0.32f;
+constexpr float ProfileTailSleepArcDepth = 0.59f;
+constexpr float ProfileEarTopMargin = 8.0f;
+constexpr float MimikyuScale = 0.88f;
+constexpr float MimikyuOutlineWidth = 2.0f;
+constexpr float MimikyuArtCenterX = 100.0f;
+constexpr float MimikyuArtSeatY = 260.0f;
+constexpr float MimikyuSeatOffsetX = 8.0f;
+constexpr float MimikyuSeatY = 244.0f;
+constexpr float MimikyuArtGripY = 89.0f;
+constexpr float MimikyuCanvasGripY = 88.0f;
+constexpr float MimikyuHeadCenterY = 139.0f;
+constexpr float MimikyuHeadDepth = 3.5f;
+constexpr float MimikyuFaceDepth = 1.5f;
+constexpr float MimikyuSleepHeadDrop = 42.0f;
+constexpr float MimikyuRootX = 17.0f;
+constexpr float MimikyuRootY = 241.0f;
+constexpr float MimikyuIdleWristX = 18.0f;
+constexpr float MimikyuIdleWristY = 251.0f;
+constexpr float MimikyuHangingWristX = 55.0f;
+constexpr float MimikyuHangingWristY = 254.0f;
+constexpr float MimikyuArmWidth = 4.2f;
+constexpr float MimikyuKeyboardGripU = 0.67f;
+constexpr float MimikyuKeyboardGripV = 0.0f;
+constexpr float MimikyuPickupReachEnd = 0.22f;
+constexpr float MimikyuKeyboardCarryY = 258.0f;
+constexpr float MimikyuKeyboardLoweringEnd = 0.3f;
+constexpr float MimikyuKeyboardCarryAngle = 0.0f;
+constexpr float MimikyuKeyboardSwingGain = 0.0f;
+constexpr float MimikyuPointerCarryAngle = 0.54f;
+constexpr float MimikyuMouseHangingWristX = 36.0f;
+constexpr float MimikyuMouseHangingWristY = 278.0f;
+constexpr float MimikyuMouseCarryAngle = 0.28f;
+constexpr float MimikyuMouseAxisAngle = 0.22f;
+constexpr float MimikyuDeviceSwingGain = 0.23f;
+constexpr float MimikyuSleepBodySquash = 0.34f;
+constexpr float MimikyuBodyTiltGain = 0.3f;
+constexpr float MimikyuSwingGain = 0.14f;
+constexpr float MimikyuTorsoStretch = 0.03f;
+constexpr float MimikyuHeadTiltGain = 0.28f;
+constexpr float MimikyuWristSwing = 5.0f;
+constexpr float MimikyuWristVertical = 4.0f;
+constexpr float MimikyuReachDistance = 8.0f;
+constexpr float MimikyuArmBend = 20.0f;
+constexpr float MimikyuTailRootX = 133.0f;
+constexpr float MimikyuTailRootY = 239.0f;
+constexpr float MimikyuTailWagGain = 0.035f;
+constexpr float MimikyuTailSleepAngle = 0.45f;
+constexpr float MimikyuEyeClosedAt = 0.92f;
+constexpr float MimikyuBellyGazeX = 1.2f;
+constexpr float MimikyuBellyGazeY = 0.8f;
+constexpr float MimikyuBellyBlinkY = 213.796993f;
 constexpr float KeyboardGripV = 0.52f;
 constexpr float DoraemonArtGripY = 18.0f;
 constexpr float DoraemonCanvasGripY = 39.0f;
@@ -232,6 +317,76 @@ constexpr DoraemonFaceNode DoraemonFaceFeatures[] = {
 // </rig:generated>
 
 struct Vec2 { float x, y; };
+
+inline float tailProfileScale(float t, float taper) {
+    if (taper <= 0) return 1.0f;
+    t = std::clamp(t, 0.0f, 1.0f);
+    return 1.0f - taper + taper * ProfileTailRootGain * 4.0f * t * (1.0f - t);
+}
+
+inline Vec2 fitLanceEarTip(Vec2 base, Vec2 tip, Vec2 center, float scale, float tilt, float side) {
+    const float c=std::cos(tilt),s=std::sin(tilt);
+    const float tipY=center.y+scale*(tip.x*s+tip.y*c);
+    if (tipY>=ProfileEarTopMargin) return tip;
+    const float baseX=center.x+scale*(base.x*c-base.y*s),baseY=center.y+scale*(base.x*s+base.y*c);
+    const float length=std::hypot(tip.x-base.x,tip.y-base.y)*scale;
+    const float dy=ProfileEarTopMargin-baseY;
+    const float x=baseX+side*std::sqrt(std::max(0.0f,length*length-dy*dy));
+    const float rx=(x-center.x)/scale,ry=(ProfileEarTopMargin-center.y)/scale;
+    return {rx*c+ry*s,-rx*s+ry*c};
+}
+inline Vec2 lanceEarUV(float t, float side) {
+    const float u=1-t;
+    return {side*(3*u*u*t*ProfileEarBladeControl1X+3*u*t*t*ProfileEarBladeControl2X),
+            3*u*u*t*ProfileEarBladeControl1Y+3*u*t*t*ProfileEarBladeControl2Y-100*t*t*t};
+}
+inline Vec2 lanceTailPoint(Vec2 root, float t, float length, float wag1, float wag2) {
+    return {root.x+t*length*(ProfileTailLanceReachX+wag2*ProfileTailLanceWagGain),
+            root.y+t*length*(ProfileTailLanceReachY+wag1*ProfileTailLanceWagGain)};
+}
+
+// Turn all controls together so a wide tail never folds back on its own outline.
+inline Vec2 tuckLanceTailPoint(Vec2 root, Vec2 point, Vec2 tip, float progress) {
+    const float dx = tip.x - root.x, dy = tip.y - root.y;
+    const float spanSquared = dx * dx + dy * dy;
+    if (spanSquared < 0.0001f) return point;
+    const float span = std::sqrt(spanSquared);
+    const float endX = span * ProfileTailSleepLengthScale * std::cos(ProfileTailSleepAngle);
+    const float endY = span * ProfileTailSleepLengthScale * ProfileTailSleepVerticalScale * std::sin(ProfileTailSleepAngle);
+    const float tuckedX = dx + (endX - dx) * progress;
+    const float tuckedY = dy + (endY - dy) * progress + 4 * progress * (1 - progress) * span * ProfileTailSleepArcDepth;
+    const float c = (dx * tuckedX + dy * tuckedY) / spanSquared;
+    const float s = (dx * tuckedY - dy * tuckedX) / spanSquared;
+    const float x = point.x - root.x, y = point.y - root.y;
+    return {root.x + x * c - y * s, root.y + x * s + y * c};
+}
+
+// Rigid arm artwork keeps its authored size while its anchor follows the limb.
+inline Vec2 rigidArmMarkPoint(Vec2 offset, Vec2 anchor, Vec2 tangent, Vec2 across) {
+    const float len = std::hypot(tangent.x, tangent.y);
+    const Vec2 axis = len > .00001f ? Vec2{tangent.x / len, tangent.y / len} : Vec2{0, 1};
+    const float side = -axis.y * across.x + axis.x * across.y < 0 ? -1.0f : 1.0f;
+    const float x = offset.x * ProfileArmMarkScaleX, y = offset.y * ProfileArmMarkScaleY * side;
+    return {anchor.x + axis.x * x - axis.y * y, anchor.y + axis.y * x + axis.x * y};
+}
+
+inline Vec2 roundNeckJawPoint(Vec2 turned, Vec2 flat, float neckWidth) {
+    if (neckWidth >= 1.0f) return turned;
+    const float blend = std::clamp((1.0f - neckWidth) / (1.0f - NeckMinimumWidth), 0.0f, 1.0f);
+    return {turned.x + (flat.x - turned.x) * blend, turned.y + (flat.y - turned.y) * blend};
+}
+
+// Keep the cheek-to-neck join tangent-continuous at the narrowest neck setting.
+inline Vec2 roundNeckHandle(Vec2 cheek, Vec2 upper, Vec2 legacy, float neckWidth) {
+    if (neckWidth >= 1.0f) return legacy;
+    const float dx = cheek.x - upper.x, dy = cheek.y - upper.y;
+    const float length2 = dx * dx + dy * dy;
+    if (length2 == 0.0f) return legacy;
+    const float projection = ((legacy.x - cheek.x) * dx + (legacy.y - cheek.y) * dy) / length2;
+    const float blend = std::clamp((1.0f - neckWidth) / (1.0f - NeckMinimumWidth), 0.0f, 1.0f);
+    return {legacy.x + (cheek.x + dx * projection - legacy.x) * blend,
+            legacy.y + (cheek.y + dy * projection - legacy.y) * blend};
+}
 
 // Depth of a head-space point on the skin's head surface. `whiteSurface` is the flatter smoothstep falloff the
 // built-in milk / bib marks use; skins never set it.

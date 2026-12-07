@@ -47,7 +47,8 @@ struct GengarPainter {
         for(const auto& layer:layers) {
             auto state=g.Save();const auto m=matrix(layer.transform);g.MultiplyTransform(&m);
             GraphicsPath shape;path(shape,layer.path);
-            if(!layer.clip.empty()) { GraphicsPath clip;path(clip,layer.clip);g.SetClip(&clip,CombineModeIntersect); }
+            // Match CoreGraphics/Cairo when a shoulder and torso overlap in one clip.
+            if(!layer.clip.empty()) { GraphicsPath clip(FillModeWinding);path(clip,layer.clip);g.SetClip(&clip,CombineModeIntersect); }
             SolidBrush brush(color(layer.color));
             if(layer.stroke>0) {
                 Pen pen(&brush,layer.stroke);pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);pen.SetLineJoin(LineJoinRound);g.DrawPath(&pen,&shape);

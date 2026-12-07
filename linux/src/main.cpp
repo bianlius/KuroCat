@@ -1222,6 +1222,7 @@ static std::string localizedSkinName(const SkinSpec& skin) {
         if (skin.id == "builtin:3") return T("橘白猫", "Orange & White Cat", "Рыже-белый кот");
         if (skin.id == "builtin:4") return T("呆猫", "Dazed Cat", "Растерянный кот");
         if (skin.id == "builtin:5") return T("狸花猫", "Tabby Cat", "Полосатый кот");
+        if (skin.id == "builtin:mimikyu") return T("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)");
         if (skin.id == "builtin:gengar") return T("耿鬼", "Gengar", "Генгар");
     }
     return skin.name;
@@ -1819,6 +1820,7 @@ static void refreshSettingsWindow(LinuxApp& app) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("美短（银虎斑加白）", "Silver Tabby Shorthair", "Серебристый табби с белым"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("耿鬼", "Gengar", "Генгар"));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)"));
         int sel = (int)app.settings.coatTheme;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), app.skins.skins[i].name.c_str());
@@ -2722,6 +2724,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         addCoat(tr("美短（银虎斑加白）", "Silver Tabby Shorthair", "Серебристый табби с белым"), CatCoatTheme::Shorthair);
         addCoat(tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"), CatCoatTheme::OrangeWhite);
         addCoat(tr("耿鬼", "Gengar", "Генгар"), CatCoatTheme::Gengar);
+        addCoat(tr("谜拟丘（手绘）", "Mimikyu (Hand Drawn)", "Мимикью (рисованный)"), CatCoatTheme::Mimikyu);
         if (!app.skins.skins.empty()) gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
         for (const SkinSpec& s : app.skins.skins) {
             GtkWidget* it = gtk_check_menu_item_new_with_label(s.name.c_str());
@@ -3550,7 +3553,7 @@ static gboolean onFrameTick(gpointer) {
         float cursorX = 0.0f, cursorY = 0.0f;
         float headYaw = 0.0f, headPitch = 0.0f, headTilt = 0.0f;
         float sleepiness = 0.0f, breathOffset = 0.0f, blinkProg = 0.0f;
-        float earTwitch = 0.0f;
+        float earTwitch = 0.0f, leftPawReach = 0.0f, rightPawReach = 0.0f;
         float hunt = 0.0f, dizzy = 0.0f, anger = 0.0f, petHead = 0.0f, petBody = 0.0f;
         size_t floatingKeycaps = 0, tabletTrail = 0;
         bool skinSwapping = false;
@@ -3568,10 +3571,12 @@ static gboolean onFrameTick(gpointer) {
     const std::string& kbId = activeKeyboardSkin(*g_app).id;
     auto nearEq = [](float a, float b) { return std::fabs(a - b) <= 0.001f; };
 
-    const bool gengarHeadMoved = curSkin.builtIn && curSkin.id == "builtin:gengar"
+    const bool gengarHeadMoved = curSkin.builtIn && (curSkin.id == "builtin:gengar" || curSkin.id == "builtin:mimikyu")
         && (!nearEq(s_lastDrawn.headYaw, ph.headYaw.value) || !nearEq(s_lastDrawn.headPitch, ph.headPitch.value)
             || !nearEq(s_lastDrawn.headTilt, ph.headTilt.value));
-    bool dirty = !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad() || gengarHeadMoved
+    const bool shadowHandsMoved = curSkin.builtIn && curSkin.id == "builtin:mimikyu"
+        && (!nearEq(s_lastDrawn.leftPawReach,ph.leftPawReach.value) || !nearEq(s_lastDrawn.rightPawReach,ph.rightPawReach.value));
+    bool dirty = shadowHandsMoved || !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad() || gengarHeadMoved
         || ph.isSkinSwapping() || s_lastDrawn.skinSwapping != ph.isSkinSwapping()
         || want < 50
         || g_app->isDragging || g_app->isRotating || g_app->activeResizeCorner >= 0 || g_app->demoActive
@@ -3631,6 +3636,7 @@ static gboolean onFrameTick(gpointer) {
         s_lastDrawn.passwordFieldFocused = ph.passwordFieldFocused;
         s_lastDrawn.blinkProg = ph.blinkProgress();
         s_lastDrawn.earTwitch = ph.earTwitch.value;
+        s_lastDrawn.leftPawReach=ph.leftPawReach.value;s_lastDrawn.rightPawReach=ph.rightPawReach.value;
         s_lastDrawn.hunt = ph.huntIntensity.value;
         s_lastDrawn.dizzy = ph.dizzyIntensity.value;
         s_lastDrawn.anger = ph.angerIntensity.value;

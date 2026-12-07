@@ -101,7 +101,7 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/DoraemonRenderer.swift"
     "$ROOT/Sources/PikachuRenderer.swift"
     "$ROOT/Sources/GengarArt.swift"
-    "$ROOT/Sources/GengarRenderer.swift"
+    "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift"
     "$ROOT/Sources/CoatPatterns.swift"
     "$ROOT/Sources/OverlayWindow.swift"
     "$ROOT/Sources/NowPlayingMonitor.swift"

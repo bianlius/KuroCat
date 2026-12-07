@@ -1,0 +1,176 @@
+{
+  "method": "Manual tracing of the four eye footprints in the user-supplied 514x500 standing Mimikyu reference. Painted spiral eyes are compared by their filled outer convex envelope, not by the interior spiral holes. This is a manual tracing, not automatic pixel segmentation.",
+  "registration": "Same fixed uniform transform as the whole-body reference; eyes are never independently aligned during comparison.",
+  "before": {
+    "paintedLeft": {
+      "iou": 0.2015,
+      "referenceCenter": [
+        200.124,
+        228.136
+      ],
+      "nativeCenter": [
+        194.284,
+        245.236
+      ],
+      "centerDistance": 18.069,
+      "nativeBounds": [
+        179,
+        229,
+        210,
+        262
+      ]
+    },
+    "paintedRight": {
+      "iou": 0.5287,
+      "referenceCenter": [
+        273.627,
+        263.561
+      ],
+      "nativeCenter": [
+        272.282,
+        272.319
+      ],
+      "centerDistance": 8.861,
+      "nativeBounds": [
+        258,
+        255,
+        287,
+        290
+      ]
+    },
+    "realLeft": {
+      "iou": 0.2299,
+      "referenceCenter": [
+        188.491,
+        389.899
+      ],
+      "nativeCenter": [
+        191.247,
+        380.642
+      ],
+      "centerDistance": 9.659,
+      "nativeBounds": [
+        187,
+        371,
+        197,
+        392
+      ]
+    },
+    "realRight": {
+      "iou": 0.0,
+      "referenceCenter": [
+        219.816,
+        389.128
+      ],
+      "nativeCenter": [
+        231.553,
+        383.64
+      ],
+      "centerDistance": 12.957,
+      "nativeBounds": [
+        227,
+        375,
+        238,
+        394
+      ]
+    },
+    "paintedLeftPair": {
+      "eyeLineDegrees": 19.148,
+      "referenceDegrees": 25.732,
+      "centerSpacing": 82.566,
+      "referenceSpacing": 81.594
+    },
+    "realLeftPair": {
+      "eyeLineDegrees": 4.254,
+      "referenceDegrees": -1.411,
+      "centerSpacing": 40.417,
+      "referenceSpacing": 31.335
+    }
+  },
+  "after": {
+    "paintedLeft": {
+      "iou": 0.9624,
+      "referenceCenter": [
+        200.124,
+        228.136
+      ],
+      "nativeCenter": [
+        200.08,
+        228.089
+      ],
+      "centerDistance": 0.064,
+      "nativeBounds": [
+        185,
+        213,
+        217,
+        243
+      ]
+    },
+    "paintedRight": {
+      "iou": 0.966,
+      "referenceCenter": [
+        273.627,
+        263.561
+      ],
+      "nativeCenter": [
+        273.622,
+        263.591
+      ],
+      "centerDistance": 0.03,
+      "nativeBounds": [
+        256,
+        242,
+        292,
+        285
+      ]
+    },
+    "realLeft": {
+      "iou": 1.0,
+      "referenceCenter": [
+        188.491,
+        389.899
+      ],
+      "nativeCenter": [
+        188.491,
+        389.899
+      ],
+      "centerDistance": 0.0,
+      "nativeBounds": [
+        185,
+        378,
+        193,
+        404
+      ]
+    },
+    "realRight": {
+      "iou": 1.0,
+      "referenceCenter": [
+        219.816,
+        389.128
+      ],
+      "nativeCenter": [
+        219.816,
+        389.128
+      ],
+      "centerDistance": 0.0,
+      "nativeBounds": [
+        216,
+        379,
+        225,
+        401
+      ]
+    },
+    "paintedLeftPair": {
+      "eyeLineDegrees": 25.769,
+      "referenceDegrees": 25.732,
+      "centerSpacing": 81.663,
+      "referenceSpacing": 81.594
+    },
+    "realLeftPair": {
+      "eyeLineDegrees": -1.41,
+      "referenceDegrees": -1.411,
+      "centerSpacing": 31.334,
+      "referenceSpacing": 31.335
+    }
+  }
+}

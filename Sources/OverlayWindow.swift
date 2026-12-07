@@ -2257,7 +2257,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             case .shorthair: CatSettings.shared.eyeTheme = .softAmber
             case .orangeWhite: CatSettings.shared.eyeTheme = .referenceHazel
             case .doraemon: CatSettings.shared.eyeTheme = .iceCyan
-            case .pikachu, .gengar: CatSettings.shared.eyeTheme = .warmAmber
+            case .pikachu, .gengar, .mimikyu: CatSettings.shared.eyeTheme = .warmAmber
             }
             if let eIdx = EyeColorTheme.allCases.firstIndex(of: CatSettings.shared.eyeTheme) {
                 eyePopup?.selectItem(at: eIdx)

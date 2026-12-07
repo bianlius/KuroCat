@@ -48,6 +48,10 @@ node KuroCat/mcp/server.mjs
 | `list_installed_skins` | Inspect custom skins and keyboards currently installed in your local KuroCat data directory. |
 | `validate_kurocat_json` | Strictly validate `.kurocat` or `.kurokb` JSON against KuroCat's cross-platform v1 schema. |
 
+The `faceTaper` and `tailTaper` shape controls accept 0–1 (default 0). When enabled, `generate_cat_skin` emits formatVersion 2 with `minAppVersion: "1.6.4"`.
+
+`earLance` and `tailLance` accept 0–1 (default 0; local desktop 1.6.4+). Use `earLance: 1` for long outward lance-shaped ears and `tailLance: 1, tailTaper: 1` for a straight spindle tail. Long ears turn outward near the canvas top without shortening. Curved regions form the bands in ear and tail space.
+
 ## Resources & Prompts
 - **Resources**: `kurocat://spec/skin-format` · `kurocat://plaza/catalog`
 - **Prompts**: `design_my_cat` · `design_matching_setup`
@@ -57,3 +61,5 @@ node KuroCat/mcp/server.mjs
 - OBS & Streaming Setup Guide: https://kurocat.cc/obs-guide/
 - Online Skin Workshop & Community Plaza: https://workshop.kurocat.cc/
 - Source Code: https://github.com/chanke17/KuroCat
+
+For arm rings, set `preserveShape: true` on each `leftArm` / `rightArm` mark. The tool retains this boolean and requires desktop 1.6.4. These markings move and rotate with the limb without stretching. At `earPointiness: 1.5`, the local 1.6.4 renderer uses a single pointed apex. A fully tapered tail narrows to a point at both its hip attachment and tip.

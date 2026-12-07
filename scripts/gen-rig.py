@@ -34,6 +34,12 @@ def load(rig):
         ('domeDepth', hs['domeDepth']), ('planeDepth', hs['planeDepth']),
         ('lieSquash', bd['lieSquash']), ('squashWiden', bd['squashWiden']), ('lieWiden', bd['lieWiden']),
     ]
+    consts += [('neck' + key[0].upper() + key[1:], value)
+               for key, value in rig['neckContour'].items() if key != '_doc']
+    consts += [('profile' + key[0].upper() + key[1:], value)
+               for key, value in rig['shapeProfile'].items() if key != '_doc']
+    consts += [('mimikyu' + key[0].upper() + key[1:], value)
+               for key, value in rig['mimikyu'].items()]
     character_drag = rig['characterDrag']
     desktop = [
         (part + key[0].upper() + key[1:], value)
@@ -164,9 +170,11 @@ def targets(workshop):
         (ROOT / 'shared/Rig.hpp', cpp_block, cpp_insert),
         (ROOT / 'Sources/CatPhysics.swift', swift_block, append_end),
         (ROOT / 'homepage/pet/renderer.js', js_block, after_use_strict),
+        (ROOT / 'homepage/pet/spec.js', js_block, after_use_strict),
     ]
     if workshop:
         out.append((workshop / 'renderer.js', js_block, after_use_strict))
+        out.append((workshop / 'spec.js', js_block, after_use_strict))
     return out
 
 

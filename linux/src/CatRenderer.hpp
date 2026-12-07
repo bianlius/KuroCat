@@ -19,6 +19,7 @@
 #include "../../shared/KeyboardSkinSpec.hpp"
 #include "../../shared/BeagleAtlas.hpp"
 #include "GengarPainter.hpp"
+#include "../../shared/MimikyuScene.hpp"
 
 enum class CatHitZone {
     None,
@@ -237,6 +238,9 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         for (auto& m : tailRings(0xA57543)) o.marks.push_back(m);
         SkinSpec& gengar = v[static_cast<size_t>(CatCoatTheme::Gengar)];
         gengar = v[0]; gengar.id = "builtin:gengar"; gengar.name = "耿鬼";
+        SkinSpec& mimikyu = v[static_cast<size_t>(CatCoatTheme::Mimikyu)];
+        mimikyu = v[0]; mimikyu.id = "builtin:mimikyu"; mimikyu.name = "谜拟丘（手绘）";
+        mimikyu.palette.body = SkinColor::hex(0xD9D0A4);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
@@ -282,7 +286,68 @@ public:
         GengarPainter::draw(cr,scene.front);
     }
 
+    static kuromimikyu::State mimikyuState(const CatPhysics& physics) {
+        const auto grip=KeyboardLayout::screenQuadPoint(kurorig::MimikyuKeyboardGripU,kurorig::MimikyuKeyboardGripV);
+        return kuromimikyu::State::from(physics,{grip.x,grip.y});
+    }
+
+    static void drawMimikyuScene(cairo_t* cr, const CatPhysics& physics,
+                                const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        const kuromimikyu::Pose pose(mimikyuState(physics));
+        const auto scene = kuromimikyu::scene(pose);
+        const bool carrying = pose.carry > 0;
+        const auto pointer = [&] {
+            cairo_save(cr);
+            GengarPainter::transform(cr,pose.pointerTransform());
+            if (physics.isTabletActive) {
+                drawTablet(cr,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (!carrying && physics.leftPawOnMouse && physics.dizzyIntensity.value <= .35f && physics.lieIntensity.value <= .45f)
+                    drawHeldStylus(cr,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(cr,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(cr,physics,kbSkin);
+            cairo_restore(cr);
+        };
+        if (!carrying) pointer();
+        const auto matrix = pose.keyboardTransform();
+        cairo_save(cr);GengarPainter::transform(cr,matrix);
+        drawKeyboard(cr,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal);
+        cairo_restore(cr);
+        cairo_save(cr);cairo_new_path(cr);cairo_rectangle(cr,0,0,CatPhysics::CanvasWidth,CatPhysics::CanvasHeight);
+        const Pt corners[] = {KeyboardLayout::screenQuadPoint(-0.012f,-0.04f),KeyboardLayout::screenQuadPoint(1.012f,-0.04f),
+                              KeyboardLayout::screenQuadPoint(1.016f,1.04f),KeyboardLayout::screenQuadPoint(-0.016f,1.04f)};
+        for (int i=0;i<4;++i) {
+            const auto point=matrix.map({corners[i].x,corners[i].y});
+            if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+        }
+        cairo_close_path(cr);cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);cairo_clip(cr);
+        GengarPainter::draw(cr,scene.whiteBack);GengarPainter::draw(cr,scene.back);cairo_restore(cr);
+        if (carrying) pointer();
+        cairo_save(cr);
+        if(carrying) {
+            cairo_new_path(cr);cairo_rectangle(cr,0,0,CatPhysics::CanvasWidth,CatPhysics::CanvasHeight);
+            for(int i=0;i<4;++i) {
+                const auto point=matrix.map({corners[i].x,corners[i].y});
+                if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+            }
+            cairo_close_path(cr);cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);cairo_clip(cr);
+        }
+        GengarPainter::draw(cr,scene.whiteFront);
+        GengarPainter::draw(cr,scene.front);
+        cairo_restore(cr);
+        cairo_save(cr);cairo_new_path(cr);
+        for (int i=0;i<4;++i) {
+            const auto point=matrix.map({corners[i].x,corners[i].y});
+            if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+        }
+        cairo_close_path(cr);cairo_clip(cr);GengarPainter::draw(cr,scene.whiteOnKeys);GengarPainter::draw(cr,scene.onKeys);cairo_restore(cr);
+    }
+
     static CatHitZone hitTest(Pt p, const CatPhysics& physics, const SkinSpec& skin) {
+        if (skin.builtIn && skin.id == "builtin:mimikyu") {
+            const int zone = kuromimikyu::hitZone({p.x,p.y}, kuromimikyu::Pose(mimikyuState(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
+            return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
+        }
         if (skin.builtIn && skin.id == "builtin:gengar") {
             const int zone = kurogengar::hitZone({p.x,p.y}, kurogengar::Pose(kurogengar::State::from(physics)));
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
@@ -365,7 +430,9 @@ public:
 
     static Pt scruffPinchCanvasPoint(const SkinSpec& skin, bool flipped, float rotationDeg) {
         Pt pt = { 180.0f, 58.0f };
-        if (skin.builtIn && skin.id == "builtin:gengar") {
+        if (skin.builtIn && skin.id == "builtin:mimikyu") {
+            pt = {kurorig::SeatX, kurorig::MimikyuCanvasGripY};
+        } else if (skin.builtIn && skin.id == "builtin:gengar") {
             pt = {kurorig::SeatX, kurorig::GengarCanvasGripY};
         } else if (skin.renderStyle != SkinRenderStyle::Beagle) {
             float hs = skin.shape.headScale;
@@ -461,6 +528,14 @@ public:
             return;
         }
 
+        if (skin.builtIn && skin.id == "builtin:mimikyu") {
+            drawMimikyuScene(cr, physics, settings, kbSkin);
+            drawSparkles(cr, physics, settings.eyeTheme, settings.flipHorizontal);
+            if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(cr, physics, settings.flipHorizontal);
+            cairo_restore(cr);
+            if (settings.isEditMode) drawEditOverlay(cr, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+            return;
+        }
         if (skin.builtIn && skin.id == "builtin:gengar") {
             drawGengarScene(cr, physics, settings, kbSkin);
             drawSparkles(cr, physics, settings.eyeTheme, settings.flipHorizontal);
@@ -546,9 +621,10 @@ public:
             cairo_translate(cr, -seatX, -seatY);
         }
 
-        bool tailInFront = !holdingGamepad && (physics.tailTyping.value > 0.05f || lieS >= 0.45f);
+        const bool sleepingLance = lieS > 0 && skin.shape.tailLance > 0 && skin.shape.tailTaper > 0;
+        bool tailInFront = !holdingGamepad && (sleepingLance || physics.tailTyping.value > 0.05f || lieS >= 0.45f);
         float tailSplitT = -1.0f;
-        if (skin.hasPartTexture("tail") && tailInFront) {
+        if (!sleepingLance && skin.hasPartTexture("tail") && tailInFront) {
             TailCurve tc = tailCurve(seatX, seatY, physics, skin);
             tailSplitT = partwarp::findTailFrontSplitT(
                 { (float)tc.x0, (float)tc.y0 }, { (float)tc.x1, (float)tc.y1 },
@@ -1070,6 +1146,14 @@ private:
     }
 
     // Head-local point -> canvas, on the skin's head surface (dome / plane) or flat skull space.
+    template<typename Point>
+    static Point roundNeckHandle(Point cheek, Point upper, Point legacy, float neckWidth) {
+        if (neckWidth >= 1.0f) return legacy;
+        const auto p = kurorig::roundNeckHandle({(float)cheek.x, (float)cheek.y},
+            {(float)upper.x, (float)upper.y}, {(float)legacy.x, (float)legacy.y}, neckWidth);
+        return {p.x, p.y};
+    }
+
     static Pt headPoint(SkinPoint p, bool skull, const SkinSpec& skin, Pt head, const CatPhysics& physics, bool whiteSurface = false) {
         kurorig::Vec2 q = kurorig::headPoint(p.x, p.y, skull, skin.headSurface == SkinHeadSurface::Dome, skin.shape.headScale,
                                              physics.headYaw.value, physics.headPitch.value, physics.headTilt.value,
@@ -1142,6 +1226,16 @@ private:
         std::vector<Pt> mapped;
         mapped.reserve(mark.points.size());
         for (const SkinPoint& pt : mark.points) { auto q = map(pt); mapped.push_back(Pt{(float)q.x, (float)q.y}); }
+        if (mark.preserveShape && (mark.space == SkinSpace::LeftArm || mark.space == SkinSpace::RightArm)) {
+            float minX=mark.points[0].x,maxX=minX,minY=mark.points[0].y,maxY=minY;
+            for (auto p:mark.points) { minX=std::min(minX,p.x);maxX=std::max(maxX,p.x);minY=std::min(minY,p.y);maxY=std::max(maxY,p.y); }
+            SkinPoint c{(minX+maxX)*.5f,(minY+maxY)*.5f};
+            auto a=map(c),b=map(SkinPoint{c.x-1,c.y}),e=map(SkinPoint{c.x+1,c.y}),l=map(SkinPoint{c.x,c.y-1}),r=map(SkinPoint{c.x,c.y+1});
+            for (size_t i=0;i<mark.points.size();++i) {
+                auto p=kurorig::rigidArmMarkPoint({mark.points[i].x-c.x,mark.points[i].y-c.y},{(float)a.x,(float)a.y},{(float)(e.x-b.x),(float)(e.y-b.y)},{(float)(r.x-l.x),(float)(r.y-l.y)});
+                mapped[i]=Pt{p.x,p.y};
+            }
+        }
         auto isSingleDot = [&]() -> bool {
             if (mapped.size() <= 1) return true;
             for (size_t i = 1; i < mapped.size(); ++i) {
@@ -1303,8 +1397,14 @@ private:
     }
     // The head (above) or body (below) side of the jaw line, following the head like head marks do.
     static void jawSide(cairo_t* cr, bool headSide, const SkinSpec& skin, Pt head, const CatPhysics& physics) {
-        tracePolyline(cr, skinJawSide(headSide, skin.shape.cheekFullness),
-                      [&](SkinPoint p) { return headPoint(p, false, skin, head, physics); });
+        tracePolyline(cr, skinJawSide(headSide, skin.shape.cheekFullness, skin.shape.faceTaper),
+                      [&](SkinPoint p) {
+                          const auto turned = headPoint(p, false, skin, head, physics);
+                          if (skin.shape.neckWidth >= 1.0f) return turned;
+                          const auto flat = headPoint(p, true, skin, head, physics);
+                          const auto result = kurorig::roundNeckJawPoint({turned.x, turned.y}, {flat.x, flat.y}, skin.shape.neckWidth);
+                          return Pt{result.x, result.y};
+                      });
         cairo_close_path(cr);
     }
 
@@ -2028,6 +2128,7 @@ private:
     // Tail centreline (canvas space, doubles exactly as the pre-SkinSpec renderer computed them).
     struct TailCurve {
         double x0, y0, x1, y1, x2, y2, x3, y3, thickness;
+        float taper = 0;
         struct P { double x, y; };
         // Tail space: x = 0 (root) .. 100 (tip) along the curve, y = offset along the left-hand normal.
         P at(SkinPoint p) const {
@@ -2036,7 +2137,7 @@ private:
             double y=u*u*u*y0+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y3;
             double dx=3*u*u*(x1-x0)+6*u*t*(x2-x1)+3*t*t*(x3-x2);
             double dy=3*u*u*(y1-y0)+6*u*t*(y2-y1)+3*t*t*(y3-y2);
-            double len=std::max(0.001,std::hypot(dx,dy)),n=(double)p.y*thickness;
+            double len=std::max(0.001,std::hypot(dx,dy)),n=(double)p.y*thickness*kurorig::tailProfileScale((float)t,taper);
             return {x+-dy/len*n,y+dx/len*n};
         }
     };
@@ -2071,11 +2172,36 @@ private:
         c.x3 = around(c.x3, c.x0, tl); c.y3 = around(c.y3, c.y0, tl);
         c.x2 += (target.x + 24.0 - c.x2) * reach; c.y2 += (target.y - 30.0 - c.y2) * reach;
         c.x3 += (target.x - c.x3) * reach;        c.y3 += (target.y - c.y3) * reach;
+        const bool sleepingLance = lieS > 0 && skin.shape.tailLance > 0 && skin.shape.tailTaper > 0;
+        const double wrap = sleepingLance ? 0 : lieS;
         double sleepWag = std::sin(p * 0.6f) * 2.0;
-        c.x0 += (seatX + 40.0 * bw - c.x0) * lieS; c.y0 += (seatY - 2.0 - c.y0) * lieS;
-        c.x1 += (seatX + 54.0 * bw - c.x1) * lieS; c.y1 += (seatY + 13.0 - c.y1) * lieS;
-        c.x2 += (seatX + 14.0 * bw - c.x2) * lieS; c.y2 += (seatY + 17.0 - c.y2) * lieS;
-        c.x3 += (seatX - 28.0 * bw - c.x3) * lieS; c.y3 += (seatY + 8.0 + sleepWag - c.y3) * lieS;
+        c.x0 += (seatX + 40.0 * bw - c.x0) * wrap; c.y0 += (seatY - 2.0 - c.y0) * wrap;
+        c.x1 += (seatX + 54.0 * bw - c.x1) * wrap; c.y1 += (seatY + 13.0 - c.y1) * wrap;
+        c.x2 += (seatX + 14.0 * bw - c.x2) * wrap; c.y2 += (seatY + 17.0 - c.y2) * wrap;
+        c.x3 += (seatX - 28.0 * bw - c.x3) * wrap; c.y3 += (seatY + 8.0 + sleepWag - c.y3) * wrap;
+        if (skin.shape.tailTaper > 0) {
+            auto hip=bodyPoint({buildOf(skin).hipHalfW,kurorig::ProfileTailHipY},skin,seatX,seatY,physics);
+            double dx=(hip.x-c.x0)*skin.shape.tailTaper,dy=(hip.y-c.y0)*skin.shape.tailTaper;
+            c.x0+=dx;c.x1+=dx;c.x2+=dx;c.x3+=dx;c.y0+=dy;c.y1+=dy;c.y2+=dy;c.y3+=dy;
+            c.taper=skin.shape.tailTaper;
+        }
+        if (skin.shape.tailLance > 0) {
+            double a=skin.shape.tailLance*(1-reach)*(1-wrap);
+            double* xs[]={&c.x1,&c.x2,&c.x3};double* ys[]={&c.y1,&c.y2,&c.y3};
+            for (int i=0;i<3;++i) {
+                auto p=kurorig::lanceTailPoint({(float)c.x0,(float)c.y0},(i+1)/3.0f,(float)tl,wag1,wag2);
+                *xs[i]+=(p.x-*xs[i])*a;*ys[i]+=(p.y-*ys[i])*a;
+            }
+        }
+        if (sleepingLance) {
+            const kurorig::Vec2 root{(float)c.x0, (float)c.y0}, tip{(float)c.x3, (float)c.y3};
+            const auto first = kurorig::tuckLanceTailPoint(root, {(float)c.x1, (float)c.y1}, tip, (float)lieS);
+            const auto second = kurorig::tuckLanceTailPoint(root, {(float)c.x2, (float)c.y2}, tip, (float)lieS);
+            const auto end = kurorig::tuckLanceTailPoint(root, tip, tip, (float)lieS);
+            c.x1 = first.x; c.y1 = first.y;
+            c.x2 = second.x; c.y2 = second.y;
+            c.x3 = end.x; c.y3 = end.y;
+        }
         c.thickness = skin.shape.tailThickness;
         return c;
     }
@@ -2502,6 +2628,41 @@ private:
         cairo_restore(cr);
     }
 
+    static void profileTailPath(cairo_t* cr, const TailCurve& curve, double width, double start = 0, double end = 1) {
+        const int steps = (int)kurorig::ProfileTailSegments;
+        cairo_new_path(cr);
+        for (int side : {1, -1}) for (int j = 0; j <= steps; ++j) {
+            int i = side == 1 ? j : steps - j;
+            double t = start + (end - start) * i / steps;
+            auto p = curve.at({(float)(t * 100), (float)(side * width * .5 / curve.thickness)});
+            if (side == 1 && j == 0) cairo_move_to(cr, p.x, p.y); else cairo_line_to(cr, p.x, p.y);
+        }
+        cairo_close_path(cr);
+    }
+    static void drawProfileTail(cairo_t* cr, TailCurve curve, double width, const SkinSpec& skin, bool outlineOnly = false, double start = 0, double end = 1) {
+        curve.taper = skin.shape.tailTaper;
+        cairo_save(cr); cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        profileTailPath(cr, curve, width, start, end);
+        if (outlineOnly) {
+            setCol(cr, blackOutline); cairo_set_line_width(cr, BlackOutlineW * 2); cairo_stroke(cr);
+        } else {
+            cairo_save(cr); cairo_clip(cr);
+            cairo_pattern_t* gradient = nullptr;
+            if (auto it = skin.partGradients.find("tail"); it != skin.partGradients.end()) gradient = createPartGradient(it->second, curve.x0, curve.y0, curve.x3, curve.y3);
+            if (gradient) cairo_set_source(cr, gradient); else setCol(cr, skin.palette.tail);
+            profileTailPath(cr, curve, width, start, end); cairo_fill(cr);
+            if (gradient) cairo_pattern_destroy(gradient);
+            if (skin.palette.tailTip.set) { setCol(cr, skin.palette.tailTip); profileTailPath(cr, curve, width, .78); cairo_fill(cr); }
+            auto map = [&](SkinPoint p) { return curve.at(p); };
+            for (const auto& r : skin.regions) if (r.space == SkinSpace::Tail) drawRegion(cr, r, map);
+            for (const auto& m : skin.marks) if (m.space == SkinSpace::Tail) drawMark(cr, m, map, CAIRO_LINE_CAP_BUTT);
+            if (auto tex = skin.partTexture("tail")) drawTailPartTexture(cr, *tex, curve, start, end, curve.thickness);
+            cairo_restore(cr);
+            if (skin.palette.outline.set) { setCol(cr, skin.palette.outline); cairo_set_line_width(cr, 1.2); profileTailPath(cr, curve, width, start, end); cairo_stroke(cr); }
+        }
+        cairo_restore(cr);
+    }
+
     static void drawTail(cairo_t* cr, float seatX, float seatY, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false, float tStart = 0.0f, float tEnd = 1.0f) {
         TailCurve c = tailCurve(seatX, seatY, physics, skin);
         const SkinPartTexture* tailTex = skin.partTexture("tail");
@@ -2512,6 +2673,11 @@ private:
         double sharedSleep = isClassic ? lieS : 0.0;
         double tailBaseW = lerpD(buildOf(skin).tailWidth, standardBuild().tailWidth, sharedSleep);
         double width = (skin.renderStyle == SkinRenderStyle::Dazed) ? 13.0 : (tailBaseW * skin.shape.tailThickness);
+
+        if (skin.shape.tailTaper > 0) {
+            drawProfileTail(cr, c, width, skin, outlineOnly, outlineOnly ? 0 : tStart, outlineOnly ? 1 : tEnd);
+            return;
+        }
 
         double sx0 = c.x0, sy0 = c.y0, sx1 = c.x1, sy1 = c.y1, sx2 = c.x2, sy2 = c.y2, sx3 = c.x3, sy3 = c.y3;
         if (!outlineOnly && (tStart > 0.001f || tEnd < 0.999f)) {
@@ -2584,23 +2750,25 @@ private:
 
     // MARK: - 3D-Projected Ears
 
-    static void drawEarsLayer(cairo_t* cr, Pt center, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
+    static void drawEarsLayer(cairo_t* cr, Pt center, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false, float parentTilt = 0, Pt parentPivot = {}) {
         cairo_save(cr);
         cairo_translate(cr, center.x, center.y);
         cairo_rotate(cr, physics.headTilt.value);
         if (skin.shape.headScale != 1.0f) cairo_scale(cr, skin.shape.headScale, skin.shape.headScale);
 
+        float dx=center.x-parentPivot.x,dy=center.y-parentPivot.y;
+        Pt canvasCenter{parentPivot.x+dx*std::cos(parentTilt)-dy*std::sin(parentTilt),parentPivot.y+dx*std::sin(parentTilt)+dy*std::cos(parentTilt)};
         float yawRad = physics.headYaw.value * kurorig::YawPerUnit;
         float pitchRad = physics.headPitch.value * kurorig::PitchPerUnit;
         float fold = physics.earFold.value;
         float twitch = physics.earTwitch.value * 0.045f;
 
-        drawEar3D(cr, true, yawRad, pitchRad, fold, twitch, skin, outlineOnly);
-        drawEar3D(cr, false, yawRad, pitchRad, fold, -twitch, skin, outlineOnly);
+        drawEar3D(cr, true, yawRad, pitchRad, fold, twitch, skin, outlineOnly, canvasCenter, physics.headTilt.value+parentTilt);
+        drawEar3D(cr, false, yawRad, pitchRad, fold, -twitch, skin, outlineOnly, canvasCenter, physics.headTilt.value+parentTilt);
         cairo_restore(cr);
     }
 
-    static void drawEar3D(cairo_t* cr, bool isLeft, float yawRad, float pitchRad, float fold, float twitch, const SkinSpec& skin, bool outlineOnly = false) {
+    static void drawEar3D(cairo_t* cr, bool isLeft, float yawRad, float pitchRad, float fold, float twitch, const SkinSpec& skin, bool outlineOnly = false, Pt headCenter = {}, float headTilt = 0) {
         if (skin.renderStyle == SkinRenderStyle::Dazed) {
             if (!outlineOnly) drawDazedEar(cr, isLeft ? -1.0f : 1.0f, yawRad, pitchRad, fold, twitch);
             return;
@@ -2616,6 +2784,13 @@ private:
         Pt inB  = projectHead3D(sign * (b.earInX + earShiftX), b.earInY, 0.0f, yawRad, pitchRad);
         Pt outB = projectHead3D(sign * (b.earOutX + earShiftX), b.earOutY, -2.0f, yawRad, pitchRad);
         Pt tip  = projectHead3D(sign * (b.earTipX + earShiftX) + tipDx, b.earTipY + tipDy, -3.0f, yawRad, pitchRad);
+        if (skin.shape.earLance > 0) {
+            float a=skin.shape.earLance;
+            auto blendEar=[&](Pt p,Pt q) -> Pt {return {p.x+(q.x-p.x)*a,p.y+(q.y-p.y)*a};};
+            inB=blendEar(inB,projectHead3D(sign*(kurorig::ProfileEarRootX-kurorig::ProfileEarBladeWidth*.5f+earShiftX),kurorig::ProfileEarRootY,0,yawRad,pitchRad));
+            outB=blendEar(outB,projectHead3D(sign*(kurorig::ProfileEarRootX+kurorig::ProfileEarBladeWidth*.5f+earShiftX),kurorig::ProfileEarRootY,-2,yawRad,pitchRad));
+            tip=blendEar(tip,projectHead3D(sign*(kurorig::ProfileEarLanceTipX+earShiftX)+tipDx,kurorig::ProfileEarLanceTipBaseY+tipDy,-3,yawRad,pitchRad));
+        }
         float es = skin.shape.earSize;
         if (es != 1.0f) { // grow / shrink around the middle of the ear base
             Pt m = { (inB.x + outB.x) * 0.5f, (inB.y + outB.y) * 0.5f };
@@ -2629,16 +2804,31 @@ private:
             inB = { around(inB.x, m.x, ebw), around(inB.y, m.y, ebw) };
             outB = { around(outB.x, m.x, ebw), around(outB.y, m.y, ebw) };
         }
+        if (skin.shape.earLance > 0) {
+            auto p=kurorig::fitLanceEarTip({(inB.x+outB.x)*.5f,(inB.y+outB.y)*.5f},{tip.x,tip.y},{headCenter.x,headCenter.y},skin.shape.headScale,headTilt,sign);
+            tip={p.x,p.y};
+        }
         float ep = skin.shape.earPointiness;
-        float tipSpread = b.earTipSpread / ep;
-        Pt tipL = { tip.x - sign * tipSpread, tip.y + 2.8f };
-        Pt tipR = { tip.x + sign * tipSpread, tip.y + 3.2f };
+        float roundness = std::clamp((kurorig::ProfileEarSharpnessEnd-ep)/(kurorig::ProfileEarSharpnessEnd-kurorig::ProfileEarSharpnessStart),0.0f,1.0f);
+        float tipSpread = b.earTipSpread / ep * roundness;
+        Pt tipL = { tip.x - sign * tipSpread, tip.y + 2.8f * roundness };
+        Pt tipR = { tip.x + sign * tipSpread, tip.y + 3.2f * roundness };
 
         auto earPath = [&]() {
             cairo_new_path(cr);
+            if (skin.shape.earLance > 0) {
+                Pt m{(inB.x+outB.x)*.5f,(inB.y+outB.y)*.5f};
+                for (int side:{-1,1}) for (int j=0;j<=32;++j) {
+                    auto p=kurorig::lanceEarUV((side<0?j:32-j)/32.0f,(float)side);
+                    double x=m.x+p.x/100*(outB.x-inB.x)-p.y/100*(tip.x-m.x);
+                    double y=m.y+p.x/100*(outB.y-inB.y)-p.y/100*(tip.y-m.y);
+                    if (side<0 && j==0) cairo_move_to(cr,x,y);else cairo_line_to(cr,x,y);
+                }
+                cairo_close_path(cr);return;
+            }
             cairo_move_to(cr, inB.x, inB.y);
             quadCurveTo(cr, inB.x, inB.y, (inB.x + tipL.x) * 0.5 - sign * 1.5, (inB.y + tipL.y) * 0.5 - 2.0, tipL.x, tipL.y);
-            quadCurveTo(cr, tipL.x, tipL.y, tip.x, tip.y - 2.2 * ep, tipR.x, tipR.y);
+            if (roundness > 0) quadCurveTo(cr, tipL.x, tipL.y, tip.x, tip.y - 2.2 * ep * roundness, tipR.x, tipR.y);
             quadCurveTo(cr, tipR.x, tipR.y, (outB.x + tipR.x) * 0.5 + sign * 2.5, (outB.y + tipR.y) * 0.5 - 2.0, outB.x, outB.y);
             cairo_close_path(cr);
         };
@@ -2757,9 +2947,9 @@ private:
         auto shLerp = [&](float a, float d) -> float { return a + (d - a) * sharedSleep; };
         float cheekHalfW = shLerp(b.cheekHalfW, sb.cheekHalfW) * skin.shape.cheekFullness;
         float crownCtrlW = shLerp(b.crownCtrlW, sb.crownCtrlW);
-        float crownBaseY = shLerp(b.crownBaseY, sb.crownBaseY);
-        float cheekY = shLerp(b.cheekY, sb.cheekY);
-        float cheekCtrlTopY = shLerp(b.cheekCtrlTopY, sb.cheekCtrlTopY);
+        float crownBaseY = lerpD(shLerp(b.crownBaseY, sb.crownBaseY), kurorig::ProfileFaceCrownY, skin.shape.faceTaper);
+        float cheekY = lerpD(shLerp(b.cheekY, sb.cheekY), kurorig::ProfileFaceCheekY, skin.shape.faceTaper);
+        float cheekCtrlTopY = lerpD(shLerp(b.cheekCtrlTopY, sb.cheekCtrlTopY), kurorig::ProfileFaceCheekTopY, skin.shape.faceTaper);
         float neckPinchX = shLerp(b.neckPinchX, sb.neckPinchX);
         float neckCtrlY = shLerp(b.neckCtrlY, sb.neckCtrlY);
         float hipHalfW = shLerp(b.hipHalfW, sb.hipHalfW);
@@ -2789,18 +2979,18 @@ private:
             Pt c1, c2;
             cairo_new_path(cr);
             cairo_move_to(cr, crown.x, crown.y);
-            c1 = H(crownCtrlW + cheekShift * 0.3f, crownBaseY + crownDrop); c2 = H(rCX + 1.5f, cheekCtrlTopY);
+            c1 = H(crownCtrlW + cheekShift * 0.3f, crownBaseY + crownDrop); c2 = H(rCX + kurorig::NeckCheekHandleX, cheekCtrlTopY);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, rCheek.x, rCheek.y);
-            c1 = H(rNeckX, neckCtrlY); c2 = B(neckWaistW, waistCtrlY + breath * 0.5f);
+            c1 = roundNeckHandle(rCheek, H(rCX + kurorig::NeckCheekHandleX, cheekCtrlTopY), H(rNeckX, neckCtrlY), nw); c2 = B(neckWaistW, waistCtrlY + breath * 0.5f);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, rHip.x, rHip.y);
             c1 = B(botOuterW, 5.0f); c2 = B(botInnerW, 12.0f);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, rBot.x, rBot.y);
             cairo_line_to(cr, lBot.x, lBot.y);
             c1 = B(-botInnerW, 12.0f); c2 = B(-botOuterW, 5.0f);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, lHip.x, lHip.y);
-            c1 = B(-neckWaistW, waistCtrlY + breath * 0.5f); c2 = H(lNeckX, neckCtrlY);
+            c1 = B(-neckWaistW, waistCtrlY + breath * 0.5f); c2 = roundNeckHandle(lCheek, H(lCX - kurorig::NeckCheekHandleX, cheekCtrlTopY), H(lNeckX, neckCtrlY), nw);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, lCheek.x, lCheek.y);
-            c1 = H(lCX - 1.5f, cheekCtrlTopY); c2 = H(-crownCtrlW + cheekShift * 0.3f, crownBaseY + crownDrop);
+            c1 = H(lCX - kurorig::NeckCheekHandleX, cheekCtrlTopY); c2 = H(-crownCtrlW + cheekShift * 0.3f, crownBaseY + crownDrop);
             cairo_curve_to(cr, c1.x, c1.y, c2.x, c2.y, crown.x, crown.y);
             cairo_close_path(cr);
         };
@@ -6021,8 +6211,8 @@ public:
         Pt headCenter = { (float)headCenterD.x, (float)headCenterD.y };
 
         double cheekHalfW = (double)bd.cheekHalfW * (double)skin.shape.cheekFullness * hs;
-        double crownY = (double)bd.crownBaseY * hs;
-        double cheekY = (double)bd.cheekY * hs;
+        double crownY = lerpD(bd.crownBaseY, kurorig::ProfileFaceCrownY, skin.shape.faceTaper) * hs;
+        double cheekY = lerpD(bd.cheekY, kurorig::ProfileFaceCheekY, skin.shape.faceTaper) * hs;
         double chinY = 33.0 * hs;
 
         double scruffTuftH = lerpD(6.2, 3.8, startle) * hs;
@@ -6061,9 +6251,10 @@ public:
                            headCenterD.x + tuftBaseX * 0.80, headCenterD.y + crownY - scruffTuftH * 0.14,
                            headCenterD.x + tuftBaseX, headCenterD.y + crownY + 0.5 * hs);
             cairo_curve_to(cr, headCenterD.x + (double)bd.crownCtrlW * hs, headCenterD.y + crownY,
-                           rCheekX + 1.5 * hs, headCenterD.y + (double)bd.cheekCtrlTopY * hs,
+                           rCheekX + kurorig::NeckCheekHandleX * hs, headCenterD.y + lerpD(bd.cheekCtrlTopY, kurorig::ProfileFaceCheekTopY, skin.shape.faceTaper) * hs,
                            rCheekX, cheekPosY);
-            cairo_curve_to(cr, headCenterD.x + neckHalfW, neckCtrlY,
+            const auto rNeck = roundNeckHandle(PtD{rCheekX, cheekPosY}, PtD{rCheekX + kurorig::NeckCheekHandleX * hs, headCenterD.y + lerpD(bd.cheekCtrlTopY, kurorig::ProfileFaceCheekTopY, skin.shape.faceTaper) * hs}, PtD{headCenterD.x + neckHalfW, neckCtrlY}, (float)nw);
+            cairo_curve_to(cr, rNeck.x, rNeck.y,
                            waistCenterX + waistHalfW, waistY,
                            rumpCenterX + hipHalfW, hipY);
             cairo_curve_to(cr, rumpCenterX + hipHalfW * 0.96, torsoBottomY + bottomDip * 0.55,
@@ -6072,10 +6263,11 @@ public:
             cairo_curve_to(cr, rumpCenterX - botHalf, torsoBottomY + bottomDip,
                            rumpCenterX - hipHalfW * 0.96, torsoBottomY + bottomDip * 0.55,
                            rumpCenterX - hipHalfW, hipY);
+            const auto lNeck = roundNeckHandle(PtD{lCheekX, cheekPosY}, PtD{lCheekX - kurorig::NeckCheekHandleX * hs, headCenterD.y + lerpD(bd.cheekCtrlTopY, kurorig::ProfileFaceCheekTopY, skin.shape.faceTaper) * hs}, PtD{headCenterD.x - neckHalfW, neckCtrlY}, (float)nw);
             cairo_curve_to(cr, waistCenterX - waistHalfW, waistY,
-                           headCenterD.x - neckHalfW, neckCtrlY,
+                           lNeck.x, lNeck.y,
                            lCheekX, cheekPosY);
-            cairo_curve_to(cr, lCheekX - 1.5 * hs, headCenterD.y + (double)bd.cheekCtrlTopY * hs,
+            cairo_curve_to(cr, lCheekX - kurorig::NeckCheekHandleX * hs, headCenterD.y + lerpD(bd.cheekCtrlTopY, kurorig::ProfileFaceCheekTopY, skin.shape.faceTaper) * hs,
                            headCenterD.x - (double)bd.crownCtrlW * hs, headCenterD.y + crownY,
                            headCenterD.x - tuftBaseX, headCenterD.y + crownY + 0.5 * hs);
             cairo_curve_to(cr, headCenterD.x - tuftBaseX * 0.80, headCenterD.y + crownY - scruffTuftH * 0.14,
@@ -6097,15 +6289,23 @@ public:
         };
 
         // 2. Dangling limp tail emerging from lower-right behind the hip
-        PtD tailPivot = { rumpCenterX + hipHalfW * 0.60, torsoBottomY - 16.0 };
+        PtD tailPivot = { rumpCenterX + hipHalfW * lerpD(0.60,1.0,skin.shape.tailTaper), torsoBottomY + lerpD(-16.0,kurorig::ProfileTailHipY,skin.shape.tailTaper) };
         double tailLen = 76.0 * (double)skin.shape.tailLength * (1.0 + swingY * 0.14);
         double tailW = std::max(8.0, (isDazed ? 13.0 : (double)bd.tailWidth * (double)skin.shape.tailThickness) * 1.08);
         double rawTailAng = (tailSwing * (1.0 - startle * 0.25) + idleSway * 1.5) * 0.85;
-        double tailAng = std::clamp(rawTailAng, -1.05, 0.75);
+        double tailAng = std::clamp(rawTailAng, -1.05, 0.75) * lerpD(1,kurorig::ProfileTailLanceSwingGain,skin.shape.tailLance);
         PtD tailRoot = tailPivot;
         PtD baseC1  = { tailPivot.x + 26.0 + upBillow * 10.0, tailPivot.y + tailLen * 0.22 - upBillow * 10.0 };
         PtD baseC2  = { tailPivot.x + 36.0 + upBillow * 18.0, tailPivot.y + tailLen * 0.64 - upBillow * 26.0 };
         PtD baseTip = { tailPivot.x + 24.0 + upBillow * 24.0, tailPivot.y + tailLen - upBillow * 40.0 };
+        if (skin.shape.tailLance > 0) {
+            PtD* points[]={&baseC1,&baseC2,&baseTip};
+            for (int i=0;i<3;++i) {
+                double t=(i+1)/3.0,a=skin.shape.tailLance;
+                points[i]->x+=(tailPivot.x+kurorig::ProfileTailLanceReachX*skin.shape.tailLength*t-points[i]->x)*a;
+                points[i]->y+=(tailPivot.y-kurorig::ProfileTailLanceReachY*skin.shape.tailLength*t-points[i]->y)*a;
+            }
+        }
         PtD tailC1  = rot(baseC1,  tailPivot, tailAng * 0.45);
         PtD tailC2  = rot(baseC2,  tailPivot, tailAng * 0.92);
         PtD tailTip = rot(baseTip, tailPivot, tailAng * 1.26);
@@ -6114,6 +6314,8 @@ public:
             cairo_move_to(cr, tailRoot.x, tailRoot.y);
             cairo_curve_to(cr, tailC1.x, tailC1.y, tailC2.x, tailC2.y, tailTip.x, tailTip.y);
         };
+        TailCurve carriedTail{tailRoot.x, tailRoot.y, tailC1.x, tailC1.y, tailC2.x, tailC2.y, tailTip.x, tailTip.y, skin.shape.tailThickness};
+        carriedTail.taper = skin.shape.tailTaper;
 
         // 3. Four symmetric front-facing dangling limbs
         struct DragLimb {
@@ -6422,8 +6624,8 @@ public:
             cairo_save(cr);
             setCol(cr, blackOutline);
             double whiteRimW = BlackOutlineW * 2.0 + (pal.outline.set ? 2.0 : 0.0);
-            cairo_set_line_width(cr, tailW + whiteRimW);
-            traceTailCurve();
+            cairo_set_line_width(cr, skin.shape.tailTaper > 0 ? whiteRimW : tailW + whiteRimW);
+            if (skin.shape.tailTaper > 0) profileTailPath(cr, carriedTail, tailW); else traceTailCurve();
             cairo_stroke(cr);
 
             cairo_set_line_width(cr, whiteRimW);
@@ -6431,15 +6633,15 @@ public:
             traceLimbPath(backRightLimb, 0); cairo_stroke(cr);
             traceLimbPath(frontLeftLimb, 0); cairo_stroke(cr);
             traceLimbPath(frontRightLimb, 0); cairo_stroke(cr);
-            drawEarsLayer(cr, headCenter, physics, skin, true);
+            drawEarsLayer(cr, headCenter, physics, skin, true,(float)bodyPendulum,{(float)scruffPinch.x,(float)scruffPinch.y});
             traceLongCatSilhouette(); cairo_stroke(cr);
             cairo_restore(cr);
         }
         if (pal.outline.set && !isDazed) {
             cairo_save(cr);
             setCol(cr, pal.outline);
-            cairo_set_line_width(cr, tailW + 2.4);
-            traceTailCurve();
+            cairo_set_line_width(cr, skin.shape.tailTaper > 0 ? 2.4 : tailW + 2.4);
+            if (skin.shape.tailTaper > 0) profileTailPath(cr, carriedTail, tailW); else traceTailCurve();
             cairo_stroke(cr);
             cairo_set_line_width(cr, 2.4);
             traceLimbPath(backLeftLimb, 0); cairo_stroke(cr);
@@ -6450,6 +6652,8 @@ public:
             cairo_restore(cr);
         }
 
+        if (skin.shape.tailTaper > 0) drawProfileTail(cr, carriedTail, tailW, skin);
+        else {
         // 1. Limp drooping tail behind lower body
         cairo_save(cr);
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
@@ -6524,6 +6728,8 @@ public:
         }
         cairo_restore(cr);
 
+        }
+
         if (!skin.decorations.empty()) {
             Pt dragTailTip = { (float)tailTip.x, (float)tailTip.y };
             drawDecorations(cr, (float)rumpCenterX, (float)torsoBottomY, headCenter, physics, skin,
@@ -6535,7 +6741,7 @@ public:
         drawDragLimb(backRightLimb);
 
         // 3. Native 3D Ears tucked cleanly behind the head crown
-        drawEarsLayer(cr, headCenter, physics, skin, false);
+        drawEarsLayer(cr, headCenter, physics, skin, false,(float)bodyPendulum,{(float)scruffPinch.x,(float)scruffPinch.y});
 
         // 4. Unified Front-Facing Long-Cat Head + Subtle Scruff Pinch + Stretched Torso
         auto headMap      = [&](SkinPoint p) { return headPoint(p, false, skin, headCenter, physics, false); };
@@ -6756,7 +6962,7 @@ public:
             }
 
             // Subtle soft chin shadow curve (skip when custom head pixel texture is painted)
-            if (!dragHeadTex) {
+            if (!dragHeadTex && skin.shape.faceTaper <= 0) {
                 cairo_save(cr);
                 if (isBlackRim) cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.16);
                 else if (pal.outline.set) setCol(cr, pal.outline, 0.45);
