@@ -3116,8 +3116,9 @@ enum KuroRig {
     static let mimikyuTailWagGain: CGFloat = 0.035
     static let mimikyuTailSleepAngle: CGFloat = 0.45
     static let mimikyuEyeClosedAt: CGFloat = 0.92
-    static let mimikyuBellyGazeX: CGFloat = 1.2
-    static let mimikyuBellyGazeY: CGFloat = 0.8
+    static let mimikyuBellyGazeX: CGFloat = 5.0
+    static let mimikyuBellyGazeY: CGFloat = 3.6
+    static let mimikyuBellyGazeDownY: CGFloat = 9.0
     static let mimikyuBellyBlinkY: CGFloat = 213.796993
     static let keyboardGripV: CGFloat = 0.52
     static let doraemonArtGripY: CGFloat = 18.0
@@ -3144,8 +3145,9 @@ enum KuroRig {
     static let doraemonFaceCenterY: CGFloat = 45.0
     static let doraemonFaceRadiusX: CGFloat = 46.0
     static let doraemonFaceRadiusY: CGFloat = 42.0
-    static let doraemonFaceDepth: CGFloat = 25.0
-    static let doraemonFaceYawGain: CGFloat = 0.76
+    static let doraemonFaceDepth: CGFloat = 38.6
+    static let doraemonFaceYawGain: CGFloat = 0.75
+    static let doraemonFaceYawSqueeze: CGFloat = 0.32
     static let doraemonFacePitchGain: CGFloat = 0.49
     static let doraemonFaceDownPitchGain: CGFloat = 0.94
     static let doraemonFaceDownPivotDepth: CGFloat = 4.5

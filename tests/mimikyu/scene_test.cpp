@@ -17,7 +17,7 @@ int main(int argc,char** argv) {
     for(float raw:{0.f,.25f,.5f,.75f,1.f})for(float swing:{-1.f,0.f,1.f})for(float vertical:{-1.f,0.f,1.f})
     for(float sleep:{0.f,.5f,1.f})for(int action:{0,1}) {
         State s;s.lift=ease(raw);s.swing=swing;s.vertical=vertical;s.sleep=ease(sleep);
-        s.yaw=swing*.6f;s.pitch=vertical*.5f;s.tilt=.2f;s.time=1.2f;s.closure=sleep;
+        s.yaw=swing*.6f;s.pitch=vertical*.5f;s.gaze={swing*.8f,vertical*.8f};s.tilt=.2f;s.time=1.2f;s.closure=sleep;
         s.leftDesk={78,248};s.rightDesk={109+172*kurorig::MimikyuKeyboardGripU,242};
         if(action){s.left={78,252};s.right={240,268};s.leftReach=s.rightReach=1;s.leftOnMouse=true;s.rightTyping=true;}
         const Pose p(s);auto layers=scene(p);
@@ -46,7 +46,7 @@ int main(int argc,char** argv) {
         assert(hitZone({5,310},p)==0);
         for(const auto* list:{&layers.back,&layers.front})for(const auto& layer:*list)for(auto cmd:layer.path)for(float v:cmd.v)assert(std::isfinite(v));
         out<<raw<<' '<<swing<<' '<<vertical<<' '<<sleep<<' '<<action;
-        for(auto m:{p.body,p.torso,p.head,p.tail,p.keyboardTransform(),p.pointerTransform()})for(float v:{m.a,m.b,m.c,m.d,m.tx,m.ty})out<<' '<<v;
+        for(auto m:{p.body,p.torso,p.head,p.tail,p.keyboardTransform(),p.pointerTransform(),p.face,p.bellyEyes})for(float v:{m.a,m.b,m.c,m.d,m.tx,m.ty})out<<' '<<v;
         if(p.carry>0) {
             const Arm arm(p,-1);const auto paw=p.body*arm.paw;
             const auto wrist=paw.map({0,0}),finger=paw.map({0,1});
@@ -86,6 +86,30 @@ int main(int argc,char** argv) {
         else{keyed.rightTyping=true;keyed.rightReach=ease(reach);keyed.right={x,y};}
         const Pose keyPose(keyed);checkStraight(keyPose,side);++typingCount;
     }
+    using namespace kurorig;
+    assert(MimikyuBellyGazeX>=4.f&&MimikyuBellyGazeY>=3.f&&MimikyuBellyGazeDownY>=8.f
+           &&"Eye travel is too subtle to read");
+    int gazeCases=0;
+    for(float gx:{-1.f,0.f,1.f})for(float gy:{-1.f,0.f,1.f}) {
+        State s;s.gaze={gx,gy};const Pose p(s);
+        const auto living=p.torsoWorld.inverse()*p.bellyEyes;
+        const float wantY=gy*(gy>=0.f?MimikyuBellyGazeDownY:MimikyuBellyGazeY);
+        assert(std::abs(living.tx-gx*MimikyuBellyGazeX)<.00001f);
+        assert(std::abs(living.ty-wantY)<.00001f);
+        State still=s;still.gaze={0,0};const Pose neutral(still);
+        assert(p.face.a==neutral.face.a&&p.face.b==neutral.face.b&&p.face.c==neutral.face.c
+               &&p.face.d==neutral.face.d&&p.face.tx==neutral.face.tx&&p.face.ty==neutral.face.ty
+               &&"Painted eyes must not follow the gaze");
+        for(const auto* eye:{&art::leftEye,&art::rightEye})for(const auto& cmd:*eye)if(cmd.op!='Z')
+            assert(kurogengar::contains(art::head,{cmd.v[0],cmd.v[1]})&&"Painted eyes leave the disguise");
+        for(const auto& cmd:art::bellyEyes)if(cmd.op!='Z')
+            assert(kurogengar::contains(art::body,living.map({cmd.v[0],cmd.v[1]}))&&"Living eyes leave the cloth");
+        ++gazeCases;
+    }
+    State typing;typing.gaze={0,.78f};const Pose typed(typing);
+    const auto typingEyes=typed.torsoWorld.inverse()*typed.bellyEyes;
+    assert(typingEyes.ty>=6.5f&&"Typing still looks too slightly downward");
+    std::cout<<"PASS: "<<gazeCases<<" gaze directions and keyboard typing keep the living eyes on the cloth with the painted eyes fixed\n";
     std::cout<<"PASS: Mimikyu C++ scene "<<count<<" poses, bottom roots, fixed-width hands, hit tests, scruff pin and rest-position key\n";
     std::cout<<"PASS: "<<typingCount<<" keyboard reaches retain a straight shaft and aligned hand\n";
 }

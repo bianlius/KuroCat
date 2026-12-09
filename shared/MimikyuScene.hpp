@@ -27,6 +27,7 @@ inline Point quad(Point a,Point b,Point c,float t) {float u=1-t;return {u*u*a.x+
 inline Point tangent(Point a,Point b,Point c,float t) {return {(1-t)*(b.x-a.x)+t*(c.x-b.x),(1-t)*(b.y-a.y)+t*(c.y-b.y)};}
 struct Pose {
     State state;Matrix body,torso,head,tail;Point left,right;float grasp,carry;
+    Matrix torsoWorld,headWorld,face,bellyEyes;
     explicit Pose(State s):state(s) {
         using namespace kurorig;
         grasp=ease(s.lift/MimikyuPickupReachEnd);
@@ -43,6 +44,14 @@ struct Pose {
         tail=Matrix::translate(MimikyuTailRootX,MimikyuTailRootY)
             *Matrix::rotate(std::sin(s.time*1.7f)*MimikyuTailWagGain*(1-s.sleep)+s.sleep*MimikyuTailSleepAngle+s.swing*s.lift*.08f)
             *Matrix::translate(-MimikyuTailRootX,-MimikyuTailRootY);
+        // Only the living eyes on the belly follow the shared gaze; the painted eyes stay on
+        // the head. Looking down (especially at the keyboard) needs a longer travel than
+        // looking up so the direction reads at a glance.
+        torsoWorld=body*torso;
+        headWorld=body*head;
+        face=headWorld*Matrix::translate(s.yaw*MimikyuFaceDepth,s.pitch*MimikyuFaceDepth);
+        const float gazeY=s.gaze.y*(s.gaze.y>=0.f?MimikyuBellyGazeDownY:MimikyuBellyGazeY);
+        bellyEyes=torsoWorld*Matrix::translate(s.gaze.x*MimikyuBellyGazeX,gazeY);
         left=wrist(s.left,{164,235},-1);right=wrist(s.right,{204,235},1);
     }
     Point wrist(Point paw,Point rest,float side) const {
@@ -101,7 +110,7 @@ inline Scene scene(const Pose& p) {
     using namespace kurorig;Scene out;const auto& s=p.state;
     auto add=[](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float stroke=0,const Path* clip=nullptr){layers.push_back({path,m,color,0,stroke,clip?*clip:Path{},std::nullopt});};
     auto paint=[&](std::vector<Layer>& layers,const Path& path,Matrix m,uint32_t color,float width=1.2f){add(layers,path,m,color);if(width>0)add(layers,path,m,art::inkColor,width);};
-    const auto torso=p.body*p.torso,tail=p.body*p.tail,head=p.body*p.head;
+    const auto torso=p.torsoWorld,tail=p.body*p.tail,head=p.headWorld;
     auto rim=[&](const Path& path,Matrix transform,float ink){
         add(out.whiteBack,transformed(path,transform),{},0xFFFFFF,2*MimikyuOutlineWidth+ink*MimikyuScale);
     };
@@ -114,7 +123,7 @@ inline Scene scene(const Pose& p) {
     add(out.back,art::body,torso,art::clothColor);
     add(out.back,art::bodyBelly,torso,art::lightColor,0,&art::body);
     add(out.back,art::body,torso,art::inkColor,1.2f);
-    const auto gaze=torso*Matrix::translate(s.gaze.x*MimikyuBellyGazeX,s.gaze.y*MimikyuBellyGazeY);
+    const auto gaze=p.bellyEyes;
     if(s.closure>=MimikyuEyeClosedAt) add(out.back,art::bellyLids,gaze,art::blackColor,1.2f);
     else {
         const auto blink=gaze*Matrix::translate(0,MimikyuBellyBlinkY)*Matrix::scale(1,std::max(.04f,1-s.closure))*Matrix::translate(0,-MimikyuBellyBlinkY);
@@ -128,7 +137,9 @@ inline Scene scene(const Pose& p) {
     add(out.back,art::head,head,art::headColor);
     add(out.back,art::headLight,head,art::lightColor,0,&art::head);
     add(out.back,art::head,head,art::inkColor,1.3f);
-    const auto face=head*Matrix::translate(s.yaw*MimikyuFaceDepth,s.pitch*MimikyuFaceDepth);
+    const auto face=p.face;
+    // Painted disguise eyes, cheeks and mouth stay anchored to the turning head; only the
+    // living eyes on the belly follow input.
     add(out.back,art::leftEye,face,art::eyeInkColor,1.7f);add(out.back,art::rightEye,face,art::eyeInkColor,1.7f);
     add(out.back,art::leftCheek,face,art::cheekColor);add(out.back,art::rightCheek,face,art::cheekColor);
     add(out.back,art::cheekGrain,face,art::cheekLightColor);

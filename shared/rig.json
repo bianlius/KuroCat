@@ -74,8 +74,8 @@
       "headInkWidth": 1.65, "torsoPivotY": 86,
       "chinCenterY": 79.75, "collarCenterY": 78.45, "neckContactHalfWidth": 6, "neckMinOverlap": 0.95,
       "headSeatOffset": 0.7, "neckMaxSeatOverlap": 2.55, "faceClipInset": 0.55,
-      "faceCenterX": 64, "faceCenterY": 45, "faceRadiusX": 46, "faceRadiusY": 42, "faceDepth": 25,
-      "faceYawGain": 0.76, "facePitchGain": 0.49, "faceDownPitchGain": 0.94, "faceDownPivotDepth": 4.5
+      "faceCenterX": 64, "faceCenterY": 45, "faceRadiusX": 46, "faceRadiusY": 42, "faceDepth": 38.6,
+      "faceYawGain": 0.75, "faceYawSqueeze": 0.32, "facePitchGain": 0.49, "faceDownPitchGain": 0.94, "faceDownPivotDepth": 4.5
     },
     "pikachu": {
       "artGripY": 50, "canvasGripY": 69, "wristSpread": 25, "wristY": 216,
@@ -276,8 +276,9 @@
     "tailWagGain": 0.035,
     "tailSleepAngle": 0.45,
     "eyeClosedAt": 0.92,
-    "bellyGazeX": 1.2,
-    "bellyGazeY": 0.8,
+    "bellyGazeX": 5.0,
+    "bellyGazeY": 3.6,
+    "bellyGazeDownY": 9.0,
     "bellyBlinkY": 213.796993
   }
 }

@@ -33,6 +33,7 @@ try! FileManager.default.createDirectory(at:output,withIntermediateDirectories:t
 func pose(_ raw:CGFloat,_ swing:CGFloat,_ vertical:CGFloat,_ sleep:CGFloat,_ action:Bool)->CatPhysics {
     let p=CatPhysics();p.scruffDrag.value=raw;p.scruffSwing.value=swing;p.scruffSwingY.value=vertical;p.lieIntensity.value=sleep
     p.headYaw.value=swing*0.6;p.headPitch.value=vertical*0.5;p.headTilt.value=0.2;p.time=1.2
+    p.eyeGaze=Spring2D(CGPoint(x:swing*0.8,y:vertical*0.8))
     p.sleepiness=sleep
     p.leftPawReach.value=action ? 1:0;p.rightPawReach.value=action ? 1:0
     if action{p.leftPaw.x.value=78;p.leftPaw.y.value=252;p.rightPaw.x.value=240;p.rightPaw.y.value=268;p.leftPawOnMouse=true;p.rightPawTyping=true}
@@ -42,9 +43,10 @@ var count=0
 for row in try! String(contentsOfFile:CommandLine.arguments[2],encoding:.utf8).split(separator:"\n") {
     KeyboardLayout.levelKeyboard=true
     let v=row.split(separator:" ").map{CGFloat(Double($0)!)}
-    let p=pose(v[0],v[1],v[2],v[3],v[4]>0),t=MimikyuRenderer.Pose(p)
+    let p=pose(v[0],v[1],v[2],v[3],v[4]>0)
+    let t=MimikyuRenderer.Pose(p)
     var actual=[CGFloat]()
-    for m in [t.body,t.torso,t.head,t.tail,t.keyboardTransform,t.pointerTransform]{actual += [m.a,m.b,m.c,m.d,m.tx,m.ty]}
+    for m in [t.body,t.torso,t.head,t.tail,t.keyboardTransform,t.pointerTransform,t.face,t.bellyEyes]{actual += [m.a,m.b,m.c,m.d,m.tx,m.ty]}
     for q in [t.left,t.right,t.root(-1),t.root(1),t.control(-1),t.control(1)]{actual += [q.x,q.y]}
     let rimScene=MimikyuRenderer.scene(t)
     for layers in [rimScene.whiteBack,rimScene.whiteFront,rimScene.whiteOnKeys] {
@@ -101,6 +103,41 @@ for row in try! String(contentsOfFile:CommandLine.arguments[2],encoding:.utf8).s
 }
 KeyboardLayout.levelKeyboard=true
 print("PASS: \(count) Swift/C++ Mimikyu poses agree; fixed arm width and full-size keyboards remain inside the canvas for both layouts")
+precondition(KuroRig.mimikyuBellyGazeX>=4 && KuroRig.mimikyuBellyGazeY>=3 && KuroRig.mimikyuBellyGazeDownY>=8,
+             "Eye travel is too subtle to read")
+func matches(_ a:CGAffineTransform,_ b:CGAffineTransform)->Bool {
+    for q in [CGPoint.zero,CGPoint(x:1,y:0),CGPoint(x:0,y:1),CGPoint(x:37,y:91)] {
+        let x=q.applying(a),y=q.applying(b)
+        if hypot(x.x-y.x,x.y-y.y)>0.0001 {return false}
+    }
+    return true
+}
+for gx:CGFloat in [-1,0,1] {for gy:CGFloat in [-1,0,1] {
+    let p=CatPhysics();p.eyeGaze.x.value=gx;p.eyeGaze.y.value=gy
+    let t=MimikyuRenderer.Pose(p)
+    let dy:CGFloat = gy>=0 ? gy*KuroRig.mimikyuBellyGazeDownY:gy*KuroRig.mimikyuBellyGazeY
+    precondition(matches(t.bellyEyes,CGAffineTransform(translationX:gx*KuroRig.mimikyuBellyGazeX,
+                                                       y:dy).concatenating(t.torsoWorld)),
+                 "Living eyes do not follow the shared gaze")
+    let still=CatPhysics();still.headYaw.value=p.headYaw.value;still.headPitch.value=p.headPitch.value
+    precondition(matches(t.face,MimikyuRenderer.Pose(still).face),"Painted eyes must not follow the gaze")
+    // At neutral head yaw/pitch the artwork-space offset is just the gaze translation.
+    let living=CGAffineTransform(translationX:gx*KuroRig.mimikyuBellyGazeX,y:dy)
+    for path in [MimikyuArt.leftEye,MimikyuArt.rightEye] {
+        precondition(MimikyuArt.head.contains(CGPoint(x:path.boundingBox.midX,y:path.boundingBox.midY)),
+                     "Painted eyes leave the disguise")
+    }
+    let box=MimikyuArt.bellyEyes.boundingBox
+    precondition(MimikyuArt.body.contains(CGPoint(x:box.midX,y:box.midY).applying(living)),
+                 "Living eyes leave the cloth")
+}}
+let typingGaze=CatPhysics();typingGaze.eyeGaze.y.value=0.78
+let typedPose=MimikyuRenderer.Pose(typingGaze)
+let typingTravel:CGFloat = 0.78*KuroRig.mimikyuBellyGazeDownY
+precondition(typingTravel>=6.5
+             && matches(typedPose.bellyEyes,CGAffineTransform(translationX:0,y:typingTravel).concatenating(typedPose.torsoWorld)),
+             "Typing still looks too slightly downward")
+print("PASS: 9 Swift gaze directions and keyboard typing keep the living eyes on the cloth with the painted eyes fixed")
 func checkStraightArm(_ pose:MimikyuRenderer.Pose,_ side:CGFloat) {
     let arm=MimikyuRenderer.Arm(pose,side),a=arm.centers.first!,b=arm.centers.last!
     let dx=b.x-a.x,dy=b.y-a.y,length=hypot(dx,dy)
@@ -161,6 +198,10 @@ for (name,yaw,pitch) in [("look-left",CGFloat(-1),CGFloat(0)),("look-right",1,0)
     let p=CatPhysics();p.headYaw.value=yaw;p.headPitch.value=pitch;p.eyeGaze.x.value=yaw;p.eyeGaze.y.value=pitch;save(p,name)
 }
 let typing=pose(0,0,0,0,true);save(typing,"typing")
+// Real keyboard-only input settles near gaze.y = 0.78; preview that direction explicitly.
+let typingDown=pose(0,0,0,0,true)
+typingDown.eyeGaze=Spring2D(CGPoint(x:0,y:0.78));typingDown.headPitch.value=0.25
+save(typingDown,"typing-down")
 let mouse=CatPhysics();mouse.leftPawOnMouse=true;mouse.leftPaw.x.value=78;mouse.leftPaw.y.value=252;save(mouse,"mouse")
 mouse.isTabletActive=true;save(mouse,"tablet")
 for i in 0...8 {

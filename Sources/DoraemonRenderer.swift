@@ -283,6 +283,7 @@ struct DoraemonRenderer {
     struct FaceSurface {
         private let downward: CGFloat
         private let turn: CharacterHeadTurn
+        private let squeeze: CGFloat
 
         init(yaw: CGFloat, pitch: CGFloat, lift: CGFloat) {
             downward = min(1, max(0, pitch))
@@ -290,14 +291,24 @@ struct DoraemonRenderer {
                 + downward * (KuroRig.doraemonFaceDownPitchGain - KuroRig.doraemonFacePitchGain)
             turn = CharacterHeadTurn(yaw: yaw * KuroRig.doraemonFaceYawGain,
                                      pitch: pitch * pitchGain, lift: lift)
+            // The white face is a patch on the front of a sphere: as the head turns it
+            // narrows toward the far side, so more of the blue shell stays visible.
+            squeeze = KuroRig.doraemonFaceYawSqueeze * min(1, abs(yaw)) * (1 - lift)
         }
 
         func project(_ point: CGPoint) -> CGPoint {
-            let x = point.x - KuroRig.doraemonFaceCenterX
+            let rawX = point.x - KuroRig.doraemonFaceCenterX
             let y = point.y - KuroRig.doraemonFaceCenterY
-            let u = x / KuroRig.doraemonFaceRadiusX, v = y / KuroRig.doraemonFaceRadiusY
-            let depth = KuroRig.doraemonFaceDepth * sqrt(max(0, 1 - u * u - v * v))
-            // Move the pitch pivot forward on a nod so the mouth clears the collar.
+            let u = rawX / KuroRig.doraemonFaceRadiusX, v = y / KuroRig.doraemonFaceRadiusY
+            let sphere = sqrt(max(0, 1 - u * u - v * v))
+            let depth = KuroRig.doraemonFaceDepth * sphere
+
+            // A sphere keeps its round outline when it turns, so the shell must not be scaled.
+            // The turn has to come from the surface: the patch narrows toward the far side
+            // (squeeze) while its centre, being the closest point, slides furthest sideways
+            // (sinYaw * depth). That sideways lead is what reads as the middle of the face
+            // bulging out of the ball instead of sliding as a flat disc.
+            let x = rawX * (1 - squeeze)
             let shift = turn.anchorOffset(CGPoint(x: x, y: y),
                                           depth: depth - downward * KuroRig.doraemonFaceDownPivotDepth)
             return CGPoint(x: point.x + shift.x, y: point.y + shift.y)
@@ -369,10 +380,12 @@ struct DoraemonRenderer {
         return (shell, clip)
     }()
     private static let faceWhite = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-    private static let faceEdge = CGColor(srgbRed: 0.85, green: 0.92, blue: 0.96, alpha: 1)
+    // Keep the face a flat pure white: no bluish edge shading.
+    private static let faceEdge = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
     private static let faceLight = CGGradient(colorsSpace: nil, colors: [faceWhite, faceEdge] as CFArray,
                                              locations: [0.37, 1])!
     private static let noseRed = CGColor(srgbRed: 0.88, green: 0.11, blue: 0.15, alpha: 1)
+
 
     private func drawFace(in ctx: CGContext, surface: FaceSurface, physics: CatPhysics, tint: CGColor,
                           alwaysHunt: Bool) {

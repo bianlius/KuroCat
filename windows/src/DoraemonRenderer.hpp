@@ -159,18 +159,25 @@ private:
     struct FaceSurface {
         float downward;
         CharacterHeadTurn turn;
+        float squeeze;
 
         FaceSurface(float yaw, float pitch, float lift)
             : downward(std::clamp(pitch, 0.0f, 1.0f)),
               turn(yaw * kurorig::DoraemonFaceYawGain,
                    pitch * (kurorig::DoraemonFacePitchGain +
-                            downward * (kurorig::DoraemonFaceDownPitchGain - kurorig::DoraemonFacePitchGain)), lift) {}
+                            downward * (kurorig::DoraemonFaceDownPitchGain - kurorig::DoraemonFacePitchGain)), lift),
+              squeeze(kurorig::DoraemonFaceYawSqueeze * std::min(1.0f, std::abs(yaw)) * (1 - lift)) {}
 
         Gdiplus::PointF project(Gdiplus::PointF point) const {
             using namespace kurorig;
-            const float x = point.X - DoraemonFaceCenterX, y = point.Y - DoraemonFaceCenterY;
-            const float u = x / DoraemonFaceRadiusX, v = y / DoraemonFaceRadiusY;
+            // Depth from the un-narrowed sphere position so the centre stays the closest
+            // point; narrowing first would lift the rim depth and flatten the bulge.
+            const float rawX = point.X - DoraemonFaceCenterX;
+            const float y = point.Y - DoraemonFaceCenterY;
+            const float u = rawX / DoraemonFaceRadiusX, v = y / DoraemonFaceRadiusY;
             const float depth = DoraemonFaceDepth * std::sqrt(std::max(0.0f, 1 - u * u - v * v));
+            // Narrow only the horizontal position; depth is untouched.
+            const float x = rawX * (1 - squeeze);
             const auto shift = turn.anchorOffset(x, y, depth - downward * DoraemonFaceDownPivotDepth);
             return {point.X + shift.x, point.Y + shift.y};
         }
@@ -456,7 +463,7 @@ private:
         PathGradientBrush light(&mask);
         light.SetCenterPoint(surface.project({59, 48}));
         light.SetCenterColor(Color(255, 255, 255));
-        Color edge(217, 235, 245);
+        Color edge(255, 255, 255);
         INT count = 1;
         light.SetSurroundColors(&edge, &count);
         light.SetFocusScales(0.37f, 0.37f);

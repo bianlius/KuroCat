@@ -67,6 +67,16 @@ enum MimikyuRenderer {
         }
         var keyboardTransform:CGAffineTransform {device(from:state.rightDesk,to:right.applying(body),angle:KuroRig.mimikyuKeyboardCarryAngle,swingGain:KuroRig.mimikyuKeyboardSwingGain)}
         var pointerTransform:CGAffineTransform {device(from:state.leftDesk,to:left.applying(body),angle:state.tablet ? KuroRig.mimikyuPointerCarryAngle:KuroRig.mimikyuMouseCarryAngle)}
+        // Only the living eyes on the belly follow the shared gaze; the painted eyes on the
+        // disguise stay anchored to the head. Looking down (especially at the keyboard) needs
+        // a longer travel than looking up so the direction reads at a glance.
+        var torsoWorld:CGAffineTransform {torso.concatenating(body)}
+        var headWorld:CGAffineTransform {head.concatenating(body)}
+        var face:CGAffineTransform {CGAffineTransform(translationX:state.yaw*KuroRig.mimikyuFaceDepth,y:state.pitch*KuroRig.mimikyuFaceDepth).concatenating(headWorld)}
+        var bellyEyes:CGAffineTransform {
+            let dy=state.gaze.y*(state.gaze.y>=0 ? KuroRig.mimikyuBellyGazeDownY:KuroRig.mimikyuBellyGazeY)
+            return CGAffineTransform(translationX:state.gaze.x*KuroRig.mimikyuBellyGazeX,y:dy).concatenating(torsoWorld)
+        }
         func root(_ side:CGFloat)->CGPoint {CGPoint(x:KuroRig.mimikyuArtCenterX+side*KuroRig.mimikyuRootX,y:KuroRig.mimikyuRootY).applying(torso)}
         func control(_ side:CGFloat)->CGPoint {
             let a=root(side),b=side<0 ? left:right
@@ -114,9 +124,9 @@ enum MimikyuRenderer {
         var out=Scene();let s=p.state
         func layer(_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ stroke:CGFloat=0,_ clip:CGPath?=nil)->Layer{Layer(path:path,transform:m,color:color,stroke:stroke,clip:clip)}
         func paint(_ layers:inout [Layer],_ path:CGPath,_ m:CGAffineTransform,_ color:Int,_ width:CGFloat=1.2){layers.append(layer(path,m,color));if width>0{layers.append(layer(path,m,MimikyuArt.inkColor,width))}}
-        let torso=p.torso.concatenating(p.body)
+        let torso=p.torsoWorld
         let tail=p.tail.concatenating(p.body)
-        let head=p.head.concatenating(p.body)
+        let head=p.headWorld
         // Paint all outer rims before their colour group, so overlaps retain a continuous silhouette.
         for (path,m,ink) in [(MimikyuArt.tail,tail,CGFloat(1.2)),(MimikyuArt.body,torso,1.2),
                               (MimikyuArt.leftEar,head,1.2),(MimikyuArt.rightEar,head,1.2),(MimikyuArt.head,head,1.3)] {
@@ -131,7 +141,7 @@ enum MimikyuRenderer {
         out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.clothColor))
         out.back.append(layer(MimikyuArt.bodyBelly,torso,MimikyuArt.lightColor,0,MimikyuArt.body))
         out.back.append(layer(MimikyuArt.body,torso,MimikyuArt.inkColor,1.2))
-        let gaze=CGAffineTransform(translationX:s.gaze.x*KuroRig.mimikyuBellyGazeX,y:s.gaze.y*KuroRig.mimikyuBellyGazeY).concatenating(torso)
+        let gaze=p.bellyEyes
         if s.closure>=KuroRig.mimikyuEyeClosedAt {
             out.back.append(layer(MimikyuArt.bellyLids,gaze,MimikyuArt.blackColor,1.2))
         } else {
@@ -147,8 +157,8 @@ enum MimikyuRenderer {
         out.back.append(layer(MimikyuArt.head,head,MimikyuArt.headColor))
         out.back.append(layer(MimikyuArt.headLight,head,MimikyuArt.lightColor,0,MimikyuArt.head))
         out.back.append(layer(MimikyuArt.head,head,MimikyuArt.inkColor,1.3))
-        let face=CGAffineTransform(translationX:s.yaw*KuroRig.mimikyuFaceDepth,y:s.pitch*KuroRig.mimikyuFaceDepth).concatenating(head)
-        // These eyes are pigment on the disguise. The living eyes below the head blink and follow input.
+        let face=p.face
+        // These eyes are pigment on the disguise. The living eyes on the belly blink and follow input.
         out.back.append(layer(MimikyuArt.leftEye,face,MimikyuArt.eyeInkColor,1.7))
         out.back.append(layer(MimikyuArt.rightEye,face,MimikyuArt.eyeInkColor,1.7))
         out.back.append(layer(MimikyuArt.leftCheek,face,MimikyuArt.cheekColor))
