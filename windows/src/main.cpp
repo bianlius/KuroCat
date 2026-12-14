@@ -5981,6 +5981,17 @@ static LONG WINAPI kuroCrashFilter(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Wide keys (space, enter, shift, backspace, caps lock) get the deeper stabilised sound.
+static bool isWideKeySound(PhysicalKey k) {
+    switch (k) {
+    case PhysicalKey::Space: case PhysicalKey::Enter: case PhysicalKey::Backspace:
+    case PhysicalKey::LeftShift: case PhysicalKey::RightShift: case PhysicalKey::CapsLock:
+        return true;
+    default:
+        return false;
+    }
+}
+
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     SetUnhandledExceptionFilter(kuroCrashFilter);
     { // skins carrying a newer minAppVersion are refused with an upgrade hint
