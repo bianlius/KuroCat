@@ -134,11 +134,20 @@ jobs:
       - name: Test music-player fallback list (shared/music-players.json -> generated blocks)
         run: python3 scripts/gen-music-players.py --check && c++ -std=c++17 -O2 -Wall -Wextra -I shared tests/music-players/music_players_test.cpp -o "$RUNNER_TEMP/music_players_test" && "$RUNNER_TEMP/music_players_test"
 
+      - name: Test macOS Now Playing monitor (Sources/NowPlayingMonitor.swift)
+        run: bash scripts/check-now-playing.sh
+
       # macOS remembers Input Monitoring permission by code signature. Signing every release with the
       # same certificate (created once by scripts/create-macos-signing-cert.sh) keeps the permission
       # across updates; ad-hoc builds force users to re-grant it after every update.
       - name: Test keyboard input state
         run: c++ -std=c++17 -O2 -I shared tests/win-input/keyboard_state_test.cpp -o "$RUNNER_TEMP/keyboard_state_test" && "$RUNNER_TEMP/keyboard_state_test"
+
+      - name: Test plugin format, library, and runtime (shared/Plugin*.hpp)
+        run: c++ -std=c++17 -O2 -Wall -Wextra -I shared tests/plugin-format/plugin_test.cpp -o "$RUNNER_TEMP/plugin_test" && "$RUNNER_TEMP/plugin_test"
+
+      - name: Test unified asset drop router and plugin upgrades (shared/AssetDrop.hpp)
+        run: c++ -std=c++17 -O2 -Wall -Wextra -I shared tests/asset-drop/asset_drop_test.cpp -o "$RUNNER_TEMP/asset_drop_test" && "$RUNNER_TEMP/asset_drop_test"
       - name: Import stable signing certificate
         env:
           P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
@@ -212,10 +221,19 @@ jobs:
               chmod +x build.sh build_deb.sh install.sh uninstall.sh
               ./build.sh
               ./build_deb.sh "$DEB_VER"
+              DEB_CTRL_DIR="$(mktemp -d)"
+              dpkg-deb -e "KuroCat-Linux-$(dpkg --print-architecture).deb" "$DEB_CTRL_DIR"
+              test "$(stat -c %a "$DEB_CTRL_DIR/postinst")" = "755"
+              test "$(stat -c %a "$DEB_CTRL_DIR/postrm")" = "755"
+              rm -rf "$DEB_CTRL_DIR"
               tar -czf "KuroCat-Linux-${TAR_ARCH}.tar.gz" \
-                kurocat kurocat.desktop kurocat.svg install.sh uninstall.sh 安装说明.txt INSTALL.en.txt INSTALL.ru.txt
+                kurocat kurocat.desktop kurocat.svg 99-kurocat-input-uaccess.rules install.sh uninstall.sh 安装说明.txt INSTALL.en.txt INSTALL.ru.txt
             '
           sudo chown -R "$(id -u):$(id -g)" linux
+          bash -n linux/build_deb.sh linux/install.sh linux/uninstall.sh
+          if command -v udevadm >/dev/null 2>&1 && udevadm verify --help >/dev/null 2>&1; then
+            udevadm verify linux/99-kurocat-input-uaccess.rules
+          fi
           ls -lh "linux/KuroCat-Linux-${{ matrix.arch }}.deb" "linux/KuroCat-Linux-${{ matrix.tar_arch }}.tar.gz"
 
       - name: Upload Linux artifacts
@@ -243,6 +261,28 @@ jobs:
           mv dist/KuroCat.exe dist/KuroCat-Windows-x64.exe
           (cd dist && zip -q KuroCat-Windows-x64.zip KuroCat-Windows-x64.exe)
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (
+            cd dist
+            rm -f SHA256SUMS.txt
+            LC_ALL=C sha256sum \
+              KuroCat-macOS-universal.zip \
+              KuroCat-Windows-x64.exe \
+              KuroCat-Windows-x64.zip \
+              KuroCat-Linux-amd64.deb \
+              KuroCat-Linux-x86_64.tar.gz \
+              KuroCat-Linux-arm64.deb \
+              KuroCat-Linux-arm64.tar.gz \
+              > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+            if grep -vqE '^[0-9a-f]{64}  [^/[:space:]]+$' SHA256SUMS.txt; then
+              echo "::error::Invalid SHA256SUMS.txt format"
+              exit 1
+            fi
+            cat SHA256SUMS.txt
+          )
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -255,3 +295,4 @@ jobs:
             dist/KuroCat-Linux-x86_64.tar.gz
             dist/KuroCat-Linux-arm64.deb
             dist/KuroCat-Linux-arm64.tar.gz
+            dist/SHA256SUMS.txt

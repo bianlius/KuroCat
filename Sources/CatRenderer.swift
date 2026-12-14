@@ -96,7 +96,8 @@ struct CharacterDragPose {
 enum CatRenderer {
     static let catBlack = NSColor(calibratedRed: 0.085, green: 0.085, blue: 0.095, alpha: 1.0)
     private static let blackOutlineWidth: CGFloat = 1.8
-    private static let blackOutlineColor = NSColor(calibratedWhite: 1.0, alpha: 0.96)
+    private static let classicBlackCreaseColor = NSColor(calibratedWhite: 1.0, alpha: 0.75)
+    private static var blackOutlineColor: NSColor { OutlineColor.nsColor(CatSettings.shared.outlineColor, alpha: 0.96) }
     private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
     private static let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     private static func usesSRGB(_ skin: SkinSpec) -> Bool { !skin.builtIn && skin.author != "KuroCat" }
@@ -415,6 +416,61 @@ enum CatRenderer {
         }
 
         return .none
+    }
+
+    /// Fine-grained hover zone for plugins (`"head"`, `"body"`, `"keyboard"`, `"mouse"`, `"none"`),
+    /// separating keyboard/mouse deck from the cat's own body so `hover-transparent` (`includeKeyboard: false`)
+    /// only fades when hovering the cat itself.
+    static func hitTestPluginHoverZone(point p: CGPoint, physics: CatPhysics) -> String {
+        let skin = CatSettings.shared.activeSkin
+        if skin.renderStyle == .douni || skin.renderStyle == .beagle {
+            let loaf = max(0, min(1, physics.douniLoafBlend.value))
+            let loafS = loaf * loaf * (3.0 - 2.0 * loaf)
+            let scruff = max(0, min(1, physics.scruffDrag.value))
+            if scruff > 0.25 {
+                let d = hypot((p.x - 178) / 118, (p.y - 165) / 96)
+                return d <= 1.0 ? "body" : "none"
+            }
+            let hx = 248 + (162 - 248) * loafS
+            let hy = 124 + (188 - 124) * loafS
+            let hrx = 76 + (92 - 76) * loafS
+            if hypot((p.x - hx) / hrx, (p.y - hy) / 56) <= 1.0 { return "head" }
+            if loafS > 0.55 {
+                return hypot((p.x - 196) / 118, (p.y - 196) / 68) <= 1.0 ? "body" : "none"
+            }
+            if CGRect(x: 24, y: 120, width: 312, height: 158).contains(p) {
+                if p.y >= 198 && p.x < 168 {
+                    return p.x < 96 ? "mouse" : "keyboard"
+                }
+                return "body"
+            }
+            return "none"
+        }
+
+        let shape = skin.shape
+        let cx = CatPhysics.seatAnchor.x + physics.bodyShiftX.value
+        let breath = physics.breathingOffset
+        let headLift: CGFloat = build(skin).headLift
+        let headCenter = CGPoint(x: cx + physics.bodyTilt.value * 42, y: 124 + headLift + physics.headOffsetY.value + breath)
+        if hypot((p.x - headCenter.x) / (44.0 * shape.headScale * shape.cheekFullness),
+                 (p.y - headCenter.y) / (38.0 * shape.headScale)) <= 1.0 {
+            return "head"
+        }
+        // Check keyboard/mouse deck BEFORE body bottom overlap so hovering keys/mouse is classified accurately
+        let kbRect = CGRect(x: 58, y: 232, width: 236, height: 64)
+        if kbRect.contains(p) {
+            return p.x < 118 ? "mouse" : "keyboard"
+        }
+        if hypot((p.x - cx) / (58.0 * shape.bodyWidth), (p.y - 196.0) / 56.0) <= 1.0 {
+            return "body"
+        }
+        if skin.supportsGamepad && physics.holdsGamepad {
+            let y = p.y - physics.gamepad.centerY(physics.time)
+            if abs(p.x - cx) <= KuroRig.gamepadHitHalfWidth && y >= KuroRig.gamepadHitTop && y <= KuroRig.gamepadHitBottom {
+                return "keyboard"
+            }
+        }
+        return "none"
     }
 
     static func canSplitLayers(physics: CatPhysics, skin: SkinSpec) -> Bool {
@@ -740,7 +796,7 @@ enum CatRenderer {
         let layout = 1 << (pad.layout-1)
         for shape in gamepadArtwork where shape.layouts & layout != 0 {
             if outline && shape.outline {
-                ctx.setStrokeColor(NSColor.white.cgColor)
+                ctx.setStrokeColor(blackOutlineColor.cgColor)
                 ctx.setLineJoin(.round)
                 ctx.setLineWidth(3.2)
                 ctx.addPath(shape.path)
@@ -935,7 +991,7 @@ enum CatRenderer {
         }
         func draw(_ range: ClosedRange<Int>, _ w: CGFloat, shadeFrom: Int? = nil) {
             if outlineOnly {
-                stroke(range,w+3.6,NSColor.white.cgColor)
+                stroke(range,w+3.6,blackOutlineColor.cgColor)
                 return
             }
             let shaded = shadeFrom.map { $0...range.upperBound }
@@ -1089,9 +1145,9 @@ enum CatRenderer {
                 if physics.hindFootActive.value > 0.03 {
                     drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, skin: skin, outlineOnly: true)
                 }
-                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true)
+                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true, headCenter: localHeadCenter)
             } else {
-                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true)
+                drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: true, headCenter: localHeadCenter)
             }
         }
 
@@ -1162,6 +1218,11 @@ enum CatRenderer {
         // 8b. Face & head-top stickers cleanly above eyes, ears & features
         if !skin.decorations.isEmpty {
             drawDecorations(in: ctx, seatX: seatX, seatY: seatY, head: localHeadCenter, physics: physics, skin: skin, anchors: [.face, .headTop])
+        }
+
+        // 8c. Unified 2-forepaw overlay pass when privacy-cover / shy-peek plugin pose is active
+        if physics.pluginFrontPawCoverProgress > 0.001 && !holdingGamepad {
+            drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, skin: skin, outlineOnly: false, headCenter: localHeadCenter, overlayPass: true)
         }
 
         // 8c. Auto-worn 2.5D headphones & floating music notes when listening to music/media
@@ -1416,6 +1477,128 @@ enum CatRenderer {
         NSGraphicsContext.restoreGraphicsState()
 
         ctx.restoreGState()
+    }
+
+    private struct DropHoverBadgeCacheEntry {
+        let image: CGImage
+        let size: CGSize
+    }
+    private static var dropHoverBadgeCache: [String: DropHoverBadgeCacheEntry] = [:]
+    private static let dropHoverBoxPath: CGPath = CGPath(
+        roundedRect: CGRect(x: 10, y: 10, width: 340, height: 300),
+        cornerWidth: 24, cornerHeight: 24, transform: nil
+    )
+
+    private static func dropHoverBadgeEntry(label: String, accentR: CGFloat, accentG: CGFloat, accentB: CGFloat, styleTag: String) -> DropHoverBadgeCacheEntry? {
+        let key = "\(styleTag)|\(label)"
+        if let hit = dropHoverBadgeCache[key] { return hit }
+        if dropHoverBadgeCache.count >= 16 { dropHoverBadgeCache.removeAll(keepingCapacity: true) }
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let nsLabel = NSAttributedString(string: label, attributes: attrs)
+        let textSize = nsLabel.size()
+        let pillW = ceil(min(324.0, max(96.0, textSize.width + 24.0)))
+        let pillH = ceil(max(22.0, textSize.height + 8.0))
+        let pad: CGFloat = 2.0
+        let logW = pillW + pad * 2.0
+        let logH = pillH + pad * 2.0
+        let scale: CGFloat = 2.0
+        let pxW = max(1, Int(ceil(logW * scale)))
+        let pxH = max(1, Int(ceil(logH * scale)))
+
+        guard let bctx = CGContext(
+            data: nil, width: pxW, height: pxH,
+            bitsPerComponent: 8, bytesPerRow: pxW * 4,
+            space: rgbColorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        bctx.translateBy(x: 0, y: CGFloat(pxH))
+        bctx.scaleBy(x: scale, y: -scale)
+
+        let pill = CGRect(x: pad, y: pad, width: pillW, height: pillH)
+        let pillPath = CGPath(roundedRect: pill, cornerWidth: pillH * 0.5, cornerHeight: pillH * 0.5, transform: nil)
+
+        bctx.setFillColor(NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.15, alpha: 0.88).cgColor)
+        bctx.addPath(pillPath)
+        bctx.fillPath()
+        bctx.setStrokeColor(NSColor(calibratedRed: accentR, green: accentG, blue: accentB, alpha: 0.85).cgColor)
+        bctx.setLineWidth(1.2)
+        bctx.addPath(pillPath)
+        bctx.strokePath()
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bctx, flipped: true)
+        nsLabel.draw(at: CGPoint(x: pill.midX - textSize.width * 0.5, y: pill.midY - textSize.height * 0.5))
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let img = bctx.makeImage() else { return nil }
+        let entry = DropHoverBadgeCacheEntry(image: img, size: CGSize(width: logW, height: logH))
+        dropHoverBadgeCache[key] = entry
+        return entry
+    }
+
+    static func drawDropHoverOverlay(ctx: CGContext, active: Bool, kindTag: String, fileCount: Int, hasSupportedAsset: Bool = true, phase: CGFloat = 0) {
+        guard active else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+
+        let isAccessory = (kindTag == "accessory")
+        let isUnsupported = (kindTag == "unsupported" && !hasSupportedAsset)
+        let accentR: CGFloat = isUnsupported ? 0.58 : (isAccessory ? 0.08 : 0.96)
+        let accentG: CGFloat = isUnsupported ? 0.64 : (isAccessory ? 0.72 : 0.62)
+        let accentB: CGFloat = isUnsupported ? 0.72 : (isAccessory ? 0.65 : 0.04)
+        let styleTag = isUnsupported ? "u" : (isAccessory ? "a" : "s")
+
+        // Soft perimeter glow rim (crisp cat center + ~0.30 ms/frame on 2x Retina)
+        ctx.setStrokeColor(red: accentR, green: accentG, blue: accentB, alpha: isUnsupported ? 0.09 : 0.12)
+        ctx.setLineWidth(8.0)
+        ctx.addPath(dropHoverBoxPath)
+        ctx.strokePath()
+
+        // Rounded dashed highlight border
+        ctx.setStrokeColor(red: accentR, green: accentG, blue: accentB, alpha: isUnsupported ? 0.72 : 0.90)
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        ctx.setLineDash(phase: phase, lengths: [8, 6])
+        ctx.addPath(dropHoverBoxPath)
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+
+        // Compact centered bottom pill badge (pre-baked 2x CGImage cache)
+        var label: String
+        switch kindTag {
+        case "plugin":
+            label = L("松手安装插件", "Drop to install plugin", "Отпустите для установки плагина")
+        case "skin":
+            label = L("松手更换猫咪皮肤", "Drop to apply cat skin", "Отпустите для смены скина")
+        case "keyboard":
+            label = L("松手更换键盘皮肤", "Drop to apply keyboard", "Отпустите для смены клавиатуры")
+        case "accessory":
+            label = L("配饰拖放即将支持", "Accessory drop coming soon", "Аксессуары скоро появятся")
+        case "unsupported":
+            label = hasSupportedAsset
+                ? L("松手导入文件", "Drop to import", "Отпустите для импорта")
+                : L("不支持的文件格式", "Unsupported file type", "Неподдерживаемый формат")
+        default:
+            label = L("松手导入文件", "Drop to import", "Отпустите для импорта")
+        }
+        if fileCount > 1 && !isUnsupported {
+            label += " ×\(fileCount)"
+        }
+
+        if let badge = dropHoverBadgeEntry(label: label, accentR: accentR, accentG: accentG, accentB: accentB, styleTag: styleTag) {
+            let drawRect = CGRect(
+                x: 180.0 - badge.size.width * 0.5,
+                y: 296.0 - badge.size.height,
+                width: badge.size.width,
+                height: badge.size.height
+            )
+            drawFlippedImage(in: ctx, badge.image, rect: drawRect)
+        }
     }
 
     static func headPosition(_ physics: CatPhysics, coat: CatCoatTheme) -> CGPoint {
@@ -2633,12 +2816,22 @@ enum CatRenderer {
         let image: CGImage
         let bounds: CGRect
     }
+    private struct BodyBakedKey: Hashable {
+        let skinId: String
+        let srgb: Bool
+        let regionCount: Int
+        let markCount: Int
+        let rasterScale: CGFloat
+        let artHash: UInt64
+    }
     private static var headMarksBakedCache: [HeadBakedKey: BakedTexture] = [:]
+    private static var bodyArtBakedCache: [BodyBakedKey: BakedTexture] = [:]
 
     static func purgeVolatileCaches() {
         marqueeCycleCache = nil
         marqueeGradientCache.removeAll(keepingCapacity: false)
         headMarksBakedCache.removeAll(keepingCapacity: false)
+        bodyArtBakedCache.removeAll(keepingCapacity: false)
         partHeadDomeCache.removeAll(keepingCapacity: false)
         partHeadDomeOrder.removeAll(keepingCapacity: false)
     }
@@ -3079,6 +3272,86 @@ enum CatRenderer {
         guard let img = bctx.makeImage() else { return nil }
         let entry = BakedTexture(image: img, bounds: bounds)
         headMarksBakedCache[key] = entry
+        return entry
+    }
+
+    private static func bodyArtHash(_ skin: SkinSpec) -> UInt64 {
+        var h: UInt64 = 14695981039346656037
+        func mix(_ v: UInt64) { h ^= v; h = h &* 1099511628211 }
+        for r in skin.regions where r.space == .body {
+            mix(UInt64(bitPattern: Int64((r.fill.r * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((r.fill.g * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((r.fill.b * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((r.fill.a * 255).rounded())))
+            mix(UInt64(r.flat.count))
+            if let first = r.flat.first { mix(UInt64(bitPattern: Int64((first.x * 10).rounded()))); mix(UInt64(bitPattern: Int64((first.y * 10).rounded()))) }
+            if let last = r.flat.last { mix(UInt64(bitPattern: Int64((last.x * 10).rounded()))); mix(UInt64(bitPattern: Int64((last.y * 10).rounded()))) }
+        }
+        for m in skin.marks where m.space == .body {
+            mix(m.stroke ? 1 : 0)
+            mix(UInt64(bitPattern: Int64((m.width * 10).rounded())))
+            mix(UInt64(bitPattern: Int64((m.color.r * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((m.color.g * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((m.color.b * 255).rounded())))
+            mix(UInt64(bitPattern: Int64((m.color.a * 255).rounded())))
+            mix(UInt64(m.points.count))
+            if let first = m.points.first { mix(UInt64(bitPattern: Int64((first.x * 10).rounded()))); mix(UInt64(bitPattern: Int64((first.y * 10).rounded()))) }
+            if let last = m.points.last { mix(UInt64(bitPattern: Int64((last.x * 10).rounded()))); mix(UInt64(bitPattern: Int64((last.y * 10).rounded()))) }
+        }
+        return h
+    }
+
+    private static func cachedBodyBakedArt(skin: SkinSpec, rasterScale: CGFloat, srgb: Bool) -> BakedTexture? {
+        let qScale = max(1.0, min(3.0, (rasterScale * 2.0).rounded() / 2.0))
+        let key = BodyBakedKey(
+            skinId: skin.id, srgb: srgb,
+            regionCount: skin.regions.count, markCount: skin.marks.count,
+            rasterScale: qScale, artHash: bodyArtHash(skin)
+        )
+        if let hit = bodyArtBakedCache[key] { return hit }
+        if bodyArtBakedCache.count >= 16 {
+            bodyArtBakedCache.removeAll(keepingCapacity: true)
+        }
+        let bounds = CGRect(x: -140, y: -140, width: 280, height: 280)
+        let pxW = max(1, Int((bounds.width * qScale).rounded()))
+        let pxH = max(1, Int((bounds.height * qScale).rounded()))
+        let bpr = pxW * 4
+        let cs = srgb ? srgbColorSpace : rgbColorSpace
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+        var rgba = [UInt8](repeating: 0, count: pxH * bpr)
+        let ok: Bool = rgba.withUnsafeMutableBytes { buf in
+            guard let ptr = buf.baseAddress,
+                  let bctx = CGContext(data: ptr, width: pxW, height: pxH, bitsPerComponent: 8,
+                                       bytesPerRow: bpr, space: cs, bitmapInfo: bitmapInfo.rawValue) else {
+                return false
+            }
+            bctx.setAllowsAntialiasing(true)
+            bctx.setShouldAntialias(true)
+            bctx.translateBy(x: 0, y: CGFloat(pxH))
+            bctx.scaleBy(x: CGFloat(pxW) / bounds.width, y: -CGFloat(pxH) / bounds.height)
+            bctx.translateBy(x: -bounds.minX, y: -bounds.minY)
+            for region in skin.regions where region.space == .body {
+                drawRegion(in: bctx, region, srgb: srgb, map: { $0 })
+            }
+            for mark in skin.marks where mark.space == .body {
+                drawMark(in: bctx, mark, srgb: srgb, map: { $0 })
+            }
+            return true
+        }
+        guard ok else { return nil }
+        SkinPartTexture.bleedBodyNeckPixels(
+            &rgba, width: pxW, height: pxH,
+            x0: bounds.minX, y0: bounds.minY, x1: bounds.maxX, y1: bounds.maxY,
+            bgraOrder: false, bodyWidthScale: 1.0
+        )
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let img = CGImage(width: pxW, height: pxH, bitsPerComponent: 8, bitsPerPixel: 32,
+                                bytesPerRow: bpr, space: cs, bitmapInfo: bitmapInfo,
+                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
+            return nil
+        }
+        let entry = BakedTexture(image: img, bounds: bounds)
+        bodyArtBakedCache[key] = entry
         return entry
     }
 
@@ -4344,11 +4617,29 @@ enum CatRenderer {
                 ? cachedHeadGeometry(skin: skin, yaw: yaw, pitch: pitch, tilt: hTilt, coverage: coverage)
                 : nil
 
+            let hasHeadLayer = hasHeadBody
+                || skin.partGradients["head"] != nil
+                || headTex != nil
+                || skin.regions.contains { $0.space == .head || $0.space == .skull }
+                || skin.marks.contains { $0.space == .head || $0.space == .skull }
+            let isCustomSkin = !skin.builtIn && !usesPatternedMuzzle(skin)
+            let overlapJawBody = isCustomSkin && hasHeadLayer
+            func clipJawBody(_ jawBodyPath: CGPath) {
+                if overlapJawBody {
+                    ctx.translateBy(x: 0, y: -1.5)
+                    ctx.addPath(jawBodyPath)
+                    ctx.clip()
+                    ctx.translateBy(x: 0, y: 1.5)
+                } else {
+                    ctx.addPath(jawBodyPath)
+                    ctx.clip()
+                }
+            }
+
             if let bodyGrad = skin.partGradients["body"], let jawBodyPath = headGeo?.jawBodyPath {
                 ctx.saveGState()
                 ctx.translateBy(x: headCenter.x, y: headCenter.y)
-                ctx.addPath(jawBodyPath)
-                ctx.clip()
+                clipJawBody(jawBodyPath)
                 ctx.translateBy(x: -headCenter.x, y: -headCenter.y)
                 drawClampedPartGradient(in: ctx, bodyGrad, start: CGPoint(x: seatX, y: seatY - 78), end: CGPoint(x: seatX, y: seatY + 16), srgb: srgb)
                 ctx.restoreGState()
@@ -4424,7 +4715,20 @@ enum CatRenderer {
 
             if let headGeo {
                 let needsBodyGeo = skin.regions.contains { $0.space == .body } || skin.marks.contains { $0.space == .body }
-                let bodyGeo: BodyGeometryEntry? = needsBodyGeo
+                var usedBakedBodyArt = false
+                if isCustomSkin, needsBodyGeo, let jawBodyPath = headGeo.jawBodyPath,
+                   let bakedBody = cachedBodyBakedArt(skin: skin, rasterScale: currentRasterScale(in: ctx).width, srgb: srgb) {
+                    ctx.saveGState()
+                    ctx.translateBy(x: headCenter.x, y: headCenter.y)
+                    clipJawBody(jawBodyPath)
+                    ctx.translateBy(x: seatX - headCenter.x, y: seatY - headCenter.y)
+                    ctx.rotate(by: bTilt)
+                    ctx.scaleBy(x: bw * sx, y: sy)
+                    drawFlippedImage(in: ctx, bakedBody.image, rect: bakedBody.bounds)
+                    ctx.restoreGState()
+                    usedBakedBodyArt = true
+                }
+                let bodyGeo: BodyGeometryEntry? = (needsBodyGeo && !usedBakedBodyArt)
                     ? cachedBodyGeometry(skin: skin, bodySquash: physics.bodySquash.value, lieIntensity: physics.lieIntensity.value, bodyTilt: bTilt)
                     : nil
 
@@ -4432,8 +4736,7 @@ enum CatRenderer {
                 if let bodyGeo, !bodyGeo.bodyRegions.isEmpty, let jawBodyPath = headGeo.jawBodyPath {
                     ctx.saveGState()
                     ctx.translateBy(x: headCenter.x, y: headCenter.y)
-                    ctx.addPath(jawBodyPath)
-                    ctx.clip()
+                    clipJawBody(jawBodyPath)
                     ctx.translateBy(x: seatX - headCenter.x, y: seatY - headCenter.y)
                     for item in bodyGeo.bodyRegions {
                         ctx.setFillColor(item.color)
@@ -4510,14 +4813,14 @@ enum CatRenderer {
                     let needsBrushRender = mark.stroke && (mark.brush != .round || mark.points.count <= 1)
                     switch mark.space {
                     case .body:
+                        if usedBakedBodyArt { break }
                         if let bodyGeo,
                            let jawBodyPath = headGeo.jawBodyPath,
                            let mPath = bodyGeo.markPaths[idx],
                            let mColor = bodyGeo.markColors[idx] {
                             ctx.saveGState()
                             ctx.translateBy(x: headCenter.x, y: headCenter.y)
-                            ctx.addPath(jawBodyPath)
-                            ctx.clip()
+                            clipJawBody(jawBodyPath)
                             ctx.translateBy(x: seatX - headCenter.x, y: seatY - headCenter.y)
                             if needsBrushRender {
                                 drawMark(in: ctx, mark, srgb: srgb, map: { bodyTx.mapRelative($0) })
@@ -4560,8 +4863,7 @@ enum CatRenderer {
                 if let bt = bodyTex, let jawBodyPath = headGeo.jawBodyPath {
                     ctx.saveGState()
                     ctx.translateBy(x: headCenter.x, y: headCenter.y)
-                    ctx.addPath(jawBodyPath)
-                    ctx.clip()
+                    clipJawBody(jawBodyPath)
                     ctx.translateBy(x: seatX - headCenter.x, y: seatY - headCenter.y)
                     ctx.rotate(by: bTilt)
                     ctx.scaleBy(x: bw * sx, y: sy)
@@ -5363,6 +5665,20 @@ enum CatRenderer {
             return
         }
 
+        // Mode 1c: Plugin privacy eye cover / shy peek (left eye closed while right eye peeks)
+        let fullPawCover = physics.pluginPrivacyStyle == 1 && physics.pluginFrontPawCoverProgress >= 0.72
+        let peekClosedLeft = physics.pluginPrivacyCover && physics.pluginPrivacyStyle == 2 && isLeft
+        if fullPawCover || peekClosedLeft {
+            ctx.setStrokeColor(closedLidColor)
+            ctx.setLineWidth(2.4)
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: -10.5, y: 0.8))
+            ctx.addQuadCurve(to: CGPoint(x: 10.5, y: 0.8), control: CGPoint(x: 0, y: 4.8))
+            ctx.strokePath()
+            ctx.restoreGState()
+            return
+        }
+
         // Mode 2: Blissful half-squint glowing lime slits (petting back/body!)
         if physics.isBlissfulSquint {
             ctx.setFillColor(eyeColor.cgColor)
@@ -5604,6 +5920,82 @@ enum CatRenderer {
 
     // MARK: - Front Paws (Idle Sitting & Dynamic Reaching with Signature Outlines / Colour-point Socks)
 
+    private static func drawRaisedForearmOutline(
+        in ctx: CGContext,
+        start: CGPoint,
+        control: CGPoint,
+        end: CGPoint,
+        startW: CGFloat,
+        endW: CGFloat,
+        isLeft: Bool,
+        skin: SkinSpec,
+        coverT: CGFloat,
+        headScale: CGFloat
+    ) {
+        let steps = 16
+        var leftEdge: [CGPoint] = []
+        var rightEdge: [CGPoint] = []
+        leftEdge.reserveCapacity(steps + 1)
+        rightEdge.reserveCapacity(steps + 1)
+        for i in 0...steps {
+            let u = CGFloat(i) / CGFloat(steps)
+            let p = quadPoint(start, control, end, t: u)
+            let tan = quadTangent(start, control, end, t: u)
+            let len = max(0.001, hypot(tan.x, tan.y))
+            let nx = -tan.y / len
+            let ny = tan.x / len
+            let hw = (startW + (endW - startW) * u) * 0.5
+            leftEdge.append(CGPoint(x: p.x + nx * hw, y: p.y + ny * hw))
+            rightEdge.append(CGPoint(x: p.x - nx * hw, y: p.y - ny * hw))
+        }
+        let pawRx = endW * 0.56
+        let pawRy = pawRx * 0.86
+        let hs = max(0.5, headScale)
+        let blackRim = isClassicBlackRim(skin)
+        let edgeColor: CGColor = blackRim
+            ? NSColor(calibratedWhite: 1.0, alpha: 0.72).cgColor
+            : (skin.colorpoint && skin.palette.points != nil
+                ? sc(skin.palette.crease, 0.86, skin).cgColor
+                : sc(skin.palette.crease, 0.94, skin).cgColor)
+        ctx.saveGState()
+        ctx.setStrokeColor(edgeColor)
+        ctx.setLineWidth(1.45)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        let path = CGMutablePath()
+        path.move(to: leftEdge[2])
+        for i in 3..<leftEdge.count { path.addLine(to: leftEdge[i]) }
+        path.move(to: rightEdge[3])
+        for i in 4..<rightEdge.count { path.addLine(to: rightEdge[i]) }
+        ctx.addPath(path)
+        ctx.strokePath()
+
+        let startAng: CGFloat = isLeft ? -.pi * 0.92 : -.pi * 0.78
+        let endAng: CGFloat = isLeft ? .pi * 0.22 : .pi * 0.08
+        ctx.saveGState()
+        ctx.translateBy(x: end.x, y: end.y)
+        ctx.scaleBy(x: 1.0, y: pawRy / max(0.001, pawRx))
+        ctx.addArc(center: .zero, radius: pawRx, startAngle: startAng, endAngle: endAng, clockwise: false)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        if coverT > 0.45 {
+            let toeAlpha = max(0, min(1, (coverT - 0.45) / 0.55))
+            ctx.setStrokeColor(blackRim
+                ? NSColor(calibratedWhite: 1.0, alpha: 0.56 * toeAlpha).cgColor
+                : sc(skin.palette.crease, 0.76 * toeAlpha, skin).cgColor)
+            ctx.setLineWidth(1.25)
+            let sgn: CGFloat = isLeft ? -1.0 : 1.0
+            ctx.move(to: CGPoint(x: end.x - 3.6 * hs, y: end.y - 6.8 * hs))
+            ctx.addLine(to: CGPoint(x: end.x - 2.8 * hs - sgn * 0.6, y: end.y - 2.0 * hs))
+            ctx.move(to: CGPoint(x: end.x + 3.4 * hs, y: end.y - 6.6 * hs))
+            ctx.addLine(to: CGPoint(x: end.x + 2.6 * hs - sgn * 0.6, y: end.y - 1.8 * hs))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
     private static func drawFrontPaws(
         in ctx: CGContext,
         seatX: CGFloat,
@@ -5611,7 +6003,9 @@ enum CatRenderer {
         breath: CGFloat,
         physics: CatPhysics,
         skin: SkinSpec,
-        outlineOnly: Bool = false
+        outlineOnly: Bool = false,
+        headCenter: CGPoint? = nil,
+        overlayPass: Bool = false
     ) {
         // tabletNib is already spring-smoothed: use the same geometric contact for pen and paw,
         // avoiding a second spring lag that would let the barrel slip out of the fingers.
@@ -5658,8 +6052,52 @@ enum CatRenderer {
         let idleBotX: CGFloat = bd.idleBotX * bw * armSp - lieS * 4.5
         let idleBotY: CGFloat = max(max(leftIdleTop.y, rightIdleTop.y) + 14.0, (seatY + 12.0 + (armLen - 1.0) * 16.0) + lieS * 12.0)
         let idleAlpha: CGFloat = 1.0 - smoothstep(0.48, 0.78, lieS)
-
         let elbowFlare = (armLen - 1.0) * 18.0
+
+        // Unified 2-forepaw solver for plugin privacy-cover / shy-peek (never 4 paws!)
+        let coverP = max(0, min(1, physics.pluginFrontPawCoverProgress))
+        if coverP > 0.001 && !gamepad {
+            if !outlineOnly && !overlayPass { return }
+            let t = coverP * coverP * (3.0 - 2.0 * coverP)
+            let hs = skin.shape.headScale
+            let hc = headCenter ?? CGPoint(
+                x: seatX + physics.bodyTilt.value * 36.0 + physics.headYaw.value * KuroRig.headShiftPerYaw - lieS * 4.0,
+                y: headBottom
+            )
+            let yawRad = physics.headYaw.value * KuroRig.yawPerUnit
+            let pitchRad = physics.headPitch.value * KuroRig.pitchPerUnit
+            let headCos = cos(physics.headTilt.value)
+            let headSin = sin(physics.headTilt.value)
+            func toHeadWorld(_ hx: CGFloat, _ hy: CGFloat, _ hz: CGFloat) -> CGPoint {
+                let p = projectHead3D(x: hx, y: hy, z: hz, yawRad: yawRad, pitchRad: pitchRad).pt
+                let sxH = p.x * hs
+                let syH = p.y * hs
+                return CGPoint(x: hc.x + sxH * headCos - syH * headSin,
+                               y: hc.y + sxH * headSin + syH * headCos)
+            }
+            let isPeek = (physics.pluginPrivacyStyle == 2)
+            let lEyeGoal = toHeadWorld(-16.8, -1.8, 27.5)
+            let rEyeGoal = isPeek ? toHeadWorld(21.5, 16.5, 27.5) : toHeadWorld(16.8, -1.8, 27.5)
+            let lStart = CGPoint(x: seatX - idleBotX, y: idleBotY)
+            let rStart = CGPoint(x: seatX + idleBotX, y: idleBotY)
+            let arc = sin(t * .pi) * 13.5
+            let lCur = CGPoint(x: lStart.x + (lEyeGoal.x - lStart.x) * t - arc, y: lStart.y + (lEyeGoal.y - lStart.y) * t)
+            let rCur = CGPoint(x: rStart.x + (rEyeGoal.x - rStart.x) * t + arc, y: rStart.y + (rEyeGoal.y - rStart.y) * t)
+            let lMid = CGPoint(x: (leftShoulder.x + lCur.x) * 0.5 - (11.0 + 7.0 * t) - elbowFlare * 0.45,
+                               y: (leftShoulder.y + lCur.y) * 0.5 + 8.0 * t)
+            let rMid = CGPoint(x: (rightShoulder.x + rCur.x) * 0.5 + (11.0 + 7.0 * t) + elbowFlare * 0.45,
+                               y: (rightShoulder.y + rCur.y) * 0.5 + 8.0 * t)
+            let targetCoverW = max(bd.limbEndW * 1.76, 25.2 * hs)
+            let endW = bd.limbEndW + (targetCoverW - bd.limbEndW) * t
+            drawLimb(in: ctx, start: leftShoulder, control: lMid, end: lCur, startWidth: bd.limbStartW, endWidth: endW, outlineOnLeftSide: false, outlineAlpha: 0.86, skin: skin, frontPaw: true, outlineOnly: outlineOnly)
+            drawLimb(in: ctx, start: rightShoulder, control: rMid, end: rCur, startWidth: bd.limbStartW, endWidth: endW, outlineOnLeftSide: true, outlineAlpha: 0.86, skin: skin, frontPaw: true, outlineOnly: outlineOnly)
+            if !outlineOnly {
+                drawRaisedForearmOutline(in: ctx, start: leftShoulder, control: lMid, end: lCur, startW: bd.limbStartW, endW: endW, isLeft: true, skin: skin, coverT: t, headScale: hs)
+                drawRaisedForearmOutline(in: ctx, start: rightShoulder, control: rMid, end: rCur, startW: bd.limbStartW, endW: endW, isLeft: false, skin: skin, coverT: t, headScale: hs)
+            }
+            return
+        }
+        if overlayPass { return }
         // Left arm
         if gamepad ? physics.gamepad.leftLift < 0.055 : (lDist < 6.0 && !physics.leftPawOnMouse && !physics.leftPawTyping) {
             if idleAlpha > 0.01 {
@@ -5869,7 +6307,7 @@ enum CatRenderer {
                 ctx.fillPath()
             }
         }
-        let lineColor = isClassicBlackRim(skin) ? blackOutlineColor.withAlphaComponent(0.75) : sc(pal.crease, skin)
+        let lineColor = isClassicBlackRim(skin) ? classicBlackCreaseColor : sc(pal.crease, skin)
         ctx.setStrokeColor(lineColor.cgColor)
         ctx.setLineWidth(1.45)
         ctx.setLineCap(.round)
@@ -5990,7 +6428,7 @@ enum CatRenderer {
             ctx.setBlendMode(.sourceIn)
             let cuffCols = [sc(pawColor, 0.0, skin).cgColor, sc(pawColor, skin).cgColor] as CFArray
             if let cuffGrad = CGGradient(colorsSpace: cs, colors: cuffCols, locations: [loc0, loc1]) {
-                ctx.drawLinearGradient(cuffGrad, start: start, end: end, options: [.drawsAfterEndLocation])
+                ctx.drawLinearGradient(cuffGrad, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
             ctx.endTransparencyLayer()
             ctx.restoreGState()
@@ -6042,13 +6480,17 @@ enum CatRenderer {
             }
 
             if let lt = limbTex {
-                let u = CGMutablePath()
-                u.addPath(limbPath)
-                u.addEllipse(in: pawRect)
                 ctx.saveGState()
-                ctx.addPath(u)
-                ctx.clip()
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
                 drawLimbPartTexture(in: ctx, tex: lt, start: start, control: control, end: end, startWidth: startWidth, endWidth: endWidth, sideSign: sideSign)
+                ctx.setBlendMode(.destinationIn)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.addPath(limbPath)
+                ctx.fillPath()
+                ctx.fillEllipse(in: pawRect)
+                ctx.endTransparencyLayer()
+                ctx.endTransparencyLayer()
                 ctx.restoreGState()
             }
 
@@ -6066,19 +6508,23 @@ enum CatRenderer {
         } else {
             let limbBaseCol = frontPaw ? pal.legs : (pal.hindLeg ?? pal.legs)
             let limbGrad = skin.partGradients[limbSpace.rawValue]
+            let hasCustomLimbArt = limbTex != nil || skin.hasPartArt(limbSpace)
+            let fadeShoulder = hasCustomLimbArt || (frontPaw && pal.belly != nil && pal.belly != limbBaseCol)
             ctx.setFillColor(sc(limbBaseCol, skin).cgColor)
             ctx.addPath(limbPath)
             if let limbGrad {
                 ctx.saveGState(); ctx.clip()
                 drawClampedPartGradient(in: ctx, limbGrad, start: start, end: end, srgb: srgb)
                 ctx.restoreGState()
-            } else if frontPaw, let chest = pal.belly, chest != limbBaseCol {
-                // White chest fading into the leg colour along the first 30% of the arm.
+            } else if fadeShoulder {
+                // Fade in transparently from t = 0 so the shoulder cap (t < 0) melts into the painted torso
+                // without stamping an opaque base/belly cap over custom dark coats or arm art.
                 ctx.saveGState(); ctx.clip()
-                let colors = [sc(chest, skin).cgColor, sc(limbBaseCol, skin).cgColor] as CFArray
-                if let gradient = CGGradient(colorsSpace: cs, colors: colors, locations: [0, 0.30]) {
+                let fadeEnd: CGFloat = hasCustomLimbArt ? 0.16 : 0.22
+                let colors = [sc(limbBaseCol, 0.0, skin).cgColor, sc(limbBaseCol, skin).cgColor] as CFArray
+                if let gradient = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, fadeEnd]) {
                     ctx.drawLinearGradient(gradient, start: start, end: end,
-                                           options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                                           options: [.drawsAfterEndLocation])
                 }
                 ctx.restoreGState()
             } else { ctx.fillPath() }
@@ -6103,13 +6549,17 @@ enum CatRenderer {
             if let lt = limbTex {
                 ctx.setFillColor(sc(limbPawCol, skin).cgColor)
                 ctx.fillEllipse(in: pawRect)
-                let u = CGMutablePath()
-                u.addPath(limbPath)
-                u.addEllipse(in: pawRect)
                 ctx.saveGState()
-                ctx.addPath(u)
-                ctx.clip()
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
                 drawLimbPartTexture(in: ctx, tex: lt, start: start, control: control, end: end, startWidth: startWidth, endWidth: endWidth, sideSign: sideSign)
+                ctx.setBlendMode(.destinationIn)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.addPath(limbPath)
+                ctx.fillPath()
+                ctx.fillEllipse(in: pawRect)
+                ctx.endTransparencyLayer()
+                ctx.endTransparencyLayer()
                 ctx.restoreGState()
             } else if let limbGrad {
                 ctx.setFillColor(sc(limbGrad.to, skin).cgColor)
@@ -6840,7 +7290,7 @@ enum CatRenderer {
             // Smoothly lift out of her resting seat instead of snapping into place!
             ctx.saveGState()
             ctx.translateBy(x: (1.0 - scruffS) * 40.0 * (1.0 - loafS), y: (1.0 - scruffS) * 30.0)
-            drawVideo1DragCatInCanvas(in: ctx, physics: physics, skin: skin, eyeTheme: eyeTheme, lift: scruff)
+            drawVideo1DragCatInCanvas(in: ctx, physics: physics, skin: skin, lift: scruff)
             ctx.restoreGState()
             return
         }
@@ -6897,12 +7347,11 @@ enum CatRenderer {
         ctx.restoreGState()
     }
 
-    /// Maps Universal Video 1 Drag (1000x750) cleanly into 360x320 canvas for ALL cat skins.
+    /// Maps Douni Video 1 Drag (1000x750) cleanly into 360x320 canvas.
     private static func drawVideo1DragCatInCanvas(
         in ctx: CGContext,
         physics: CatPhysics,
         skin: SkinSpec,
-        eyeTheme: EyeColorTheme,
         lift: CGFloat
     ) {
         let liftS = smoothstep(0.0, 1.0, lift)
@@ -6927,7 +7376,7 @@ enum CatRenderer {
         let ty: CGFloat = 68.0 - liftS * 22.0 + physics.scruffSwingY.value * 8.0 + sin(physics.time * 3.8) * 2.5 * (1.0 - startleTarget)
         ctx.translateBy(x: tx, y: ty)
         ctx.scaleBy(x: scale, y: scale)
-        drawVideo1DragInSpace(in: ctx, physics: physics, skin: skin, eyeTheme: eyeTheme, startle: startleTarget, swing: swing)
+        drawVideo1DragInSpace(in: ctx, physics: physics, skin: skin, startle: startleTarget, swing: swing)
         ctx.restoreGState()
     }
 
@@ -7177,27 +7626,16 @@ enum CatRenderer {
         in ctx: CGContext,
         physics: CatPhysics,
         skin: SkinSpec,
-        eyeTheme: EyeColorTheme,
         startle: CGFloat,
         swing: CGFloat
     ) {
         let s = max(0, min(1, startle))
-        let isDouni = (skin.renderStyle == .douni)
-        let isBlackRim = isClassicBlackRim(skin)
-
-        let bodyColor = isDouni ? douniCreamColor : skin.palette.body.ns
-        let earOuterColor = isDouni ? douniTaupeColor : skin.palette.earOuter.ns
-        let earInnerColor: NSColor? = isDouni ? nil : skin.palette.earInner?.ns
-        let pointColor = isDouni ? douniTaupeColor : (skin.palette.points ?? skin.palette.earOuter).ns
-        let legColor: NSColor = isDouni ? douniTaupeColor : skin.palette.paws.ns
-        let tailColor: NSColor = isDouni ? douniTaupeColor : skin.palette.tail.ns
-        let inkColor: NSColor = isDouni
-            ? (skin.palette.outline?.ns ?? douniInkColor)
-            : (isBlackRim ? NSColor(calibratedWhite: 0.04, alpha: 1.0)
-               : (skin.colorpoint ? NSColor(calibratedRed: 0.27, green: 0.21, blue: 0.17, alpha: 1.0)
-                  : (skin.palette.outline?.ns ?? NSColor(calibratedRed: 0.16, green: 0.14, blue: 0.12, alpha: 1.0))))
-        let toeInkColor: NSColor = isBlackRim ? NSColor(calibratedWhite: 0.85, alpha: 0.34) : inkColor
-        let lw: CGFloat = isDouni ? 13.5 : (isBlackRim ? 7.5 : 10.2)
+        let bodyColor = douniCreamColor
+        let pointColor = douniTaupeColor
+        let legColor = douniTaupeColor
+        let tailColor = douniTaupeColor
+        let inkColor: NSColor = skin.palette.outline?.ns ?? douniInkColor
+        let lw: CGFloat = 13.5
         let whiteRimW: CGFloat = lw + 11.0
 
         // Interpolated head coordinates: v1_06 (s=0) <-> v1_05 (s=1)
@@ -7209,7 +7647,6 @@ enum CatRenderer {
         let earShiftX = headCX - 380   // v1_06: +20, v1_05: 0
         let earTipY = headTopY - 164   // Full unclipped tall ears! (matches v1_05 exact ear height 164!)
 
-        // Build key paths once so Classic Black can cleanly stroke a unified outer white rim first
         let headPath = v1UnifiedHeadWithEarsPath(headCX: headCX, headCY: headCY, headRX: headRX, headRY: headRY, earTipY: earTipY, shiftX: earShiftX)
         let backPath = v1DragBackPath(startle: s)
         let (tailFill, tailStroke) = v1DragTailPaths(startle: s, swing: swing)
@@ -7222,7 +7659,7 @@ enum CatRenderer {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
 
-        // Pass 0 (ALL skins, when whiteOutline is enabled): crisp sticker-style outer white silhouette rim
+        // Pass 0 (when whiteOutline is enabled): crisp sticker-style outer white silhouette rim
         if CatSettings.shared.whiteOutline {
             ctx.setStrokeColor(blackOutlineColor.cgColor)
             ctx.setLineWidth(whiteRimW)
@@ -7241,13 +7678,11 @@ enum CatRenderer {
             ctx.setFillColor(tailColor.cgColor)
             ctx.addPath(tailFill)
             ctx.fillPath()
-            if isDouni || skin.colorpoint {
-                ctx.saveGState()
-                ctx.addPath(tailFill)
-                ctx.clip()
-                drawVerticalFurGradient(in: ctx, topY: 225, botY: 325, topColor: bodyColor, botColor: tailColor)
-                ctx.restoreGState()
-            }
+            ctx.saveGState()
+            ctx.addPath(tailFill)
+            ctx.clip()
+            drawVerticalFurGradient(in: ctx, topY: 225, botY: 325, topColor: bodyColor, botColor: tailColor)
+            ctx.restoreGState()
             ctx.setStrokeColor(inkColor.cgColor)
             ctx.setLineWidth(lw)
             ctx.addPath(tailStroke)
@@ -7262,20 +7697,13 @@ enum CatRenderer {
             : []
         drawV1Limb(in: ctx, fillPath: backLeftFill, strokePath: backLeftStroke, topColor: bodyColor, pawColor: legColor,
                    gradientTopY: lerp(404, 515, s), gradientBotY: lerp(440, 560, s),
-                   useGradient: isDouni || skin.colorpoint, ink: inkColor, toeInk: toeInkColor, lw: lw,
+                   useGradient: true, ink: inkColor, toeInk: inkColor, lw: lw,
                    toes: blToes)
 
         // 3. Arched back & torso dome
         ctx.setFillColor(bodyColor.cgColor)
         ctx.addPath(backPath)
         ctx.fillPath()
-        if !isDouni {
-            ctx.saveGState()
-            ctx.addPath(backPath)
-            ctx.clip()
-            drawV1SkinBackMarkings(in: ctx, skin: skin, startle: s)
-            ctx.restoreGState()
-        }
         ctx.setStrokeColor(inkColor.cgColor)
         ctx.setLineWidth(lw)
         ctx.addPath(backPath)
@@ -7291,7 +7719,7 @@ enum CatRenderer {
         }()
         drawV1Limb(in: ctx, fillPath: backRightFill, strokePath: backRightStroke, topColor: bodyColor, pawColor: legColor,
                    gradientTopY: lerp(330, 468, s), gradientBotY: lerp(405, 540, s),
-                   useGradient: isDouni || skin.colorpoint, ink: inkColor, toeInk: toeInkColor, lw: lw, toes: brToes)
+                   useGradient: true, ink: inkColor, toeInk: inkColor, lw: lw, toes: brToes)
 
         // 5. Front-left & Front-right dangling legs (open top seam merges cleanly into chest!)
         let flPivot = CGPoint(x: lerp(276, 198, s), y: lerp(352, 430, s))
@@ -7303,7 +7731,7 @@ enum CatRenderer {
         ]
         drawV1Limb(in: ctx, fillPath: frontLeftFill, strokePath: frontLeftStroke, topColor: bodyColor, pawColor: legColor,
                    gradientTopY: lerp(354, 432, s), gradientBotY: lerp(420, 498, s),
-                   useGradient: isDouni || skin.colorpoint, ink: inkColor, toeInk: toeInkColor, lw: lw, toes: flToes)
+                   useGradient: true, ink: inkColor, toeInk: inkColor, lw: lw, toes: flToes)
 
         let frPivot = CGPoint(x: lerp(514, 586, s), y: lerp(362, 442, s))
         let frToes: [(CGPoint, CGPoint)] = [
@@ -7314,69 +7742,40 @@ enum CatRenderer {
         ]
         drawV1Limb(in: ctx, fillPath: frontRightFill, strokePath: frontRightStroke, topColor: bodyColor, pawColor: legColor,
                    gradientTopY: lerp(366, 448, s), gradientBotY: lerp(436, 516, s),
-                   useGradient: isDouni || skin.colorpoint, ink: inkColor, toeInk: toeInkColor, lw: lw, toes: frToes)
+                   useGradient: true, ink: inkColor, toeInk: inkColor, lw: lw, toes: frToes)
 
-        // 6–7. Unified Seamless Head + Ears Silhouette (for Douni: ONE continuous unbroken head+ears outline!)
-        if isDouni {
-            drawV1UnifiedHeadAndEars(
-                in: ctx,
-                headCX: headCX,
-                headCY: headCY,
-                headRX: headRX,
-                headRY: headRY,
-                earTipY: earTipY,
-                shiftX: earShiftX,
-                cream: bodyColor,
-                taupe: pointColor,
-                ink: inkColor,
-                lw: lw,
-                muzzleCenter: CGPoint(x: headCX - 8, y: headCY + lerp(-12, 0, s)),
-                muzzleRX: 88,
-                muzzleRY: 78,
-                petBlushAlpha: 0
-            )
-        } else {
-            drawV1DouniEar(in: ctx, isLeft: true, baseY: headTopY + 8, tipY: earTipY, shiftX: earShiftX,
-                           fill: earOuterColor, ink: inkColor, lw: lw, drawTufts: false, innerFill: earInnerColor)
-            drawV1DouniEar(in: ctx, isLeft: false, baseY: headTopY + 8, tipY: earTipY, shiftX: earShiftX,
-                           fill: earOuterColor, ink: inkColor, lw: lw, drawTufts: false, innerFill: earInnerColor)
-            ctx.setFillColor(bodyColor.cgColor)
-            ctx.addPath(headPath)
-            ctx.fillPath()
-            ctx.saveGState()
-            ctx.addPath(headPath)
-            ctx.clip()
-            drawV1SkinHeadMarkings(in: ctx, skin: skin, headCX: headCX, headCY: headCY, headRX: headRX, headRY: headRY)
-            ctx.restoreGState()
-            ctx.setStrokeColor(inkColor.cgColor)
-            ctx.setLineWidth(lw)
-            ctx.addPath(headPath)
-            ctx.strokePath()
-        }
+        // 6–7. Unified Seamless Head + Ears Silhouette (ONE continuous unbroken head+ears outline!)
+        drawV1UnifiedHeadAndEars(
+            in: ctx,
+            headCX: headCX,
+            headCY: headCY,
+            headRX: headRX,
+            headRY: headRY,
+            earTipY: earTipY,
+            shiftX: earShiftX,
+            cream: bodyColor,
+            taupe: pointColor,
+            ink: inkColor,
+            lw: lw,
+            muzzleCenter: CGPoint(x: headCX - 8, y: headCY + lerp(-12, 0, s)),
+            muzzleRX: 88,
+            muzzleRY: 78,
+            petBlushAlpha: 0
+        )
 
         // 8. Huge Watery Anime Boba Eyes (v1_06 full wide open <-> v1_05 flat half-lidded!)
-        let irisColor: NSColor = isDouni
-            ? douniIceIris
-            : blendColor(skin.palette.iris?.ns ?? eyeTheme.primaryColor, .white, t: 0.28)
+        let irisColor = douniIceIris
         let leftEyeCenter  = CGPoint(x: lerp(273, 268, s), y: lerp(223, 324, s))
         let rightEyeCenter = CGPoint(x: lerp(510, 501, s), y: lerp(222, 324, s))
         let eyeRX: CGFloat = lerp(87, 89, s)
         let eyeRY: CGFloat = lerp(91, 84, s)
         drawV1WateryEye(in: ctx, center: leftEyeCenter, rx: eyeRX, ry: eyeRY, isLeft: true,
-                        iris: irisColor, ink: inkColor, lw: lw, startle: s, isBlackRim: isBlackRim)
+                        iris: irisColor, ink: inkColor, lw: lw, startle: s, isBlackRim: false)
         drawV1WateryEye(in: ctx, center: rightEyeCenter, rx: eyeRX + 2, ry: eyeRY, isLeft: false,
-                        iris: irisColor, ink: inkColor, lw: lw, startle: s, isBlackRim: isBlackRim)
-
-        // Optional cute tiny nose/mouth on patterned non-Douni cats (e.g. OrangeWhite / Calico / Shorthair)
-        if !isDouni && !isBlackRim && !skin.colorpoint {
-            let noseC = (skin.palette.nose?.ns ?? NSColor(calibratedRed: 0.90, green: 0.56, blue: 0.58, alpha: 0.92))
-            ctx.setFillColor(noseC.cgColor)
-            let ny = headCY + lerp(44, 52, s)
-            ctx.fillEllipse(in: CGRect(x: headCX - 14, y: ny - 9, width: 28, height: 18))
-        }
+                        iris: irisColor, ink: inkColor, lw: lw, startle: s, isBlackRim: false)
 
         // 9. Whiskers on upper-left (just like v1_05 & v1_06!)
-        ctx.setStrokeColor(isBlackRim ? NSColor(calibratedWhite: 0.92, alpha: 0.90).cgColor : inkColor.cgColor)
+        ctx.setStrokeColor(inkColor.cgColor)
         ctx.setLineWidth(lw * 0.92)
         if s < 0.5 {
             ctx.move(to: CGPoint(x: 84, y: 18)); ctx.addLine(to: CGPoint(x: 132, y: 92))
@@ -7529,45 +7928,6 @@ enum CatRenderer {
         drawV1EarTufts(in: ctx, isLeft: false, baseY: headTopY + 12, shiftX: shiftX, ink: ink, lw: lw)
     }
 
-    private static func v1EarOpenCGPath(isLeft: Bool, baseY: CGFloat, tipY: CGFloat, shiftX: CGFloat) -> CGPath {
-        let p = CGMutablePath()
-        if isLeft {
-            p.move(to: CGPoint(x: 171 + shiftX, y: baseY + 14))
-            p.addCurve(to: CGPoint(x: 278 + shiftX, y: tipY),
-                       control1: CGPoint(x: 204 + shiftX, y: lerp(baseY, tipY, 0.56)),
-                       control2: CGPoint(x: 242 + shiftX, y: tipY))
-            p.addCurve(to: CGPoint(x: 342 + shiftX, y: baseY + 4),
-                       control1: CGPoint(x: 318 + shiftX, y: tipY),
-                       control2: CGPoint(x: 338 + shiftX, y: lerp(baseY, tipY, 0.48)))
-        } else {
-            p.move(to: CGPoint(x: 398 + shiftX, y: baseY + 4))
-            p.addCurve(to: CGPoint(x: 455 + shiftX, y: tipY),
-                       control1: CGPoint(x: 402 + shiftX, y: lerp(baseY, tipY, 0.48)),
-                       control2: CGPoint(x: 420 + shiftX, y: tipY))
-            p.addCurve(to: CGPoint(x: 568 + shiftX, y: baseY + 14),
-                       control1: CGPoint(x: 496 + shiftX, y: tipY),
-                       control2: CGPoint(x: 536 + shiftX, y: lerp(baseY, tipY, 0.56)))
-        }
-        return p
-    }
-
-    private static func v1EarCGPath(isLeft: Bool, baseY: CGFloat, tipY: CGFloat, shiftX: CGFloat) -> CGPath {
-        let m = v1EarOpenCGPath(isLeft: isLeft, baseY: baseY, tipY: tipY, shiftX: shiftX).mutableCopy()!
-        m.closeSubpath()
-        return m
-    }
-
-    /// Soft vertical gradient covering ONLY the head-crown ink line right under each ear so taupe merges naturally into cream.
-    private static func drawV1EarBaseBlend(in ctx: CGContext, isLeft: Bool, baseY: CGFloat, shiftX: CGFloat, cream: NSColor, earFill: NSColor) {
-        let rect = isLeft
-            ? CGRect(x: 182 + shiftX, y: baseY - 14, width: 154, height: 28)
-            : CGRect(x: 403 + shiftX, y: baseY - 14, width: 155, height: 28)
-        ctx.saveGState()
-        ctx.clip(to: rect)
-        drawVerticalFurGradient(in: ctx, topY: baseY - 14, botY: baseY + 12, topColor: earFill, botColor: cream)
-        ctx.restoreGState()
-    }
-
     private static func drawV1EarTufts(in ctx: CGContext, isLeft: Bool, baseY: CGFloat, shiftX: CGFloat, ink: NSColor, lw: CGFloat) {
         ctx.saveGState()
         ctx.setStrokeColor(ink.cgColor)
@@ -7584,53 +7944,6 @@ enum CatRenderer {
         }
         ctx.strokePath()
         ctx.restoreGState()
-    }
-
-    private static func drawV1DouniEar(
-        in ctx: CGContext,
-        isLeft: Bool,
-        baseY: CGFloat,
-        tipY: CGFloat,
-        shiftX: CGFloat,
-        fill: NSColor,
-        ink: NSColor,
-        lw: CGFloat,
-        drawTufts: Bool,
-        innerFill: NSColor?
-    ) {
-        let path = v1EarCGPath(isLeft: isLeft, baseY: baseY, tipY: tipY, shiftX: shiftX)
-        ctx.setFillColor(fill.cgColor)
-        ctx.addPath(path)
-        ctx.fillPath()
-        if let inner = innerFill {
-            ctx.saveGState()
-            ctx.addPath(path)
-            ctx.clip()
-            let ip = CGMutablePath()
-            if isLeft {
-                ip.move(to: CGPoint(x: 212 + shiftX, y: baseY + 6))
-                ip.addQuadCurve(to: CGPoint(x: 274 + shiftX, y: tipY + 42), control: CGPoint(x: 234 + shiftX, y: lerp(baseY, tipY, 0.45)))
-                ip.addQuadCurve(to: CGPoint(x: 320 + shiftX, y: baseY + 6), control: CGPoint(x: 312 + shiftX, y: lerp(baseY, tipY, 0.40)))
-            } else {
-                ip.move(to: CGPoint(x: 420 + shiftX, y: baseY + 6))
-                ip.addQuadCurve(to: CGPoint(x: 458 + shiftX, y: tipY + 42), control: CGPoint(x: 428 + shiftX, y: lerp(baseY, tipY, 0.40)))
-                ip.addQuadCurve(to: CGPoint(x: 528 + shiftX, y: baseY + 6), control: CGPoint(x: 504 + shiftX, y: lerp(baseY, tipY, 0.45)))
-            }
-            ip.closeSubpath()
-            ctx.setFillColor(inner.cgColor)
-            ctx.addPath(ip)
-            ctx.fillPath()
-            ctx.restoreGState()
-        }
-        // Stroke only outer + inner sides (open at bottom so ear merges smoothly into skull!)
-        let openPath = v1EarOpenCGPath(isLeft: isLeft, baseY: baseY, tipY: tipY, shiftX: shiftX)
-        ctx.setStrokeColor(ink.cgColor)
-        ctx.setLineWidth(lw)
-        ctx.addPath(openPath)
-        ctx.strokePath()
-        if drawTufts {
-            drawV1EarTufts(in: ctx, isLeft: isLeft, baseY: baseY, shiftX: shiftX, ink: ink, lw: lw)
-        }
     }
 
     private static func drawSoftTaupePatch(in ctx: CGContext, center: CGPoint, rx: CGFloat, ry: CGFloat, color: NSColor, solidStop: CGFloat = 0.72) {
@@ -7868,95 +8181,6 @@ enum CatRenderer {
             ctx.addLine(to: CGPoint(x: center.x + halfSpan, y: lidY))
             ctx.strokePath()
             ctx.restoreGState()
-        }
-    }
-
-    /// Projects non-Douni skins' coat patches, Siamese masks, tuxedo bibs, and stripes onto the V1 oval head.
-    private static func drawV1SkinHeadMarkings(
-        in ctx: CGContext,
-        skin: SkinSpec,
-        headCX: CGFloat,
-        headCY: CGFloat,
-        headRX: CGFloat,
-        headRY: CGFloat
-    ) {
-        if skin.colorpoint {
-            let seal = sc(skin.palette.points ?? skin.palette.earOuter, skin)
-            drawSoftTaupePatch(in: ctx, center: CGPoint(x: headCX, y: headCY + 4), rx: headRX * 0.56, ry: headRY * 0.64, color: seal)
-            return
-        }
-        // Project head/skull bezier regions cleanly into V1 oval head coordinates (part space: roughly x in [-46..46], y in [-34..34])
-        let sx = headRX / 44.0
-        let sy = headRY / 33.0
-        for region in skin.regions where (region.space == .head || region.space == .skull) && region.flat.count >= 3 {
-            let p = CGMutablePath()
-            for (idx, pt) in region.flat.enumerated() {
-                let mapped = CGPoint(x: headCX + pt.x * sx, y: headCY + pt.y * sy)
-                if idx == 0 { p.move(to: mapped) } else { p.addLine(to: mapped) }
-            }
-            p.closeSubpath()
-            ctx.setFillColor(sc(region.fill, skin).cgColor)
-            ctx.addPath(p)
-            ctx.fillPath()
-        }
-        // Head markings (orange cap / calico patches / tabby stripes / white muzzle)
-        for mark in skin.marks where (mark.space == .head || mark.space == .skull) && mark.points.count >= 2 {
-            let p = CGMutablePath()
-            for (idx, pt) in mark.points.enumerated() {
-                let mapped = CGPoint(x: headCX + pt.x * sx, y: headCY + pt.y * sy)
-                if idx == 0 { p.move(to: mapped) } else { p.addLine(to: mapped) }
-            }
-            if mark.stroke {
-                ctx.setStrokeColor(sc(mark.color, skin).cgColor)
-                ctx.setLineWidth(max(4.0, mark.width * sy))
-                ctx.addPath(p)
-                ctx.strokePath()
-            } else {
-                p.closeSubpath()
-                ctx.setFillColor(sc(mark.color, skin).cgColor)
-                ctx.addPath(p)
-                ctx.fillPath()
-            }
-        }
-    }
-
-    private static func drawV1SkinBackMarkings(in ctx: CGContext, skin: SkinSpec, startle s: CGFloat) {
-        let bx: CGFloat = lerp(560, 590, s)
-        let by: CGFloat = lerp(220, 330, s)
-        let sx: CGFloat = 3.6
-        let sy: CGFloat = 2.6
-        for region in skin.regions where region.space == .body && region.flat.count >= 3 {
-            let p = CGMutablePath()
-            for (idx, pt) in region.flat.enumerated() {
-                let mapped = CGPoint(x: bx + pt.x * sx, y: by + (pt.y + 42) * sy)
-                if idx == 0 { p.move(to: mapped) } else { p.addLine(to: mapped) }
-            }
-            p.closeSubpath()
-            ctx.setFillColor(sc(region.fill, skin).cgColor)
-            ctx.addPath(p)
-            ctx.fillPath()
-        }
-        for mark in skin.marks where mark.space == .body && mark.points.count >= 2 {
-            let p = CGMutablePath()
-            for (idx, pt) in mark.points.enumerated() {
-                let mapped = CGPoint(x: bx + pt.x * sx, y: by + (pt.y + 42) * sy)
-                if idx == 0 { p.move(to: mapped) } else { p.addLine(to: mapped) }
-            }
-            if mark.stroke {
-                ctx.setStrokeColor(sc(mark.color, skin).cgColor)
-                ctx.setLineWidth(max(5.0, mark.width * sy))
-                ctx.addPath(p)
-                ctx.strokePath()
-            } else {
-                p.closeSubpath()
-                ctx.setFillColor(sc(mark.color, skin).cgColor)
-                ctx.addPath(p)
-                ctx.fillPath()
-            }
-        }
-        if let belly = skin.palette.belly {
-            ctx.setFillColor(sc(belly, 0.92, skin).cgColor)
-            ctx.fillEllipse(in: CGRect(x: bx - 170, y: by + lerp(110, 130, s), width: 290, height: 110))
         }
     }
 

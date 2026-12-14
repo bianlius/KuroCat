@@ -3,6 +3,7 @@
 #include <gdk/gdkx.h>
 #include <X11/Xatom.h>
 #include <X11/XKBlib.h>
+#include <X11/Xutil.h>
 #ifdef None
 #undef None
 #endif
@@ -12,6 +13,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits.h>
+#include <memory>
 #include <string>
 #include <thread>
 #include <atomic>
@@ -30,6 +32,9 @@
 #include "KeySoundPlayer.hpp"
 #include "PasswordFocus.hpp"
 #include "../../shared/MusicPlayers.hpp"
+#include "../../shared/PluginRuntime.hpp"
+#include "../../shared/AssetDrop.hpp"
+#include "PluginOverlay.hpp"
 
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -43,16 +48,16 @@
 #include <fcntl.h>
 #include <glib-unix.h>
 
-#define KUROCAT_VERSION_STR "1.7.3"
+#define KUROCAT_VERSION_STR "1.8.2"
 static constexpr const char* APP_VERSION = KUROCAT_VERSION_STR;
 // Other KuroCat builds scan installed binaries for this marker (see readBinaryVersion) to find the
 // newest copy WITHOUT executing it. Always derived from KUROCAT_VERSION_STR.
 __attribute__((used)) static const char kVersionMarker[] = "KUROCAT_VERSION=" KUROCAT_VERSION_STR;
 // Release page shown when an update cannot be installed automatically. The in-app updater only
 // installs a tarball whose SHA-256 matches the digest GitHub publishes for the release asset
-// (see shared/UpdateVerify.hpp); the WorkBuddy mirror is just a faster place to fetch the same bytes.
+// (see shared/UpdateVerify.hpp); the kurocat.cc mirror is just a faster place to fetch the same bytes.
 static constexpr const char* UPDATE_PAGE_URL = "https://github.com/chanke17/KuroCat/releases/latest";
-static constexpr const char* UPDATE_MIRROR_PAGE_URL = "https://kurocat-download.app.workbuddy.host/?sharecode=JVAABIVZ7L";
+static constexpr const char* UPDATE_MIRROR_PAGE_URL = kuro_update::MIRROR_PAGE_URL;
 #if defined(__aarch64__) || defined(_M_ARM64)
 static constexpr const char* UPDATE_ASSET_NAME = "KuroCat-Linux-arm64.tar.gz";
 #else
@@ -87,6 +92,20 @@ struct LinuxApp {
     bool gamepadDeferred = false;
     SkinLibrary skins;
     KeyboardSkinLibrary kbLibrary;
+    kuro_plugin::PluginLibrary plugins;
+    kuro_plugin::PluginRuntime pluginRuntime;
+    double lastPluginAppCheck = 0.0;
+    bool pluginAppFocusDirty = true;
+    bool x11AppFocusFilterInstalled = false;
+    Atom x11NetActiveAtom = 0;
+    Window lastActiveX11Window = 0;
+    bool hasLastActiveX11Window = false;
+    kuro_drop::DropHoverState dropHoverState;
+    GdkDragContext* activeDragCtx = nullptr;
+    bool dragHoverQueried = false;
+    bool dragPendingDrop = false;
+    std::string lastPluginSkinId;
+    std::string lastPluginSkinName;
     GtkWidget* dressingRoom = nullptr;   // 「换装间」 import window (nullptr when closed)
     GtkWidget* dressingStatus = nullptr;
     GtkWidget* dressingSubtitle = nullptr;
@@ -110,6 +129,8 @@ struct LinuxApp {
     GtkWidget* setRotLabel = nullptr;
     GtkWidget* setFlipChk = nullptr;
     GtkWidget* setOutlineChk = nullptr;
+    GtkWidget* setOutlinePresetBtns[kuro_outline::kPresetCount] = {};
+    GtkWidget* setOutlineColorBtn = nullptr;
     GtkWidget* setDragAnimChk = nullptr;
     GtkWidget* setAngerChk = nullptr;
     GtkWidget* setPetChk = nullptr;
@@ -137,6 +158,9 @@ struct LinuxApp {
     GtkWidget* setObsHideChk = nullptr;
     GtkWidget* setLangCombo = nullptr;
     bool settingsUpdating = false;
+    GtkWidget* permissionHintDialog = nullptr;
+    GtkWidget* permissionHintStatusLabel = nullptr;
+    GtkWidget* permissionHintDeclineChk = nullptr;
 
     bool isVisible = true;
     bool hiddenByFullscreen = false;
@@ -164,10 +188,6 @@ struct LinuxApp {
     float pinchStartScale = 1.0f;
     GtkGesture* zoomGesture = nullptr;
     double lastTickTime = 0.0;
-
-    bool demoActive = false;
-    double demoStartTime = 0.0;
-    int demoStepIdx = 0;
 
     std::string availableUpdateVersion;
     std::string availableUpdateUrl;
@@ -420,11 +440,34 @@ static void updateInputShape(LinuxApp& app) {
         gtk_widget_input_shape_combine_region(app.window, nullptr);
         return;
     }
-    if ((app.settings.fullClickThrough && !app.clickThroughTemporarilyUnlocked)
-        || (app.settings.obsCaptureMode > 0 && app.settings.obsHideDesktop)) {
+    if (app.settings.obsCaptureMode > 0 && app.settings.obsHideDesktop) {
         cairo_region_t* empty = cairo_region_create();
         gtk_widget_input_shape_combine_region(app.window, empty);
         cairo_region_destroy(empty);
+        return;
+    }
+    if (app.settings.fullClickThrough && !app.clickThroughTemporarilyUnlocked) {
+        cairo_region_t* reg = cairo_region_create();
+        if (app.pluginRuntime.hasActivePlugins() && app.pluginRuntime.overlay().showPomodoro) {
+            float s = app.settings.scale;
+            const auto& ov = app.pluginRuntime.overlay();
+            const auto& b = ov.pomodoroBounds;
+            cairo_rectangle_int_t pBox = {
+                (int)std::floor(b.x * s), (int)std::floor(b.y * s),
+                (int)std::ceil(b.w * s), (int)std::ceil(b.h * s)
+            };
+            cairo_region_union_rectangle(reg, &pBox);
+            if (ov.pomodoroDrawerOpen && ov.pomodoroDrawerBounds.w > 0.0f && ov.pomodoroDrawerBounds.h > 0.0f) {
+                const auto& d = ov.pomodoroDrawerBounds;
+                cairo_rectangle_int_t dBox = {
+                    (int)std::floor(d.x * s), (int)std::floor(d.y * s),
+                    (int)std::ceil(d.w * s), (int)std::ceil(d.h * s)
+                };
+                cairo_region_union_rectangle(reg, &dBox);
+            }
+        }
+        gtk_widget_input_shape_combine_region(app.window, reg);
+        cairo_region_destroy(reg);
         return;
     }
 
@@ -461,6 +504,23 @@ static void updateInputShape(LinuxApp& app) {
             cairo_region_union_rectangle(reg, &gamepadBox);
         } else {
             cairo_region_union_rectangle(reg, &kbBox);
+        }
+    }
+    if (app.pluginRuntime.hasActivePlugins() && app.pluginRuntime.overlay().showPomodoro) {
+        const auto& ov = app.pluginRuntime.overlay();
+        const auto& b = ov.pomodoroBounds;
+        cairo_rectangle_int_t pBox = {
+            (int)std::floor(b.x * s), (int)std::floor(b.y * s),
+            (int)std::ceil(b.w * s), (int)std::ceil(b.h * s)
+        };
+        cairo_region_union_rectangle(reg, &pBox);
+        if (ov.pomodoroDrawerOpen && ov.pomodoroDrawerBounds.w > 0.0f && ov.pomodoroDrawerBounds.h > 0.0f) {
+            const auto& d = ov.pomodoroDrawerBounds;
+            cairo_rectangle_int_t dBox = {
+                (int)std::floor(d.x * s), (int)std::floor(d.y * s),
+                (int)std::ceil(d.w * s), (int)std::ceil(d.h * s)
+            };
+            cairo_region_union_rectangle(reg, &dBox);
         }
     }
     gtk_widget_input_shape_combine_region(app.window, reg);
@@ -805,20 +865,46 @@ static bool isSemVerNewer(const std::string& lhs, const std::string& rhs) {
 }
 
 static std::string extractVersionFromHtml(const std::string& html) {
+    auto isWs = [](char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    };
     auto parseVerAt = [&](size_t pos) -> std::string {
-        if (pos >= html.size() || (html[pos] != 'v' && html[pos] != 'V')) return "";
-        size_t i = pos + 1;
-        int dots = 0;
+        while (pos < html.size() && isWs(html[pos])) ++pos;
+        if (pos >= html.size()) return "";
+        size_t i = pos;
+        if (html[i] == 'v' || html[i] == 'V') ++i;
         std::string ver = "v";
         while (i < html.size()) {
             char c = html[i];
-            if (c >= '0' && c <= '9') { ver.push_back(c); }
-            else if (c == '.') { dots++; ver.push_back(c); }
+            if ((c >= '0' && c <= '9') || c == '.') { ver.push_back(c); }
             else break;
-            i++;
+            ++i;
         }
-        return (dots >= 2 && ver.size() > 5) ? ver : "";
+        return kuro_update::isSafeVersionTag(ver) ? ver : "";
     };
+
+    const std::string tagAttr = "data-manifest-tag";
+    for (size_t pos = html.find(tagAttr); pos != std::string::npos; pos = html.find(tagAttr, pos + tagAttr.size())) {
+        size_t gt = html.find('>', pos + tagAttr.size());
+        if (gt != std::string::npos && gt - pos < 128) {
+            std::string v = parseVerAt(gt + 1);
+            if (!v.empty()) return v;
+        }
+    }
+
+    const std::string swKey = "\"softwareVersion\"";
+    for (size_t pos = html.find(swKey); pos != std::string::npos; pos = html.find(swKey, pos + swKey.size())) {
+        size_t i = pos + swKey.size();
+        while (i < html.size() && isWs(html[i])) ++i;
+        if (i < html.size() && html[i] == ':') {
+            ++i;
+            while (i < html.size() && isWs(html[i])) ++i;
+            if (i < html.size() && html[i] == '"') {
+                std::string v = parseVerAt(i + 1);
+                if (!v.empty()) return v;
+            }
+        }
+    }
 
     size_t mPos = html.find("已发布");
     if (mPos != std::string::npos) {
@@ -838,18 +924,119 @@ static std::string extractVersionFromHtml(const std::string& html) {
     return "";
 }
 
-static std::string fetchUrlBody(const char* url) {
-    // Constant URLs only (no user/remote input), so plain single quotes are safe here.
-    std::string cmd = std::string("curl -fsSL --max-time 8 -A KuroCat/") + APP_VERSION +
-        " -H 'Accept: application/vnd.github+json' '" + url +
-        "' 2>/dev/null || wget -qO- --timeout=8 --header='Accept: application/vnd.github+json' '" + url + "' 2>/dev/null";
+static constexpr size_t UPDATE_MAX_SHA256SUMS_BYTES = 64u * 1024u;
+static constexpr size_t UPDATE_MAX_METADATA_BYTES = 2u * 1024u * 1024u;
+
+static std::string shQuote(const std::string& s) {
+    std::string out = "'";
+    for (char c : s) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    return out + "'";
+}
+
+static std::string fetchUrlBody(const std::string& url, bool acceptGitHubJson = false,
+                                size_t maxBytes = UPDATE_MAX_METADATA_BYTES) {
+    std::string qUrl = shQuote(url);
+    std::string curlAccept = acceptGitHubJson ? " -H 'Accept: application/vnd.github+json'" : "";
+    std::string wgetAccept = acceptGitHubJson ? " --header='Accept: application/vnd.github+json'" : "";
+    std::string cmd = std::string("if command -v curl >/dev/null 2>&1; then ") +
+        "curl -fsSL --proto '=https' --max-time 8 -A KuroCat/" + APP_VERSION + curlAccept + " " + qUrl + " 2>/dev/null; " +
+        "elif command -v wget >/dev/null 2>&1; then " +
+        "wget -qO- --https-only --timeout=8 -U KuroCat/" + APP_VERSION + wgetAccept + " " + qUrl + " 2>/dev/null; fi";
     std::string body;
+    bool overflow = false;
     if (FILE* fp = popen(cmd.c_str(), "r")) {
         char buf[1024];
-        while (size_t n = std::fread(buf, 1, sizeof(buf), fp)) body.append(buf, n);
-        pclose(fp);
+        while (size_t n = std::fread(buf, 1, sizeof(buf), fp)) {
+            if (body.size() + n > maxBytes) {
+                overflow = true;
+                body.clear();
+                break;
+            }
+            body.append(buf, n);
+        }
+        int rc = pclose(fp);
+        if (overflow || rc != 0) body.clear();
     }
     return body;
+}
+
+/// Extracts the Location header value from the final HTTP 301/302 header block produced by
+/// `curl -D -` or `wget --max-redirect=0 -S --spider`.
+static std::string extractRedirectLocationFromHeaders(const std::string& headers) {
+    bool inRedirectBlock = false;
+    std::string location;
+    size_t pos = 0;
+    while (pos <= headers.size()) {
+        size_t nl = headers.find('\n', pos);
+        size_t lineEnd = (nl == std::string::npos) ? headers.size() : nl;
+        std::string line = headers.substr(pos, lineEnd - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        size_t s = 0;
+        while (s < line.size() && (line[s] == ' ' || line[s] == '\t')) ++s;
+        std::string trimmed = line.substr(s);
+
+        if (trimmed.size() >= 9 && trimmed.compare(0, 5, "HTTP/") == 0) {
+            size_t sp = trimmed.find(' ');
+            int code = 0;
+            if (sp != std::string::npos) {
+                while (sp < trimmed.size() && trimmed[sp] == ' ') ++sp;
+                if (sp + 3 <= trimmed.size() &&
+                    std::isdigit(static_cast<unsigned char>(trimmed[sp])) &&
+                    std::isdigit(static_cast<unsigned char>(trimmed[sp + 1])) &&
+                    std::isdigit(static_cast<unsigned char>(trimmed[sp + 2]))) {
+                    code = (trimmed[sp] - '0') * 100 + (trimmed[sp + 1] - '0') * 10 + (trimmed[sp + 2] - '0');
+                }
+            }
+            inRedirectBlock = (code == 301 || code == 302);
+            location.clear();
+        } else if (inRedirectBlock && location.empty() && trimmed.size() > 9) {
+            const char* key = "location:";
+            bool match = true;
+            for (size_t i = 0; i < 9; ++i) {
+                if (std::tolower(static_cast<unsigned char>(trimmed[i])) != key[i]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                size_t vStart = 9;
+                while (vStart < trimmed.size() && (trimmed[vStart] == ' ' || trimmed[vStart] == '\t')) ++vStart;
+                size_t vEnd = trimmed.size();
+                while (vEnd > vStart && (trimmed[vEnd - 1] == ' ' || trimmed[vEnd - 1] == '\t')) --vEnd;
+                location = trimmed.substr(vStart, vEnd - vStart);
+            }
+        }
+
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return inRedirectBlock ? location : std::string();
+}
+
+/// Fetches the HTTP 301/302 Location header without following redirects (avoids downloading HTML).
+static std::string fetchRedirectLocation(const std::string& url) {
+    std::string qUrl = shQuote(url);
+    std::string cmd = std::string("if command -v curl >/dev/null 2>&1; then ") +
+        "curl -sS --proto '=https' --max-time 5 -A KuroCat/" + APP_VERSION + " -D - -o /dev/null " + qUrl + " 2>/dev/null; " +
+        "elif command -v wget >/dev/null 2>&1; then " +
+        "wget --https-only --max-redirect=0 --timeout=5 -U KuroCat/" + APP_VERSION + " -S --spider " + qUrl + " 2>&1; fi";
+    std::string headers;
+    constexpr size_t MAX_HEADER_BYTES = 32u * 1024u;
+    if (FILE* fp = popen(cmd.c_str(), "r")) {
+        char buf[1024];
+        while (size_t n = std::fread(buf, 1, sizeof(buf), fp)) {
+            if (headers.size() < MAX_HEADER_BYTES) {
+                size_t take = std::min(n, MAX_HEADER_BYTES - headers.size());
+                headers.append(buf, take);
+            }
+        }
+        pclose(fp);
+    }
+    return extractRedirectLocationFromHeaders(headers);
 }
 
 static void startInAppUpdate();
@@ -868,16 +1055,34 @@ static void startAsyncUpdateCheck(bool manual, int delayMs = 0) {
         auto* res = new LinuxUpdateResult();
         res->manual = manual;
 
-        // Release notes are display-only text from the mirror's version.json (they never decide what
+        // Release notes are display-only text from the mirror's download-manifest.json (they never decide what
         // gets installed), so they are shown whichever source supplied the version below.
-        std::string mirrorBody = fetchUrlBody("https://kurocat-download.app.workbuddy.host/version.json?sharecode=JVAABIVZ7L");
+        std::string mirrorManifestUrl = std::string("https://") + kuro_update::MIRROR_HOST + kuro_update::MIRROR_MANIFEST_PATH;
+        std::string mirrorBody = fetchUrlBody(mirrorManifestUrl, false);
         res->notesZh = extractFirstJsonField(mirrorBody, { "changelog_zh", "notes_zh" });
         res->notesEn = extractFirstJsonField(mirrorBody, { "changelog_en", "notes_en" });
         res->notes = extractFirstJsonField(mirrorBody, { "changelog", "notes", "release_notes", "body" });
 
-        // 1) GitHub Releases: version + the SHA-256 digest GitHub computed for our asset.
+        // 1) GitHub Releases API: version + the SHA-256 digest GitHub computed for our asset.
         std::string apiUrl = std::string("https://") + kuro_update::GITHUB_API_HOST + kuro_update::GITHUB_API_LATEST_PATH;
-        kuro_update::ReleaseAsset rel = kuro_update::parseGitHubRelease(fetchUrlBody(apiUrl.c_str()), UPDATE_ASSET_NAME);
+        kuro_update::ReleaseAsset rel = kuro_update::parseGitHubRelease(fetchUrlBody(apiUrl, true), UPDATE_ASSET_NAME);
+        // 1b) Rate-limit-proof authoritative fallback when api.github.com fails (403/429/5xx) or
+        //     lacks a verifiable digest: resolve latest tag via github.com 302 Location, then
+        //     verify via the official SHA256SUMS.txt uploaded to the GitHub Release.
+        std::string webTag;
+        if (!rel.verifiable) {
+            std::string latestWebUrl = std::string("https://") + kuro_update::GITHUB_HOST + kuro_update::GITHUB_RELEASES_LATEST_PATH;
+            webTag = kuro_update::parseReleaseTagFromLocation(fetchRedirectLocation(latestWebUrl));
+            if (!webTag.empty()) {
+                std::string sumsUrl = std::string("https://") + kuro_update::GITHUB_HOST + "/" +
+                    kuro_update::GITHUB_OWNER_REPO + "/releases/download/" + webTag + "/" + kuro_update::SHA256SUMS_FILENAME;
+                std::string sumsBody = fetchUrlBody(sumsUrl, false, UPDATE_MAX_SHA256SUMS_BYTES);
+                kuro_update::ReleaseAsset webRel = kuro_update::buildReleaseAssetFromSha256Sums(webTag, sumsBody, UPDATE_ASSET_NAME);
+                if (webRel.verifiable) {
+                    rel = webRel;
+                }
+            }
+        }
         if (rel.ok) {
             res->ok = true;
             res->latestTag = rel.tag;
@@ -888,18 +1093,18 @@ static void startAsyncUpdateCheck(bool manual, int delayMs = 0) {
                 res->githubPath = rel.githubPath;
                 res->mirrorPath = rel.mirrorPath;
             }
-            // Notes in the mirror's version.json may describe a different release than GitHub's latest.
-            if (extractJsonField(mirrorBody, "tag_name") != rel.tag) {
+            // Notes in the mirror's download-manifest.json may describe a different release than GitHub's latest.
+            if (kuro_update::extractMirrorTag(mirrorBody) != rel.tag) {
                 res->notesZh.clear();
                 res->notesEn.clear();
                 res->notes.clear();
             }
         } else {
-            // 2) GitHub unreachable (common in mainland China): the mirror may still tell us a newer
-            //    version exists, but without a GitHub digest we only offer the download page.
-            std::string tag = extractJsonField(mirrorBody, "tag_name");
+            // 2) GitHub API & SHA256SUMS.txt unavailable: the mirror may still tell us a newer
+            //    version exists, but without an official GitHub digest we only offer the download page.
+            std::string tag = kuro_update::extractMirrorTag(mirrorBody);
             if (tag.empty()) {
-                tag = extractVersionFromHtml(fetchUrlBody(UPDATE_MIRROR_PAGE_URL));
+                tag = extractVersionFromHtml(fetchUrlBody(UPDATE_MIRROR_PAGE_URL, false));
                 res->notesZh.clear();
                 res->notesEn.clear();
                 res->notes.clear();
@@ -909,6 +1114,15 @@ static void startAsyncUpdateCheck(bool manual, int delayMs = 0) {
                 res->latestTag = tag;
                 res->releaseUrl = UPDATE_MIRROR_PAGE_URL;
                 res->hasUpdate = isSemVerNewer(tag, APP_VERSION);
+            } else if (!webTag.empty()) {
+                res->notesZh.clear();
+                res->notesEn.clear();
+                res->notes.clear();
+                res->ok = true;
+                res->latestTag = webTag;
+                res->releaseUrl = std::string("https://") + kuro_update::GITHUB_HOST + "/" +
+                    kuro_update::GITHUB_OWNER_REPO + "/releases/tag/" + webTag;
+                res->hasUpdate = isSemVerNewer(webTag, APP_VERSION);
             }
         }
 
@@ -992,15 +1206,6 @@ static void startAsyncUpdateCheck(bool manual, int delayMs = 0) {
     }).detach();
 }
 
-static std::string shQuote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
 /// Writes a per-user launcher (~/.local/share/applications overrides /usr/share/applications for
 /// the same file name) so the app menu starts the per-user copy after a password-free update.
 static void writeUserDesktopEntry(const std::string& exePath) {
@@ -1033,7 +1238,9 @@ static void startInAppUpdate() {
     g_app->isUpdating = true;
     const std::string expectedSha = g_app->availableUpdateSha256;
     const std::string githubUrl = std::string("https://") + kuro_update::GITHUB_HOST + g_app->availableUpdateGithubPath;
-    const std::string mirrorUrl = std::string("https://") + kuro_update::MIRROR_HOST + g_app->availableUpdateMirrorPath;
+    const std::string mirrorUrl = g_app->availableUpdateMirrorPath.empty()
+        ? std::string()
+        : (std::string("https://") + kuro_update::MIRROR_HOST + g_app->availableUpdateMirrorPath);
 
     std::thread([expectedSha, githubUrl, mirrorUrl]() {
         bool ok = false;
@@ -1052,11 +1259,12 @@ static void startInAppUpdate() {
         std::string newBin = workDir + "/kurocat";
 
         if (!exePath.empty()) {
-            // Try GitHub first, then the mirror; accept whichever download matches GitHub's SHA-256.
+            // Try the kurocat.cc mirror first, then fall back to GitHub; accept whichever download matches GitHub's SHA-256.
             bool verified = false;
             std::string mk = "rm -rf " + shQuote(workDir) + " && mkdir -p " + shQuote(workDir);
             if (std::system(mk.c_str()) == 0) {
-                for (const std::string& src : { githubUrl, mirrorUrl }) {
+                for (const std::string& src : { mirrorUrl, githubUrl }) {
+                    if (src.empty()) continue;
                     std::string dl = "rm -f " + shQuote(tarPath) + " && (curl -fsSL --proto '=https' --max-time 120 -o " + shQuote(tarPath) +
                         " " + shQuote(src) + " 2>/dev/null || wget -qO " + shQuote(tarPath) + " --https-only --timeout=120 " + shQuote(src) + " 2>/dev/null)";
                     if (std::system(dl.c_str()) != 0) continue;
@@ -1193,15 +1401,6 @@ static KeyboardSkinSpec activeKeyboardSkin(const LinuxApp& app) {
     return KeyboardSkinSpec::builtInTheme((int)app.settings.keyboardTheme);
 }
 
-static bool hasSuffixCI(const std::string& s, const char* suffix) {
-    size_t slen = std::strlen(suffix);
-    if (s.size() < slen) return false;
-    for (size_t i = 0; i < slen; ++i) {
-        if (std::tolower((unsigned char)s[s.size() - slen + i]) != std::tolower((unsigned char)suffix[i])) return false;
-    }
-    return true;
-}
-
 static void showMessage(GtkMessageType type, const char* title, const std::string& detail) {
     GtkWindow* parent = g_app && g_app->dressingRoom ? GTK_WINDOW(g_app->dressingRoom) : nullptr;
     GtkWidget* dlg = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, type, GTK_BUTTONS_NONE, "%s", title);
@@ -1329,49 +1528,480 @@ static bool importKeyboardSkinFile(LinuxApp& app, const std::string& path) {
     return true;
 }
 
-static bool importDroppedFile(LinuxApp& app, const std::string& path, bool strictExt = false) {
-    if (KeyboardSkinLibrary::looksLikeKeyboardFile(path)) {
-        return importKeyboardSkinFile(app, path);
+/// Non-blocking desktop notification via org.freedesktop.Notifications (zero extra deps; uses GIO).
+static void showDesktopNotification(const std::string& title, const std::string& body) {
+    if (body.empty()) return;
+    struct NotifyPayload {
+        std::string title;
+        std::string body;
+    };
+    auto* payload = new NotifyPayload{ title.empty() ? std::string("KuroCat") : title, body };
+    g_bus_get(G_BUS_TYPE_SESSION, nullptr, +[](GObject*, GAsyncResult* res, gpointer userData) {
+        std::unique_ptr<NotifyPayload> p(static_cast<NotifyPayload*>(userData));
+        GDBusConnection* bus = g_bus_get_finish(res, nullptr);
+        if (!bus) return;
+        GVariantBuilder hints;
+        g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
+        const char* actions[] = { nullptr };
+        GVariant* params = g_variant_new(
+            "(susss^as@a{sv}i)",
+            "KuroCat",
+            (guint32)0,
+            "kurocat",
+            p->title.c_str(),
+            p->body.c_str(),
+            actions,
+            g_variant_builder_end(&hints),
+            (gint32)3500
+        );
+        g_dbus_connection_call(
+            bus,
+            "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "Notify",
+            params,
+            G_VARIANT_TYPE("(u)"),
+            G_DBUS_CALL_FLAGS_NONE,
+            1500,
+            nullptr,
+            +[](GObject* src, GAsyncResult* callRes, gpointer) {
+                GVariant* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), callRes, nullptr);
+                if (reply) g_variant_unref(reply);
+            },
+            nullptr
+        );
+        g_object_unref(bus);
+    }, payload);
+}
+
+/// Authoritative CapsLock query: uses XKB indicator state on X11 (zero stale state) and GDK keymap fallback.
+static bool querySystemCapsLockLinux() {
+    GdkDisplay* gdpy = gdk_display_get_default();
+    if (!gdpy) return false;
+    if (GDK_IS_X11_DISPLAY(gdpy)) {
+        if (Display* dpy = GDK_DISPLAY_XDISPLAY(gdpy)) {
+            unsigned int state = 0;
+            gdk_x11_display_error_trap_push(gdpy);
+            Status st = XkbGetIndicatorState(dpy, XkbUseCoreKbd, &state);
+            int err = gdk_x11_display_error_trap_pop(gdpy);
+            if (err == 0 && st == Success) {
+                return (state & 1u) != 0;
+            }
+        }
     }
-    if (hasSuffixCI(path, ".kurocat") || !strictExt) {
-        return importSkinFile(app, path);
+    if (GdkKeymap* km = gdk_keymap_get_for_display(gdpy)) {
+        return gdk_keymap_get_caps_lock_state(km) != FALSE;
     }
     return false;
 }
 
-struct DropBatch {
-    gchar** uris = nullptr;
-    bool strictExt = false;
-};
+static bool queryActiveX11Window(Window& outWin, Atom activeAtomOverride = 0) {
+    outWin = 0;
+    GdkDisplay* gdpy = gdk_display_get_default();
+    if (!gdpy || !GDK_IS_X11_DISPLAY(gdpy)) return false;
+    Display* dpy = GDK_DISPLAY_XDISPLAY(gdpy);
+    if (!dpy) return false;
+    Atom activeAtom = activeAtomOverride ? activeAtomOverride : XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
+    if (activeAtom == 0) return false;
 
-static void onDragDataReceived(GtkWidget*, GdkDragContext*, gint, gint,
-                               GtkSelectionData* data, guint, guint, gpointer userData) {
-    gchar** uris = gtk_selection_data_get_uris(data);
-    if (!uris) return;
-    auto* batch = new DropBatch{ uris, userData != nullptr };
-    g_idle_add(+[](gpointer p) -> gboolean {
-        auto* b = static_cast<DropBatch*>(p);
-        for (int i = 0; b->uris[i] && g_app; ++i) {
-            gchar* file = g_filename_from_uri(b->uris[i], nullptr, nullptr);
-            if (file) {
-                importDroppedFile(*g_app, file, b->strictExt);
-                g_free(file);
+    gdk_x11_display_error_trap_push(gdpy);
+    Atom actualType = 0;
+    int actualFormat = 0;
+    unsigned long nItems = 0, bytesAfter = 0;
+    unsigned char* prop = nullptr;
+    Window activeWin = 0;
+    bool ok = false;
+    if (XGetWindowProperty(dpy, DefaultRootWindow(dpy), activeAtom, 0, 1, False, XA_WINDOW,
+                           &actualType, &actualFormat, &nItems, &bytesAfter, &prop) == Success
+        && prop && actualFormat == 32 && nItems >= 1) {
+        activeWin = *(Window*)prop;
+        ok = true;
+    }
+    if (prop) XFree(prop);
+    if (gdk_x11_display_error_trap_pop(gdpy) != 0 || !ok) return false;
+    outWin = activeWin;
+    return true;
+}
+
+static GdkFilterReturn onRootActiveWindowXEvent(GdkXEvent* gxevent, GdkEvent*, gpointer) {
+    if (!g_app || !gxevent) return GDK_FILTER_CONTINUE;
+    XEvent* xev = static_cast<XEvent*>(gxevent);
+    if (xev->type == PropertyNotify && g_app->x11NetActiveAtom != 0 &&
+        xev->xproperty.atom == g_app->x11NetActiveAtom) {
+        Window activeWin = 0;
+        if (!queryActiveX11Window(activeWin, g_app->x11NetActiveAtom)) {
+            return GDK_FILTER_CONTINUE;
+        }
+        // Deduplicate by actual active X11 Window ID: ignore duplicate or late PropertyNotify
+        // events for the same window so in-flight AT-SPI queries are never disrupted.
+        if (g_app->hasLastActiveX11Window && activeWin == g_app->lastActiveX11Window) {
+            return GDK_FILTER_CONTINUE;
+        }
+        g_app->lastActiveX11Window = activeWin;
+        g_app->hasLastActiveX11Window = true;
+        g_app->pluginAppFocusDirty = true;
+        g_app->passwordFocus.onActiveWindowChanged((uint64_t)activeWin);
+    }
+    return GDK_FILTER_CONTINUE;
+}
+
+static void updateX11AppFocusHook(LinuxApp& app) {
+    const bool wantHook = app.pluginRuntime.needsAppFocusSignal();
+    GdkDisplay* gdpy = gdk_display_get_default();
+    if (!gdpy || !GDK_IS_X11_DISPLAY(gdpy)) return;
+    GdkScreen* screen = gdk_display_get_default_screen(gdpy);
+    GdkWindow* rootGdk = screen ? gdk_screen_get_root_window(screen) : nullptr;
+    if (!rootGdk) return;
+
+    if (wantHook && !app.x11AppFocusFilterInstalled) {
+        Display* dpy = GDK_DISPLAY_XDISPLAY(gdpy);
+        if (!dpy) return;
+        app.x11NetActiveAtom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
+        if (app.x11NetActiveAtom == 0) return;
+        gdk_x11_display_error_trap_push(gdpy);
+        XWindowAttributes attrs{};
+        if (XGetWindowAttributes(dpy, DefaultRootWindow(dpy), &attrs)) {
+            XSelectInput(dpy, DefaultRootWindow(dpy), attrs.your_event_mask | PropertyChangeMask);
+        } else {
+            XSelectInput(dpy, DefaultRootWindow(dpy), PropertyChangeMask);
+        }
+        gdk_x11_display_error_trap_pop_ignored(gdpy);
+        Window curWin = 0;
+        if (queryActiveX11Window(curWin, app.x11NetActiveAtom)) {
+            app.lastActiveX11Window = curWin;
+            app.hasLastActiveX11Window = true;
+            app.passwordFocus.seedActiveWindow((uint64_t)curWin);
+        }
+        gdk_window_add_filter(rootGdk, onRootActiveWindowXEvent, nullptr);
+        app.x11AppFocusFilterInstalled = true;
+    } else if (!wantHook && app.x11AppFocusFilterInstalled) {
+        gdk_window_remove_filter(rootGdk, onRootActiveWindowXEvent, nullptr);
+        app.x11AppFocusFilterInstalled = false;
+        app.hasLastActiveX11Window = false;
+        app.lastActiveX11Window = 0;
+        app.passwordFocus.resetActiveWindowTracking();
+    }
+}
+
+static void syncPluginRuntimeAndSignals(LinuxApp& app) {
+    app.pluginRuntime.syncWithLibrary(app.plugins);
+    updateX11AppFocusHook(app);
+    if (app.pluginRuntime.needsCapsSignal()) {
+        app.pluginRuntime.onCapsLock(querySystemCapsLockLinux());
+    }
+    if (app.pluginRuntime.needsAppFocusSignal()) {
+        app.pluginAppFocusDirty = true;
+    } else {
+        app.pluginAppFocusDirty = false;
+    }
+}
+
+static void importSkinQuiet(LinuxApp& app, const std::string& path, kuro_drop::DropItemResult& res) {
+    std::string id, error;
+    if (!app.skins.importFile(path, id, error)) {
+        res.status = kuro_drop::DropItemStatus::Failed;
+        res.detail = error;
+        return;
+    }
+    selectCustomSkin(app, id);
+    const SkinSpec* s = app.skins.find(id);
+    const std::string skinName = s ? s->name : std::string(T("新皮肤", "new skin", "новый скин"));
+    std::string msg = TS("✓ 已换上「" + skinName + "」", "✓ Now wearing \"" + skinName + "\"", "✓ Надет скин «" + skinName + "»");
+    if (s && !s->author.empty()) {
+        msg += TS("（作者：" + s->author + "）", " (by " + s->author + ")", " (автор: " + s->author + ")");
+    }
+    res.status = kuro_drop::DropItemStatus::Succeeded;
+    res.displayName = skinName;
+    res.detail = msg;
+}
+
+static void importKeyboardQuiet(LinuxApp& app, const std::string& path, kuro_drop::DropItemResult& res) {
+    std::string id, error;
+    if (!app.kbLibrary.importFile(path, id, error)) {
+        res.status = kuro_drop::DropItemStatus::Failed;
+        res.detail = error;
+        return;
+    }
+    selectCustomKeyboard(app, id);
+    const KeyboardSkinSpec* kb = app.kbLibrary.find(id);
+    const std::string kbName = kb ? kb->name : std::string(T("新键盘", "new keyboard", "новая клавиатура"));
+    std::string msg = TS("✓ 已换上键盘皮肤「" + kbName + "」", "✓ Now using keyboard skin \"" + kbName + "\"", "✓ Установлен скин клавиатуры «" + kbName + "»");
+    if (kb && !kb->author.empty()) {
+        msg += TS("（作者：" + kb->author + "）", " (by " + kb->author + ")", " (автор: " + kb->author + ")");
+    }
+    res.status = kuro_drop::DropItemStatus::Succeeded;
+    res.displayName = kbName;
+    res.detail = msg;
+}
+
+static void importPluginQuiet(LinuxApp& app, const std::string& path, kuro_drop::DropItemResult& res) {
+    kuro_plugin::PluginImportOutcome outcome;
+    if (!app.plugins.importFileEx(path, outcome, true)) {
+        res.status = kuro_drop::DropItemStatus::Failed;
+        res.detail = outcome.error;
+        return;
+    }
+    syncPluginRuntimeAndSignals(app);
+    updateInputShape(app);
+    res.status = (outcome.action == kuro_plugin::PluginImportAction::Updated)
+        ? kuro_drop::DropItemStatus::Updated
+        : kuro_drop::DropItemStatus::Succeeded;
+    const auto* inst = app.plugins.find(outcome.pluginId);
+    res.displayName = inst ? inst->spec.manifest.localizedName(app.settings.language) : outcome.displayName;
+    res.previousVersion = outcome.previousVersion;
+    res.newVersion = outcome.newVersion;
+    res.thirdPartyHtmlNote = !kuro_plugin::PluginRuntime::isNativelySupported(outcome.pluginId);
+}
+
+static void importDroppedPaths(LinuxApp& app, const std::vector<std::string>& paths, bool fromDressingRoom) {
+    if (paths.empty()) return;
+    const int lang = app.settings.language;
+    auto summary = kuro_drop::routeBatchUtf8(
+        paths,
+        [&](const std::string& p, kuro_drop::DropItemResult& r) { importSkinQuiet(app, p, r); },
+        [&](const std::string& p, kuro_drop::DropItemResult& r) { importKeyboardQuiet(app, p, r); },
+        [&](const std::string& p, kuro_drop::DropItemResult& r) { importPluginQuiet(app, p, r); },
+        lang
+    );
+
+    if (summary.succeededCount > 0) {
+        if (app.drawArea) gtk_widget_queue_draw(app.drawArea);
+        refreshDressingRoom(app);
+    }
+
+    auto fb = kuro_drop::formatBatchFeedback(summary, lang);
+    if (fb.severity == kuro_drop::FeedbackSeverity::Silent || fb.message.empty()) return;
+
+    bool roomOpen = fromDressingRoom || (app.dressingRoom != nullptr);
+    if (fb.shouldShowModal) {
+        if (roomOpen && app.dressingRoom) {
+            setDressingStatus(app, fb.message, 2);
+            return;
+        }
+        showMessage(GTK_MESSAGE_ERROR, fb.title.c_str(), fb.message);
+        return;
+    }
+    if (roomOpen && app.dressingRoom) {
+        setDressingStatus(app, fb.message, summary.succeededCount > 0 ? 1 : 0);
+    } else {
+        showDesktopNotification(fb.title, fb.message);
+    }
+}
+
+static void choosePluginFile() {
+    GtkWidget* chooser = gtk_file_chooser_dialog_new(
+        T("选择 .kuroplugin 插件文件", "Choose a .kuroplugin File", "Выберите файл плагина .kuroplugin"),
+        nullptr,
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        T("取消", "Cancel", "Отмена"), GTK_RESPONSE_CANCEL,
+        T("导入", "Import", "Импорт"), GTK_RESPONSE_ACCEPT, nullptr);
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(chooser), TRUE);
+    GtkFileFilter* filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, T("KuroCat 插件 (*.kuroplugin, *.json)", "KuroCat Plugin (*.kuroplugin, *.json)", "Плагин KuroCat (*.kuroplugin, *.json)"));
+    gtk_file_filter_add_pattern(filter, "*.kuroplugin");
+    gtk_file_filter_add_pattern(filter, "*.json");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
+    std::vector<std::string> selected;
+    if (gtk_dialog_run(GTK_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT) {
+        GSList* list = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(chooser));
+        for (GSList* it = list; it != nullptr; it = it->next) {
+            if (it->data) {
+                selected.emplace_back(static_cast<char*>(it->data));
+                g_free(it->data);
             }
         }
-        g_strfreev(b->uris);
+        g_slist_free(list);
+    }
+    gtk_widget_destroy(chooser);
+    if (!selected.empty() && g_app) {
+        importDroppedPaths(*g_app, selected, false);
+    }
+}
+
+static std::string queryActiveAppNameLinux() {
+    GdkDisplay* gdpy = gdk_display_get_default();
+    if (!gdpy || !GDK_IS_X11_DISPLAY(gdpy)) return {};
+    Display* dpy = GDK_DISPLAY_XDISPLAY(gdpy);
+    if (!dpy) return {};
+    Atom activeAtom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
+    Atom pidAtom = XInternAtom(dpy, "_NET_WM_PID", True);
+    if (activeAtom == 0) return {};
+
+    gdk_x11_display_error_trap_push(gdpy);
+    Atom actualType = 0;
+    int actualFormat = 0;
+    unsigned long nItems = 0, bytesAfter = 0;
+    unsigned char* prop = nullptr;
+    Window activeWin = 0;
+    if (XGetWindowProperty(dpy, DefaultRootWindow(dpy), activeAtom, 0, 1, False, XA_WINDOW,
+                           &actualType, &actualFormat, &nItems, &bytesAfter, &prop) == Success && prop && actualFormat == 32 && nItems >= 1) {
+        activeWin = *(Window*)prop;
+    }
+    if (prop) { XFree(prop); prop = nullptr; }
+
+    unsigned long pid = 0;
+    std::string classFallback;
+    if (activeWin != 0) {
+        if (pidAtom != 0 &&
+            XGetWindowProperty(dpy, activeWin, pidAtom, 0, 1, False, XA_CARDINAL,
+                               &actualType, &actualFormat, &nItems, &bytesAfter, &prop) == Success && prop && actualFormat == 32 && nItems >= 1) {
+            pid = *(unsigned long*)prop;
+        }
+        if (prop) { XFree(prop); prop = nullptr; }
+        // Privacy red line: only inspect WM_CLASS res_class (application ID, never window title).
+        XClassHint ch{};
+        if (XGetClassHint(dpy, activeWin, &ch)) {
+            if (ch.res_class && ch.res_class[0]) classFallback = ch.res_class;
+            else if (ch.res_name && ch.res_name[0]) classFallback = ch.res_name;
+            if (ch.res_name) XFree(ch.res_name);
+            if (ch.res_class) XFree(ch.res_class);
+        }
+    }
+    if (gdk_x11_display_error_trap_pop(gdpy) != 0) return {};
+    if (pid != 0 && (pid_t)pid == getpid()) return {};
+    if (g_app && g_app->window) {
+        if (GdkWindow* gw = gtk_widget_get_window(g_app->window)) {
+            if (GDK_IS_X11_WINDOW(gw) && activeWin == gdk_x11_window_get_xid(gw)) return {};
+        }
+    }
+
+    if (pid != 0) {
+        std::ifstream f("/proc/" + std::to_string(pid) + "/comm");
+        std::string name;
+        if (std::getline(f, name)) {
+            while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
+            if (!name.empty()) return name;
+        }
+    }
+    return classFallback;
+}
+
+struct DropBatch {
+    std::vector<std::string> paths;
+    bool fromDressingRoom = false;
+};
+
+static std::vector<std::string> extractPathsFromSelection(GtkSelectionData* data) {
+    std::vector<std::string> paths;
+    gchar** uris = gtk_selection_data_get_uris(data);
+    if (!uris) return paths;
+    for (int i = 0; uris[i] && i < 64; ++i) {
+        gchar* file = g_filename_from_uri(uris[i], nullptr, nullptr);
+        if (file) {
+            paths.emplace_back(file);
+            g_free(file);
+        }
+    }
+    g_strfreev(uris);
+    return paths;
+}
+
+static void setCatDropHoverState(LinuxApp& app, const kuro_drop::DropHoverState& st) {
+    if (app.dropHoverState == st) return;
+    app.dropHoverState = st;
+    if (app.drawArea) gtk_widget_queue_draw(app.drawArea);
+}
+
+static gboolean onCatDragMotion(GtkWidget* widget, GdkDragContext* ctx, gint, gint, guint time, gpointer) {
+    if (!g_app) return FALSE;
+    if (ctx != g_app->activeDragCtx) {
+        g_app->activeDragCtx = ctx;
+        g_app->dragHoverQueried = false;
+        g_app->dragPendingDrop = false;
+        kuro_drop::DropHoverState initial;
+        initial.active = true;
+        initial.assetKind = kuro_drop::AssetKind::Unsupported;
+        initial.fileCount = 0;
+        initial.hasSupportedAsset = true;
+        setCatDropHoverState(*g_app, initial);
+    }
+    if (!g_app->dragHoverQueried) {
+        g_app->dragHoverQueried = true;
+        GdkAtom target = gtk_drag_dest_find_target(widget, ctx, nullptr);
+        if (target != GDK_NONE) {
+            gtk_drag_get_data(widget, ctx, target, time);
+        }
+    }
+    gdk_drag_status(ctx, g_app->dropHoverState.hasSupportedAsset ? GDK_ACTION_COPY : (GdkDragAction)0, time);
+    return TRUE;
+}
+
+static void onCatDragLeave(GtkWidget*, GdkDragContext*, guint, gpointer) {
+    if (!g_app || g_app->dragPendingDrop) return;
+    g_app->activeDragCtx = nullptr;
+    g_app->dragHoverQueried = false;
+    setCatDropHoverState(*g_app, kuro_drop::DropHoverState{});
+}
+
+static gboolean onCatDragDrop(GtkWidget* widget, GdkDragContext* ctx, gint, gint, guint time, gpointer) {
+    if (!g_app) return FALSE;
+    GdkAtom target = gtk_drag_dest_find_target(widget, ctx, nullptr);
+    if (target == GDK_NONE) {
+        g_app->activeDragCtx = nullptr;
+        g_app->dragHoverQueried = false;
+        setCatDropHoverState(*g_app, kuro_drop::DropHoverState{});
+        return FALSE;
+    }
+    g_app->dragPendingDrop = true;
+    gtk_drag_get_data(widget, ctx, target, time);
+    return TRUE;
+}
+
+static void onCatDragDataReceived(GtkWidget*, GdkDragContext* ctx, gint, gint,
+                                  GtkSelectionData* data, guint, guint time, gpointer) {
+    if (!g_app) return;
+    auto paths = extractPathsFromSelection(data);
+    if (!g_app->dragPendingDrop) {
+        // Hover sniff response during drag-motion: populate DropHoverState without finishing the drag.
+        if (ctx == g_app->activeDragCtx && !paths.empty()) {
+            setCatDropHoverState(*g_app, kuro_drop::buildHoverState(paths));
+        }
+        return;
+    }
+    g_app->dragPendingDrop = false;
+    g_app->activeDragCtx = nullptr;
+    g_app->dragHoverQueried = false;
+    setCatDropHoverState(*g_app, kuro_drop::DropHoverState{});
+    gtk_drag_finish(ctx, !paths.empty(), FALSE, time);
+    if (paths.empty()) return;
+
+    auto* batch = new DropBatch{ std::move(paths), false };
+    g_idle_add(+[](gpointer p) -> gboolean {
+        auto* b = static_cast<DropBatch*>(p);
+        if (g_app) importDroppedPaths(*g_app, b->paths, b->fromDressingRoom);
         delete b;
         return G_SOURCE_REMOVE;
     }, batch);
 }
 
-// GTK finishes the drop itself (GTK_DEST_DEFAULT_ALL); the import (which may show a modal error
-// dialog) runs from an idle callback so the drag source is never left waiting.
-static void enableSkinDrop(GtkWidget* widget, bool gtkHighlight = true, bool strictExt = false) {
+static void onDressingDragDataReceived(GtkWidget*, GdkDragContext*, gint, gint,
+                                       GtkSelectionData* data, guint, guint, gpointer) {
+    auto paths = extractPathsFromSelection(data);
+    if (paths.empty()) return;
+    auto* batch = new DropBatch{ std::move(paths), true };
+    g_idle_add(+[](gpointer p) -> gboolean {
+        auto* b = static_cast<DropBatch*>(p);
+        if (g_app) importDroppedPaths(*g_app, b->paths, b->fromDressingRoom);
+        delete b;
+        return G_SOURCE_REMOVE;
+    }, batch);
+}
+
+static void enableCatWindowDrop(GtkWidget* widget) {
+    gtk_drag_dest_set(widget, (GtkDestDefaults)0, nullptr, 0, GDK_ACTION_COPY);
+    gtk_drag_dest_add_uri_targets(widget);
+    g_signal_connect(widget, "drag-motion", G_CALLBACK(onCatDragMotion), nullptr);
+    g_signal_connect(widget, "drag-leave", G_CALLBACK(onCatDragLeave), nullptr);
+    g_signal_connect(widget, "drag-drop", G_CALLBACK(onCatDragDrop), nullptr);
+    g_signal_connect(widget, "drag-data-received", G_CALLBACK(onCatDragDataReceived), nullptr);
+}
+
+static void enableSkinDrop(GtkWidget* widget, bool gtkHighlight = true, bool /*strictExt*/ = false) {
     gtk_drag_dest_set(widget, gtkHighlight ? GTK_DEST_DEFAULT_ALL : (GtkDestDefaults)(GTK_DEST_DEFAULT_MOTION | GTK_DEST_DEFAULT_DROP),
                       nullptr, 0, GDK_ACTION_COPY);
     gtk_drag_dest_add_uri_targets(widget);
-    g_signal_connect(widget, "drag-data-received", G_CALLBACK(onDragDataReceived),
-                     (gpointer)(intptr_t)(strictExt ? 1 : 0));
+    g_signal_connect(widget, "drag-data-received", G_CALLBACK(onDressingDragDataReceived), nullptr);
 }
 
 static void chooseKeyboardSkinFile() {
@@ -1865,6 +2495,18 @@ static void refreshSettingsWindow(LinuxApp& app) {
     };
     setChk(app.setFlipChk, app.settings.flipHorizontal);
     setChk(app.setOutlineChk, app.settings.whiteOutline);
+    for (int i = 0; i < kuro_outline::kPresetCount; ++i) {
+        if (app.setOutlinePresetBtns[i]) {
+            gtk_widget_set_sensitive(app.setOutlinePresetBtns[i], app.settings.whiteOutline ? TRUE : FALSE);
+            gtk_widget_queue_draw(app.setOutlinePresetBtns[i]);
+        }
+    }
+    if (app.setOutlineColorBtn) {
+        gtk_widget_set_sensitive(app.setOutlineColorBtn, app.settings.whiteOutline ? TRUE : FALSE);
+        const kuro_outline::RGB c = kuro_outline::parseOrDefault(app.settings.outlineColor);
+        GdkRGBA rgba = { c.r / 255.0, c.g / 255.0, c.b / 255.0, 1.0 };
+        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(app.setOutlineColorBtn), &rgba);
+    }
     setChk(app.setDragAnimChk, app.settings.enableDragAnimation);
     setChk(app.setAngerChk, app.settings.enableAnger);
     setChk(app.setPetChk, app.settings.petInteraction);
@@ -1986,6 +2628,8 @@ static void showSettingsWindow() {
             "#kuro-settings-win button.kuro-primary:hover { background: #323237; }\n"
             "#kuro-settings-win button.kuro-danger { background: #ffffff; border-color: rgba(220,38,38,0.35); color: #dc2626; }\n"
             "#kuro-settings-win button.kuro-danger:hover { background: #fef2f2; }\n"
+            "#kuro-settings-win button.kuro-swatch { min-width: 22px; min-height: 22px; padding: 0; border-radius: 999px; border: 1px solid transparent; background: transparent; box-shadow: none; }\n"
+            "#kuro-settings-win button.kuro-swatch:hover { background: rgba(0,0,0,0.06); }\n"
             "#kuro-settings-win separator { background-color: #f0f0f3; min-height: 1px; }\n";
         gtk_css_provider_load_from_data(css, kSettingsCss, -1, nullptr);
         if (GdkScreen* scr = gdk_screen_get_default()) {
@@ -1998,7 +2642,8 @@ static void showSettingsWindow() {
         g_app->settingsWindow = nullptr;
         g_app->setCoatCombo = g_app->setDeleteSkinBtn = g_app->setBatchDeleteSkinBtn = g_app->setSkinsDirLabel = g_app->setResetSkinsDirBtn = g_app->setEyeCombo = g_app->setKbCombo = g_app->setDeleteKbBtn = nullptr;
         g_app->setScaleSlider = g_app->setScaleLabel = g_app->setRotSlider = g_app->setRotLabel = nullptr;
-        g_app->setFlipChk = g_app->setOutlineChk = g_app->setAngerChk = g_app->setPetChk = g_app->setAlwaysHuntChk = nullptr;
+        g_app->setFlipChk = g_app->setOutlineChk = g_app->setOutlineColorBtn = g_app->setAngerChk = g_app->setPetChk = g_app->setAlwaysHuntChk = nullptr;
+        for (int i = 0; i < kuro_outline::kPresetCount; ++i) g_app->setOutlinePresetBtns[i] = nullptr;
         g_app->setGamepadCombo = nullptr;
         g_app->setBadgesChk = g_app->setMouseBadgesChk = g_app->setLegendsChk = g_app->setMarqueeChk = g_app->setSkinSwapChk = g_app->setLevelKeyboardChk = g_app->setTypingLimbCombo = nullptr;
         g_app->setKeySoundCombo = g_app->setKeySoundVolume = nullptr;
@@ -2133,6 +2778,13 @@ static void showSettingsWindow() {
         }), nullptr);
         gtk_box_pack_start(GTK_BOX(sDirActions), chooseDirBtn, FALSE, FALSE, 0);
 
+        GtkWidget* openDirBtn = gtk_button_new_with_label(tr("打开", "Open", "Открыть"));
+        g_signal_connect(openDirBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer) {
+            SkinLibrary::ensureDir();
+            openUrlInBrowser(SkinLibrary::dir());
+        }), nullptr);
+        gtk_box_pack_start(GTK_BOX(sDirActions), openDirBtn, FALSE, FALSE, 0);
+
         app.setResetSkinsDirBtn = gtk_button_new_with_label(tr("恢复默认", "Reset", "Сбросить"));
         g_signal_connect(app.setResetSkinsDirBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer) {
             applySkinsDirectory(*g_app, "");
@@ -2249,6 +2901,113 @@ static void showSettingsWindow() {
         gtk_box_pack_start(GTK_BOX(rotBox), rotZeroBtn, FALSE, FALSE, 0);
         gtk_grid_attach(GTK_GRID(g), rotBox, 2, r++, 1, 1);
 
+        GtkWidget* outlineRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        app.setOutlineChk = gtk_check_button_new_with_label(tr("轮廓描边", "Outline", "Обводка"));
+        g_signal_connect(app.setOutlineChk, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer) {
+            if (g_app->settingsUpdating) return;
+            g_app->settings.whiteOutline = gtk_toggle_button_get_active(b);
+            g_app->settings.save();
+            const gboolean on = g_app->settings.whiteOutline ? TRUE : FALSE;
+            for (int i = 0; i < kuro_outline::kPresetCount; ++i) {
+                if (g_app->setOutlinePresetBtns[i]) {
+                    gtk_widget_set_sensitive(g_app->setOutlinePresetBtns[i], on);
+                    gtk_widget_queue_draw(g_app->setOutlinePresetBtns[i]);
+                }
+            }
+            if (g_app->setOutlineColorBtn) gtk_widget_set_sensitive(g_app->setOutlineColorBtn, on);
+            if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+        }), nullptr);
+        gtk_box_pack_start(GTK_BOX(outlineRow), app.setOutlineChk, FALSE, FALSE, 0);
+
+        GtkWidget* swatchBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+        for (int i = 0; i < kuro_outline::kPresetCount; ++i) {
+            GtkWidget* btn = gtk_button_new();
+            gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
+            gtk_style_context_add_class(gtk_widget_get_style_context(btn), "kuro-swatch");
+            gtk_widget_set_size_request(btn, 22, 22);
+            const auto& pr = kuro_outline::kPresets[i];
+            std::string tip = std::string(tr(pr.zh, pr.en, pr.ru)) + " (" + pr.hex + ")";
+            gtk_widget_set_tooltip_text(btn, tip.c_str());
+
+            GtkWidget* dot = gtk_drawing_area_new();
+            gtk_widget_set_size_request(dot, 22, 22);
+            auto drawSwatchDot = +[](GtkWidget* w, cairo_t* cr, gpointer data) -> gboolean {
+                const int idx = GPOINTER_TO_INT(data);
+                if (!g_app || idx < 0 || idx >= kuro_outline::kPresetCount) return FALSE;
+                const int ww = gtk_widget_get_allocated_width(w);
+                const int hh = gtk_widget_get_allocated_height(w);
+                const double cx = ww * 0.5;
+                const double cy = hh * 0.5;
+                const double box = (double)std::min(ww, hh);
+                const double alpha = gtk_widget_is_sensitive(w) ? 1.0 : 0.35;
+                const bool selected = (kuro_outline::presetIndex(g_app->settings.outlineColor) == idx);
+                constexpr double kPi2 = 6.28318530717958647692;
+                if (selected) {
+                    cairo_set_source_rgba(cr, 0.075, 0.075, 0.086, alpha);
+                    cairo_set_line_width(cr, 1.6);
+                    cairo_arc(cr, cx, cy, box * 0.5 - 1.2, 0.0, kPi2);
+                    cairo_stroke(cr);
+                }
+                const double rad = box * 0.5 - (selected ? 3.5 : 2.5);
+                const kuro_outline::RGB c = kuro_outline::kPresets[idx].rgb;
+                cairo_set_source_rgba(cr, c.r / 255.0, c.g / 255.0, c.b / 255.0, alpha);
+                cairo_arc(cr, cx, cy, rad, 0.0, kPi2);
+                cairo_fill(cr);
+                cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.24 * alpha);
+                cairo_set_line_width(cr, 0.85);
+                cairo_arc(cr, cx, cy, rad - 0.4, 0.0, kPi2);
+                cairo_stroke(cr);
+                return FALSE;
+            };
+            g_signal_connect(dot, "draw", G_CALLBACK(drawSwatchDot), GINT_TO_POINTER(i));
+            gtk_container_add(GTK_CONTAINER(btn), dot);
+            auto onClickSwatch = +[](GtkButton*, gpointer data) {
+                const int idx = GPOINTER_TO_INT(data);
+                if (!g_app || idx < 0 || idx >= kuro_outline::kPresetCount) return;
+                g_app->settings.outlineColor = kuro_outline::kPresets[idx].hex;
+                g_app->settings.save();
+                for (int j = 0; j < kuro_outline::kPresetCount; ++j) {
+                    if (g_app->setOutlinePresetBtns[j]) gtk_widget_queue_draw(g_app->setOutlinePresetBtns[j]);
+                }
+                if (g_app->setOutlineColorBtn) {
+                    const kuro_outline::RGB c = kuro_outline::kPresets[idx].rgb;
+                    GdkRGBA rgba = { c.r / 255.0, c.g / 255.0, c.b / 255.0, 1.0 };
+                    g_app->settingsUpdating = true;
+                    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(g_app->setOutlineColorBtn), &rgba);
+                    g_app->settingsUpdating = false;
+                }
+                if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+            };
+            g_signal_connect(btn, "clicked", G_CALLBACK(onClickSwatch), GINT_TO_POINTER(i));
+            app.setOutlinePresetBtns[i] = btn;
+            gtk_box_pack_start(GTK_BOX(swatchBox), btn, FALSE, FALSE, 0);
+        }
+
+        app.setOutlineColorBtn = gtk_color_button_new();
+        gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(app.setOutlineColorBtn), FALSE);
+        gtk_color_button_set_title(GTK_COLOR_BUTTON(app.setOutlineColorBtn),
+                                   tr("选择描边颜色", "Choose Outline Color", "Выбор цвета обводки"));
+        gtk_widget_set_tooltip_text(app.setOutlineColorBtn,
+                                    tr("自定义描边颜色", "Custom outline color", "Свой цвет обводки"));
+        auto onColorSet = +[](GtkColorButton* b, gpointer) {
+            if (!g_app || g_app->settingsUpdating) return;
+            GdkRGBA rgba = {};
+            gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(b), &rgba);
+            auto toByte = [](double v) -> uint8_t {
+                return (uint8_t)std::clamp((int)std::lround(v * 255.0), 0, 255);
+            };
+            g_app->settings.outlineColor = kuro_outline::formatHex(toByte(rgba.red), toByte(rgba.green), toByte(rgba.blue));
+            g_app->settings.save();
+            for (int j = 0; j < kuro_outline::kPresetCount; ++j) {
+                if (g_app->setOutlinePresetBtns[j]) gtk_widget_queue_draw(g_app->setOutlinePresetBtns[j]);
+            }
+            if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+        };
+        g_signal_connect(app.setOutlineColorBtn, "color-set", G_CALLBACK(onColorSet), nullptr);
+        gtk_box_pack_start(GTK_BOX(swatchBox), app.setOutlineColorBtn, FALSE, FALSE, 4);
+        gtk_box_pack_end(GTK_BOX(outlineRow), swatchBox, FALSE, FALSE, 0);
+        gtk_grid_attach(GTK_GRID(g), outlineRow, 0, r++, 3, 1);
+
         GtkWidget* optRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         app.setFlipChk = gtk_check_button_new_with_label(tr("水平翻转", "Flip Horizontal", "Отразить по горизонтали"));
         g_signal_connect(app.setFlipChk, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer) {
@@ -2256,13 +3015,6 @@ static void showSettingsWindow() {
             g_app->settings.flipHorizontal = gtk_toggle_button_get_active(b);
             g_app->settings.save();
             updateInputShape(*g_app);
-            if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
-        }), nullptr);
-        app.setOutlineChk = gtk_check_button_new_with_label(tr("白色贴纸描边", "White Sticker Outline", "Белая обводка (как у стикера)"));
-        g_signal_connect(app.setOutlineChk, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer) {
-            if (g_app->settingsUpdating) return;
-            g_app->settings.whiteOutline = gtk_toggle_button_get_active(b);
-            g_app->settings.save();
             if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
         }), nullptr);
         GtkWidget* resetBtn = gtk_button_new_with_label(tr("重置位置与朝向", "Reset Pose", "Сбросить позу"));
@@ -2276,7 +3028,6 @@ static void showSettingsWindow() {
             refreshSettingsWindow(*g_app);
         }), nullptr);
         gtk_box_pack_start(GTK_BOX(optRow), app.setFlipChk, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(optRow), app.setOutlineChk, FALSE, FALSE, 0);
         gtk_box_pack_end(GTK_BOX(optRow), resetBtn, FALSE, FALSE, 0);
         gtk_grid_attach(GTK_GRID(g), optRow, 0, r++, 3, 1);
     }
@@ -2590,20 +3341,12 @@ static void showSettingsWindow() {
             }
         }), nullptr);
         gtk_grid_attach(GTK_GRID(g), app.setLangCombo, 1, r, 1, 1);
-        GtkWidget* dirsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        GtkWidget* sDirBtn = gtk_button_new_with_label(tr("皮肤目录", "Skins", "Скины"));
-        g_signal_connect(sDirBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer) {
-            SkinLibrary::ensureDir();
-            openUrlInBrowser(SkinLibrary::dir());
-        }), nullptr);
         GtkWidget* kDirBtn = gtk_button_new_with_label(tr("键盘目录", "Keyboards", "Клавиатуры"));
         g_signal_connect(kDirBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer) {
             KeyboardSkinLibrary::ensureDir();
             openUrlInBrowser(KeyboardSkinLibrary::directory());
         }), nullptr);
-        gtk_box_pack_start(GTK_BOX(dirsBox), sDirBtn, TRUE, TRUE, 0);
-        gtk_box_pack_start(GTK_BOX(dirsBox), kDirBtn, TRUE, TRUE, 0);
-        gtk_grid_attach(GTK_GRID(g), dirsBox, 2, r++, 1, 1);
+        gtk_grid_attach(GTK_GRID(g), kDirBtn, 2, r++, 1, 1);
     }
 
     // Clean Bottom Action Bar (matches macOS & Windows 1:1, no emoji)
@@ -2636,15 +3379,15 @@ static void showChangelogDialog() {
     auto tr = [&](const char* zh, const char* eng, const char* ru) -> const char* { return kuro_i18n::pick(lang, zh, eng, ru); };
     std::string heading = std::string(tr("✨ KuroCat v", "✨ What's New in KuroCat v", "✨ Что нового в KuroCat v")) + APP_VERSION + (lang == kuro_i18n::LANG_ZH ? " 更新日志" : "");
     std::string body = tr(
-        "• 紧急修复与致歉：已移除 v1.7.2 中导致贴边卡死和闪退的「拖到屏幕边缘只露头」功能，给大家带来不便深表歉意；从 v1.7.2 升级时若小猫曾停在屏幕外沿，启动后会自动复位至屏幕内。\n\n"
-        "• 稳定性与防护修复：加固 AT-SPI 密码框焦点事件的 GVariant 类型校验，避免畸形 D-Bus 参数引发崩溃。\n\n"
-        "• 保留 v1.7.2 核心改进：AT-SPI 密码框自动闭眼隐私保护、MPRIS 播放器（含浏览器）耳机识别、PangoCairo 字形回退以及 XWayland/OBS/呼噜声与缓存优化。",
-        "• Emergency Hotfix & Apology: Removed the experimental Edge Peek feature introduced in v1.7.2 that caused edge-stuck and crash issues—we sincerely apologize for the disruption. Any cat parked past a screen edge in v1.7.2 is automatically returned inside the screen on launch.\n\n"
-        "• Stability Hardening: Added strict GVariant type validation for AT-SPI password focus events to guard against malformed D-Bus arguments.\n\n"
-        "• Kept from v1.7.2: AT-SPI password-field eye closure, MPRIS headphone detection (including browsers), PangoCairo glyph fallback, and XWayland/OBS/purr & cache fixes.",
-        "• Срочное исправление и извинения: удалена экспериментальная функция выглядывания из-за края экрана (v1.7.2), вызывавшая зависания и вылеты; приносим искренние извинения за неудобства. Позиция за краем экрана автоматически возвращается внутрь экрана.\n\n"
-        "• Повышение стабильности: усилена проверка типов GVariant в событиях фокуса AT-SPI для защиты от некорректных сообщений D-Bus.\n\n"
-        "• Сохранено из v1.7.2: закрытие глаз на паролях через AT-SPI, наушники по MPRIS (включая браузеры), подбор шрифтов PangoCairo и исправления XWayland/OBS/звука."
+        "• 端内更新彻底摆脱 GitHub API 限流：新增不限流的 GitHub 官方 `releases/latest` 302 跳转 + `SHA256SUMS.txt` 官方哈希校验回退通道，即使 `api.github.com` 返回 403/429 仍可优先走 `kurocat.cc` 国内高速源完成完整哈希验签并原地升级。\n\n"
+        "• Linux 密码框焦点 AT-SPI 权威复核与 X11 切窗去重：在 `_NET_ACTIVE_WINDOW` 切换时严格过滤同窗口重复通知，对竞态或滞后事件通过 AT-SPI `GetState` 权威复核 `ATSPI_STATE_FOCUSED`（含有限 IPC 重试），防止误清密码保护或捂眼残留。\n\n"
+        "• 大小写不敏感卷插件覆盖升级防误删：基于 `(st_dev, st_ino)` 校验底层文件同一性并在覆盖前安全隔离旧别名，避免升级后误删新插件。",
+        "• Rate-Limit-Proof In-App Updates: Added a GitHub web `releases/latest` 302 redirect + `SHA256SUMS.txt` fallback so in-app updates keep working with full GitHub SHA-256 verification and `kurocat.cc` mirror-first downloads even when `api.github.com` returns 403/429 rate limits.\n\n"
+        "• Linux X11 Focus Deduplication & Authoritative AT-SPI Password Focus: Deduplicates repeated `_NET_ACTIVE_WINDOW` notifications and verifies `ATSPI_STATE_FOCUSED` via AT-SPI `GetState` with bounded IPC retries to prevent race-condition drops or sticky password cover.\n\n"
+        "• Case-Insensitive Volume Plugin Upgrade Protection: Verifies underlying `(st_dev, st_ino)` identity and safely stages case-only aliases before stale cleanup so upgraded plugins are never deleted.",
+        "• Обновления без лимитов GitHub API: добавлен резервный канал через редирект 302 `releases/latest` и `SHA256SUMS.txt`, позволяющий безопасно обновляться через `kurocat.cc` с полной проверкой SHA-256 даже при ошибках 403/429 от `api.github.com`.\n\n"
+        "• Дедупликация окон X11 и проверка фокуса пароля AT-SPI: фильтрация повторных уведомлений `_NET_ACTIVE_WINDOW` и авторитетная проверка `ATSPI_STATE_FOCUSED` через AT-SPI `GetState` с ограниченными повторами при сбоях IPC.\n\n"
+        "• Защита обновлений плагинов: проверка `(st_dev, st_ino)` и безопасное резервное переименование исключают случайное удаление обновлённого плагина на томах без учёта регистра."
     );
     GtkWidget* dlg = gtk_message_dialog_new(
         nullptr, GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_INFO, GTK_BUTTONS_NONE,
@@ -2655,6 +3398,109 @@ static void showChangelogDialog() {
     g_signal_connect(dlg, "response", G_CALLBACK(+[](GtkDialog* d, gint resp, gpointer) {
         if (resp == GTK_RESPONSE_ACCEPT) showSettingsWindow();
         gtk_widget_destroy(GTK_WIDGET(d));
+    }), nullptr);
+    gtk_widget_show_all(dlg);
+}
+
+static void showInputPermissionHintDialog(LinuxApp& app, bool manual) {
+    if (app.permissionHintDialog) {
+        if (app.permissionHintStatusLabel) {
+            gtk_label_set_text(GTK_LABEL(app.permissionHintStatusLabel), app.input.statusText().c_str());
+        }
+        gtk_window_present(GTK_WINDOW(app.permissionHintDialog));
+        return;
+    }
+
+    CatSettings::PermissionHintState hintState = CatSettings::loadPermissionHint();
+    if (!manual) {
+        if (!app.input.needsPermissionHint()) return;
+        if (hintState.declined || hintState.inputRuleOfferedFor == APP_VERSION) return;
+        hintState.inputRuleOfferedFor = APP_VERSION;
+        CatSettings::savePermissionHint(hintState);
+    }
+
+    const int lang = kuro_i18n::clampLanguage(app.settings.language);
+    auto tr = [&](const char* zh, const char* eng, const char* ru) -> const char* {
+        return kuro_i18n::pick(lang, zh, eng, ru);
+    };
+
+    GtkWidget* dlg = gtk_dialog_new_with_buttons(
+        tr("Wayland 输入权限说明", "Wayland Input Permission", "Права ввода в Wayland"),
+        nullptr,
+        GTK_DIALOG_DESTROY_WITH_PARENT,
+        tr("重试检测", "Retry", "Повторить"), GTK_RESPONSE_APPLY,
+        tr("关闭", "Close", "Закрыть"), GTK_RESPONSE_CLOSE,
+        nullptr);
+    gtk_window_set_resizable(GTK_WINDOW(dlg), FALSE);
+
+    GtkWidget* area = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(area), 14);
+    gtk_box_set_spacing(GTK_BOX(area), 10);
+
+    GtkWidget* statusLbl = gtk_label_new(app.input.statusText().c_str());
+    gtk_widget_set_halign(statusLbl, GTK_ALIGN_START);
+    gtk_label_set_justify(GTK_LABEL(statusLbl), GTK_JUSTIFY_LEFT);
+    gtk_label_set_line_wrap(GTK_LABEL(statusLbl), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(statusLbl), 58);
+    gtk_box_pack_start(GTK_BOX(area), statusLbl, FALSE, FALSE, 0);
+
+    const char* body = tr(
+        "当前处于 Wayland 会话，应用无法读取 /dev/input/event* 设备，因此键鼠仅在浏览器等 XWayland 应用内生效，在桌面、文件管理器与控制中心等原生窗口中不会响应。\n\n"
+        "KuroCat 不在运行时请求提权，请任选以下方式启用全局监听（使用 udev uaccess 为当前登录会话授予 ACL，注销即回收）：\n\n"
+        "1. 改用 .deb 安装包：安装时自动写入并重载 udev 规则，注销并重新登录后生效；卸载包时自动清理。\n"
+        "2. 交给管理员配置：将安装包中的 99-kurocat-input-uaccess.rules 安装到 /etc/udev/rules.d/（权限 0644）或运行 bash install.sh --with-input-access，然后执行 udevadm control --reload-rules && udevadm trigger --subsystem-match=input 并重新登录。\n\n"
+        "权限就绪后，点击下方「重试检测」即可免重启生效。",
+        "You are in a Wayland session and KuroCat cannot read /dev/input/event*. Input only works inside XWayland apps (such as browsers) and will not respond on the desktop, file manager, or system settings.\n\n"
+        "KuroCat does not elevate privileges at runtime. Choose either option to enable global monitoring (uses udev uaccess ACL scoped to your active login session):\n\n"
+        "1. Install the .deb package: writes and reloads the udev rule automatically; log out and log back in to apply, and removing the package cleans it up.\n"
+        "2. Ask an administrator: install 99-kurocat-input-uaccess.rules from the archive to /etc/udev/rules.d/ (mode 0644) or run bash install.sh --with-input-access, then run udevadm control --reload-rules && udevadm trigger --subsystem-match=input and log in again.\n\n"
+        "Once access is granted, click \"Retry\" below to activate without restarting KuroCat.",
+        "Активен сеанс Wayland, и KuroCat не может читать /dev/input/event*. Ввод работает только в приложениях XWayland (например, в браузерах) и не реагирует на рабочем столе, в файловом менеджере и системных настройках.\n\n"
+        "KuroCat не запрашивает права администратора во время работы. Выберите один из способов включить глобальный ввод (через udev uaccess ACL только для текущего сеанса входа):\n\n"
+        "1. Установите пакет .deb: правило udev записывается и перезагружается автоматически; перелогиньтесь для применения. При удалении пакета правило удаляется само.\n"
+        "2. Обратитесь к администратору: установите 99-kurocat-input-uaccess.rules из архива в /etc/udev/rules.d/ (права 0644) или выполните bash install.sh --with-input-access, затем запустите udevadm control --reload-rules && udevadm trigger --subsystem-match=input и перелогиньтесь.\n\n"
+        "Когда права появятся, нажмите «Повторить» ниже — перезапускать KuroCat не нужно.");
+    GtkWidget* bodyLbl = gtk_label_new(body);
+    gtk_widget_set_halign(bodyLbl, GTK_ALIGN_START);
+    gtk_label_set_justify(GTK_LABEL(bodyLbl), GTK_JUSTIFY_LEFT);
+    gtk_label_set_line_wrap(GTK_LABEL(bodyLbl), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(bodyLbl), 58);
+    gtk_label_set_selectable(GTK_LABEL(bodyLbl), TRUE);
+    gtk_box_pack_start(GTK_BOX(area), bodyLbl, FALSE, FALSE, 0);
+
+    GtkWidget* declineChk = gtk_check_button_new_with_label(
+        tr("不再提示", "Don't show again", "Больше не показывать"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(declineChk), hintState.declined ? TRUE : FALSE);
+    gtk_box_pack_start(GTK_BOX(area), declineChk, FALSE, FALSE, 2);
+
+    app.permissionHintDialog = dlg;
+    app.permissionHintStatusLabel = statusLbl;
+    app.permissionHintDeclineChk = declineChk;
+
+    g_signal_connect(dlg, "response", G_CALLBACK(+[](GtkDialog* d, gint resp, gpointer) {
+        if (resp == GTK_RESPONSE_APPLY) {
+            if (g_app) {
+                g_app->input.reopenEvdev();
+                if (g_app->permissionHintStatusLabel) {
+                    gtk_label_set_text(GTK_LABEL(g_app->permissionHintStatusLabel), g_app->input.statusText().c_str());
+                }
+            }
+            return;
+        }
+        if (g_app && g_app->permissionHintDeclineChk) {
+            auto st = CatSettings::loadPermissionHint();
+            st.inputRuleOfferedFor = APP_VERSION;
+            st.declined = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(g_app->permissionHintDeclineChk)) ? true : false;
+            CatSettings::savePermissionHint(st);
+        }
+        gtk_widget_destroy(GTK_WIDGET(d));
+    }), nullptr);
+    g_signal_connect(dlg, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer) {
+        if (g_app) {
+            g_app->permissionHintDialog = nullptr;
+            g_app->permissionHintStatusLabel = nullptr;
+            g_app->permissionHintDeclineChk = nullptr;
+        }
     }), nullptr);
     gtk_widget_show_all(dlg);
 }
@@ -2680,6 +3526,11 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
     auto tr = [&](const char* zh, const char* eng, const char* ru) -> const char* { return kuro_i18n::pick(lang, zh, eng, ru); };
 
     addDisabled(app.input.statusText());
+    if (app.input.isWaylandSession() && !app.input.isEvdevActive) {
+        addAction(tr("🔧 输入权限说明 / 重试检测…", "🔧 Input Permission Guide / Retry…", "🔧 Права ввода / Повторить…"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
+            if (g_app) showInputPermissionHintDialog(*g_app, true);
+        }));
+    }
     {
         const std::string today = std::to_string(app.input.totalKeystrokesToday);
         const std::string kpm = std::to_string(app.input.currentKPM());
@@ -2758,19 +3609,77 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         g_signal_connect(importItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) { showDressingRoom(); }), nullptr);
         gtk_menu_shell_append(GTK_MENU_SHELL(sub), importItem);
 
-        GtkWidget* subWorkshopItem = gtk_menu_item_new_with_label(tr("打开皮肤工坊…", "Open Skin Workshop…", "Открыть мастерскую скинов…"));
-        g_signal_connect(subWorkshopItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-            openUrlInBrowser("https://chanke17.github.io/KuroCat-Workshop/");
-        }), nullptr);
-        gtk_menu_shell_append(GTK_MENU_SHELL(sub), subWorkshopItem);
-
         GtkWidget* parent = gtk_menu_item_new_with_label(tr("猫咪皮肤 🐱", "Cat Skin 🐱", "Скин кота 🐱"));
         gtk_menu_item_set_submenu(GTK_MENU_ITEM(parent), sub);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), parent);
     }
 
+    // Minimalist Plugins (.kuroplugin v1) submenu
+    {
+        GtkWidget* pSub = gtk_menu_new();
+        for (const auto& p : app.plugins.plugins) {
+            GtkWidget* it = gtk_check_menu_item_new_with_label(p.spec.manifest.localizedName(app.settings.language).c_str());
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(it), p.enabled);
+            g_object_set_data_full(G_OBJECT(it), "plugin-id", g_strdup(p.spec.manifest.id.c_str()), g_free);
+            g_signal_connect(it, "toggled", G_CALLBACK(+[](GtkCheckMenuItem* item, gpointer) {
+                const char* pid = (const char*)g_object_get_data(G_OBJECT(item), "plugin-id");
+                if (pid && g_app) {
+                    g_app->plugins.setEnabled(pid, gtk_check_menu_item_get_active(item));
+                    syncPluginRuntimeAndSignals(*g_app);
+                    updateInputShape(*g_app);
+                    if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+                }
+            }), nullptr);
+            gtk_menu_shell_append(GTK_MENU_SHELL(pSub), it);
+        }
+        if (!app.plugins.plugins.empty()) {
+            gtk_menu_shell_append(GTK_MENU_SHELL(pSub), gtk_separator_menu_item_new());
+            GtkWidget* delSub = gtk_menu_new();
+            for (const auto& p : app.plugins.plugins) {
+                GtkWidget* di = gtk_menu_item_new_with_label(p.spec.manifest.localizedName(app.settings.language).c_str());
+                g_object_set_data_full(G_OBJECT(di), "plugin-id", g_strdup(p.spec.manifest.id.c_str()), g_free);
+                g_signal_connect(di, "activate", G_CALLBACK(+[](GtkMenuItem* item, gpointer) {
+                    const char* pid = (const char*)g_object_get_data(G_OBJECT(item), "plugin-id");
+                    if (pid && g_app) {
+                        g_app->plugins.remove(pid);
+                        syncPluginRuntimeAndSignals(*g_app);
+                        updateInputShape(*g_app);
+                        if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+                    }
+                }), nullptr);
+                gtk_menu_shell_append(GTK_MENU_SHELL(delSub), di);
+            }
+            GtkWidget* delParent = gtk_menu_item_new_with_label(tr("🗑 删除插件…", "🗑 Delete Plugin…", "🗑 Удалить плагин…"));
+            gtk_menu_item_set_submenu(GTK_MENU_ITEM(delParent), delSub);
+            gtk_menu_shell_append(GTK_MENU_SHELL(pSub), delParent);
+            gtk_menu_shell_append(GTK_MENU_SHELL(pSub), gtk_separator_menu_item_new());
+        }
+        GtkWidget* impItem = gtk_menu_item_new_with_label(tr("导入插件 (.kuroplugin)…", "Import Plugin (.kuroplugin)…", "Импорт плагина (.kuroplugin)…"));
+        g_signal_connect(impItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) { choosePluginFile(); }), nullptr);
+        gtk_menu_shell_append(GTK_MENU_SHELL(pSub), impItem);
+
+        GtkWidget* dirItem = gtk_menu_item_new_with_label(tr("打开插件目录", "Open Plugins Folder", "Открыть папку плагинов"));
+        g_signal_connect(dirItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) {
+            if (g_app) {
+                g_app->plugins.ensureDirectory();
+                openUrlInBrowser(g_app->plugins.directory());
+            }
+        }), nullptr);
+        gtk_menu_shell_append(GTK_MENU_SHELL(pSub), dirItem);
+
+        GtkWidget* mktItem = gtk_menu_item_new_with_label(tr("浏览插件市场…", "Browse Plugin Market…", "Открыть магазин плагинов…"));
+        g_signal_connect(mktItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) {
+            openUrlInBrowser("https://workshop.kurocat.cc/#plugins");
+        }), nullptr);
+        gtk_menu_shell_append(GTK_MENU_SHELL(pSub), mktItem);
+
+        GtkWidget* pParent = gtk_menu_item_new_with_label(tr("插件 🧩", "Plugins 🧩", "Плагины 🧩"));
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(pParent), pSub);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), pParent);
+    }
+
     addAction(tr("🎨 皮肤工坊（制作皮肤）…", "🎨 Skin Workshop (Create Skins)…", "🎨 Мастерская скинов (создать свой)…"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-        openUrlInBrowser("https://chanke17.github.io/KuroCat-Workshop/");
+        openUrlInBrowser("https://workshop.kurocat.cc/");
     }));
 
     addAction(tr("🌐 软件官网 (kurocat.cc)", "🌐 Website (kurocat.cc)", "🌐 Сайт (kurocat.cc)"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
@@ -2854,7 +3763,19 @@ static gboolean onDraw(GtkWidget* widget, cairo_t* cr, gpointer) {
 
     cairo_save(cr);
     cairo_scale(cr, (double)w / CatPhysics::CanvasWidth, (double)h / CatPhysics::CanvasHeight);
+    bool usePluginAlpha = g_app && g_app->settings.obsCaptureMode != 2 && g_app->physics.pluginOpacity < 0.995f;
+    if (usePluginAlpha) cairo_push_group(cr);
     CatRenderer::draw(cr, g_app->physics, g_app->settings, activeSkin(*g_app), activeKeyboardSkin(*g_app));
+    if (usePluginAlpha) {
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, std::clamp((double)g_app->physics.pluginOpacity, 0.12, 1.0));
+    }
+    if (g_app && g_app->pluginRuntime.hasActivePlugins() && g_app->pluginRuntime.overlay().hasAnyOverlay) {
+        kuro_linux_plugin_ui::drawOverlays(cr, g_app->pluginRuntime.overlay());
+    }
+    if (g_app && g_app->dropHoverState.active) {
+        drawDropHoverOverlay(cr, g_app->dropHoverState);
+    }
     cairo_restore(cr);
     return FALSE;
 }
@@ -2945,6 +3866,21 @@ static gboolean onButtonPress(GtkWidget*, GdkEventButton* evt, gpointer) {
                 updateInputShape(*g_app);
                 gtk_widget_queue_draw(g_app->drawArea);
                 return TRUE;
+            }
+        } else if (g_app->pluginRuntime.hasActivePlugins() && g_app->winW > 0 && g_app->winH > 0) {
+            Pt rawCp = {
+                (float)(evt->x / (double)g_app->winW * CatPhysics::CanvasWidth),
+                (float)(evt->y / (double)g_app->winH * CatPhysics::CanvasHeight)
+            };
+            bool wasDrawerOpen = g_app->pluginRuntime.overlay().pomodoroDrawerOpen;
+            if (g_app->pluginRuntime.handleClick(rawCp.x, rawCp.y, &g_app->plugins)) {
+                updateInputShape(*g_app);
+                gtk_widget_queue_draw(g_app->drawArea);
+                return TRUE;
+            }
+            if (wasDrawerOpen != g_app->pluginRuntime.overlay().pomodoroDrawerOpen) {
+                updateInputShape(*g_app);
+                gtk_widget_queue_draw(g_app->drawArea);
             }
         }
         g_app->isDragging = true;
@@ -3064,6 +4000,31 @@ static gboolean onButtonRelease(GtkWidget*, GdkEventButton* evt, gpointer) {
 
 static gboolean onScrollEvent(GtkWidget*, GdkEventScroll* evt, gpointer) {
     if (!g_app) return FALSE;
+    if (g_app->pluginRuntime.hasActivePlugins() && g_app->winW > 0 && g_app->winH > 0) {
+        Pt rawCp = {
+            (float)(evt->x / (double)g_app->winW * CatPhysics::CanvasWidth),
+            (float)(evt->y / (double)g_app->winH * CatPhysics::CanvasHeight)
+        };
+        if (g_app->pluginRuntime.hitTestInteractive(rawCp.x, rawCp.y)) {
+            bool shiftHeld = (evt->state & GDK_SHIFT_MASK) != 0;
+            int deltaSteps = 0;
+            if (evt->direction == GDK_SCROLL_UP) deltaSteps = 1;
+            else if (evt->direction == GDK_SCROLL_DOWN) deltaSteps = -1;
+            else if (shiftHeld && evt->direction == GDK_SCROLL_LEFT) deltaSteps = 1;
+            else if (shiftHeld && evt->direction == GDK_SCROLL_RIGHT) deltaSteps = -1;
+            else if (evt->direction == GDK_SCROLL_SMOOTH) {
+                double d = (shiftHeld && std::fabs(evt->delta_x) > std::fabs(evt->delta_y))
+                    ? evt->delta_x : evt->delta_y;
+                if (d < -0.01) deltaSteps = 1;
+                else if (d > 0.01) deltaSteps = -1;
+            }
+            if (deltaSteps != 0 && g_app->pluginRuntime.handleWheel(rawCp.x, rawCp.y, deltaSteps, shiftHeld, &g_app->plugins)) {
+                gtk_widget_queue_draw(g_app->drawArea);
+                return TRUE;
+            }
+            return TRUE;
+        }
+    }
     bool altHeld = (evt->state & GDK_MOD1_MASK) != 0;
     if (g_app->settings.fullClickThrough && !altHeld) return FALSE;
     double step = 0.0;
@@ -3093,7 +4054,7 @@ static guint desiredFrameIntervalMs(const LinuxApp& app) {
     if (!app.isVisible || app.hiddenByFullscreen) return 250;
     if (app.settings.highFrameRate) return 16;
     double now = nowSeconds();
-    bool busy = app.isDragging || app.demoActive || !app.input.activeKeys.empty()
+    bool busy = app.isDragging || !app.input.activeKeys.empty()
         || app.input.leftMouseDown || app.input.rightMouseDown || app.input.otherMouseDown
         || (now - app.input.lastAnyInputTime()) < 2.5
         || !app.physics.floatingKeycaps.empty() || !app.physics.tabletTrail.empty()
@@ -3112,7 +4073,9 @@ static guint desiredFrameIntervalMs(const LinuxApp& app) {
         || app.physics.dizzyIntensity.value > 0.02f
         || app.physics.angerIntensity.value > 0.02f
         || app.physics.petHeadIntensity > 0.02f || app.physics.petBodyIntensity > 0.02f
-        || app.physics.isSkinSwapping();
+        || app.physics.isSkinSwapping()
+        || app.pluginRuntime.hasActiveAnimation()
+        || app.dropHoverState.active;
     if (busy) return 33;
     // Headphone nod/sway is continuous motion: keep it at 30fps instead of the 20fps idle rate (#52).
     if (app.physics.musicIntensity > 0.01f || app.physics.isMusicPlaying) return 33;
@@ -3441,20 +4404,6 @@ static gboolean onFrameTick(gpointer) {
         }
     }
 
-    if (g_app->demoActive) {
-        static const PhysicalKey demoKeys[] = {
-            PhysicalKey::W, PhysicalKey::A, PhysicalKey::S, PhysicalKey::D,
-            PhysicalKey::F, PhysicalKey::J, PhysicalKey::O, PhysicalKey::E,
-            PhysicalKey::Space, PhysicalKey::LeftShift
-        };
-        int targetIdx = (int)((now - g_app->demoStartTime) / 0.13);
-        while (g_app->demoStepIdx <= targetIdx && g_app->demoStepIdx < 10) {
-            g_app->physics.triggerKeyDown(demoKeys[g_app->demoStepIdx], g_app->settings, activeSkin(*g_app).typingStyle, &g_app->input);
-            g_app->demoStepIdx++;
-        }
-        if (g_app->demoStepIdx >= 10) g_app->demoActive = false;
-    }
-
     // Geometry comes from configure-event; re-sync occasionally as a safety net.
     if (now - g_app->lastGeometryRefresh > 3.0) refreshWindowGeometry(*g_app);
     // XQueryPointer uses root pixels; the GTK window geometry uses logical units.
@@ -3467,7 +4416,7 @@ static gboolean onFrameTick(gpointer) {
     const int winW = g_app->winW * cursorScale, winH = g_app->winH * cursorScale;
 
     // Petting detection using global cursor position (works in Smart AND Full Click-Through modes!)
-    if (!obsHidden && g_app->input.hasExactCursorPosition() &&
+    if (!obsHidden && !g_app->settings.isEditMode && g_app->input.hasExactCursorPosition() &&
         !g_app->isDragging && !g_app->isRotating && g_app->activeResizeCorner < 0 && winW > 0 && winH > 0) {
         Pt cur = g_app->input.lastCursorPos;
         if (cur.x >= winX && cur.x <= winX + winW && cur.y >= winY && cur.y <= winY + winH) {
@@ -3478,6 +4427,12 @@ static gboolean onFrameTick(gpointer) {
             Pt cp = CatRenderer::canvasPointToCatSpace(rawCp, g_app->settings.flipHorizontal, g_app->settings.rotationDeg);
             CatHitZone zone = CatRenderer::hitTest(cp, g_app->physics, activeSkin(*g_app));
             g_app->physics.updateTailHover(&cp);
+            if (g_app->pluginRuntime.hasActivePlugins()) {
+                int pZone = CatRenderer::hitTestPluginHoverZone(cp, g_app->physics, activeSkin(*g_app));
+                bool hoverCat = (pZone == 1 || pZone == 2);
+                bool hoverAcc = (pZone == 3 || pZone == 4);
+                g_app->pluginRuntime.onHover(now, hoverCat, hoverAcc);
+            }
             if (zone == CatHitZone::Head) {
                 bool skipPetForHunt = ((activeSkin(*g_app).renderStyle == SkinRenderStyle::Douni || activeSkin(*g_app).renderStyle == SkinRenderStyle::Beagle)
                     && g_app->physics.huntIntensity.value > 0.20f);
@@ -3499,10 +4454,12 @@ static gboolean onFrameTick(gpointer) {
         } else {
             g_app->hasLastHover = false;
             g_app->physics.updateTailHover(nullptr);
+            if (g_app->pluginRuntime.hasActivePlugins()) g_app->pluginRuntime.onHover(now, false, false);
         }
-    } else if (obsHidden || !g_app->input.hasExactCursorPosition()) {
+    } else {
         g_app->physics.updateTailHover(nullptr);
         g_app->hasLastHover = false;
+        if (g_app->pluginRuntime.hasActivePlugins()) g_app->pluginRuntime.onHover(now, false, false);
     }
 
     // Physics clamps dt to 1/25s; sub-step slower idle frames so animations keep real-time speed.
@@ -3510,6 +4467,50 @@ static gboolean onFrameTick(gpointer) {
     const SkinSpec& curSkin = activeSkin(*g_app);
     bool isClassicBuiltIn = (curSkin.id == "builtin:0" || curSkin.id == "builtin:1" || curSkin.id == "builtin:2" || curSkin.id == "builtin:3");
     g_app->physics.setPasswordFieldFocused(g_app->passwordFocus.isPassword());
+    if (g_app->pluginRuntime.hasActivePlugins()) {
+        g_app->pluginRuntime.onPasswordFocus(g_app->physics.passwordFieldFocused);
+        if (g_app->pluginRuntime.needsCapsSignal()) {
+            g_app->pluginRuntime.onCapsLock(querySystemCapsLockLinux());
+        }
+        if (curSkin.id != g_app->lastPluginSkinId) {
+            if (!g_app->lastPluginSkinId.empty()) {
+                g_app->pluginRuntime.onSkinSwap(now, g_app->lastPluginSkinName, curSkin.name);
+            }
+            g_app->lastPluginSkinId = curSkin.id;
+            g_app->lastPluginSkinName = curSkin.name;
+        }
+        if (g_app->pluginRuntime.needsAppFocusSignal()) {
+            const bool fallbackDue = !g_app->x11AppFocusFilterInstalled && (now - g_app->lastPluginAppCheck >= 2.5);
+            if ((g_app->pluginAppFocusDirty && (now - g_app->lastPluginAppCheck >= 0.08)) || fallbackDue) {
+                g_app->pluginAppFocusDirty = false;
+                g_app->lastPluginAppCheck = now;
+                std::string appName = queryActiveAppNameLinux();
+                if (!appName.empty()) g_app->pluginRuntime.onAppFocus(now, appName);
+            }
+        }
+        bool hadPomo = g_app->pluginRuntime.overlay().showPomodoro;
+        bool hadPomoDrawer = g_app->pluginRuntime.overlay().pomodoroDrawerOpen;
+        g_app->pluginRuntime.tick(now, dt);
+        const auto& pv = g_app->pluginRuntime.visual();
+        g_app->physics.pluginOpacity = pv.opacity;
+        g_app->physics.pluginPrivacyCover = pv.privacyCover;
+        g_app->physics.pluginPrivacyStyle = (int)pv.privacyStyle;
+        g_app->physics.pluginEarFold = pv.earFold;
+        g_app->physics.pluginMood = (int)pv.mood;
+        if (pv.bounceTriggered) g_app->physics.triggerPluginBounce();
+        if (hadPomo != g_app->pluginRuntime.overlay().showPomodoro
+            || hadPomoDrawer != g_app->pluginRuntime.overlay().pomodoroDrawerOpen) {
+            updateInputShape(*g_app);
+        }
+    } else {
+        g_app->physics.pluginOpacity = 1.0f;
+        g_app->physics.pluginPrivacyCover = false;
+        g_app->physics.pluginPrivacyStyle = 0;
+        g_app->physics.pluginEarFold = 0.0f;
+        g_app->physics.pluginMood = 0;
+        g_app->lastPluginSkinId = curSkin.id;
+        g_app->lastPluginSkinName = curSkin.name;
+    }
     const bool wasHoldingGamepad = g_app->physics.holdsGamepad();
     updateGamepad(*g_app,now,dt,curSkin.supportsGamepad());
     for (int i = 0; i < substeps; ++i) {
@@ -3543,7 +4544,8 @@ static gboolean onFrameTick(gpointer) {
         std::string skinId;
         std::string kbSkinId;
         float scale = 0.0f, rotationDeg = 0.0f;
-        bool flipHorizontal = false, isEditMode = false, showKeyBadges = false, showMouseBadges = false;
+        bool flipHorizontal = false, whiteOutline = true, isEditMode = false, showKeyBadges = false, showMouseBadges = false;
+        uint32_t outlineColorRgb = 0xFFFFFFu;
         int obsCaptureMode = 0;
         bool isMusicPlaying = false;
         bool passwordFieldFocused = false;
@@ -3557,6 +4559,10 @@ static gboolean onFrameTick(gpointer) {
         float hunt = 0.0f, dizzy = 0.0f, anger = 0.0f, petHead = 0.0f, petBody = 0.0f;
         size_t floatingKeycaps = 0, tabletTrail = 0;
         bool skinSwapping = false;
+        float pluginOpacity = 1.0f, pluginCover = 0.0f;
+        int pluginMood = 0;
+        uint64_t pluginOverlaySig = 0;
+        kuro_drop::DropHoverState dropHoverState;
     };
     static RenderedPoseSnapshot s_lastDrawn;
 
@@ -3576,14 +4582,18 @@ static gboolean onFrameTick(gpointer) {
             || !nearEq(s_lastDrawn.headTilt, ph.headTilt.value));
     const bool shadowHandsMoved = curSkin.builtIn && curSkin.id == "builtin:mimikyu"
         && (!nearEq(s_lastDrawn.leftPawReach,ph.leftPawReach.value) || !nearEq(s_lastDrawn.rightPawReach,ph.rightPawReach.value));
-    bool dirty = shadowHandsMoved || !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad() || gengarHeadMoved
+    const uint32_t curOutlineRgb = kuro_outline::rgb24OrDefault(st.outlineColor);
+    const uint64_t curPluginOverlaySig = g_app->pluginRuntime.overlayVisualSignature();
+    bool dirty = !s_lastDrawn.valid || gamepadPoseChanged || ph.holdsGamepad() || gengarHeadMoved || shadowHandsMoved
         || ph.isSkinSwapping() || s_lastDrawn.skinSwapping != ph.isSkinSwapping()
         || want < 50
-        || g_app->isDragging || g_app->isRotating || g_app->activeResizeCorner >= 0 || g_app->demoActive
+        || g_app->isDragging || g_app->isRotating || g_app->activeResizeCorner >= 0
         || s_lastDrawn.winW != winW || s_lastDrawn.winH != winH
         || s_lastDrawn.skinId != curSkin.id || s_lastDrawn.kbSkinId != kbId
         || !nearEq(s_lastDrawn.scale, st.scale) || !nearEq(s_lastDrawn.rotationDeg, st.rotationDeg)
         || s_lastDrawn.flipHorizontal != st.flipHorizontal
+        || s_lastDrawn.whiteOutline != st.whiteOutline
+        || s_lastDrawn.outlineColorRgb != curOutlineRgb
         || s_lastDrawn.isEditMode != st.isEditMode
         || s_lastDrawn.showKeyBadges != st.showKeyBadges
         || s_lastDrawn.showMouseBadges != st.showMouseBadges
@@ -3607,15 +4617,27 @@ static gboolean onFrameTick(gpointer) {
         || !nearEq(s_lastDrawn.petHead, ph.petHeadIntensity)
         || !nearEq(s_lastDrawn.petBody, ph.petBodyIntensity)
         || s_lastDrawn.floatingKeycaps != ph.floatingKeycaps.size()
-        || s_lastDrawn.tabletTrail != ph.tabletTrail.size();
+        || s_lastDrawn.tabletTrail != ph.tabletTrail.size()
+        || !nearEq(s_lastDrawn.pluginOpacity, ph.pluginOpacity)
+        || !nearEq(s_lastDrawn.pluginCover, ph.pluginFrontPawCoverProgress)
+        || s_lastDrawn.pluginMood != ph.pluginMood
+        || s_lastDrawn.pluginOverlaySig != curPluginOverlaySig
+        || s_lastDrawn.dropHoverState != g_app->dropHoverState;
 
     if (dirty) {
         s_lastDrawn.valid = true;
+        s_lastDrawn.pluginOpacity = ph.pluginOpacity;
+        s_lastDrawn.pluginCover = ph.pluginFrontPawCoverProgress;
+        s_lastDrawn.pluginMood = ph.pluginMood;
+        s_lastDrawn.pluginOverlaySig = curPluginOverlaySig;
+        s_lastDrawn.dropHoverState = g_app->dropHoverState;
         s_lastDrawn.winW = winW; s_lastDrawn.winH = winH;
         s_lastDrawn.skinId = curSkin.id; s_lastDrawn.kbSkinId = kbId;
         s_lastDrawn.skinSwapping = ph.isSkinSwapping();
         s_lastDrawn.scale = st.scale; s_lastDrawn.rotationDeg = st.rotationDeg;
         s_lastDrawn.flipHorizontal = st.flipHorizontal;
+        s_lastDrawn.whiteOutline = st.whiteOutline;
+        s_lastDrawn.outlineColorRgb = curOutlineRgb;
         s_lastDrawn.isEditMode = st.isEditMode;
         s_lastDrawn.showKeyBadges = st.showKeyBadges;
         s_lastDrawn.showMouseBadges = st.showMouseBadges;
@@ -3745,12 +4767,18 @@ int main(int argc, char** argv) {
     app.lastSavedPetSessions = app.physics.totalPetSessions;
     app.skins.reload();
     app.kbLibrary.reload();
+    app.plugins.reload();
+    syncPluginRuntimeAndSignals(app);
+    std::vector<std::string> cliImportFiles;
     for (int i = 1; i < argc; ++i) {
         if (!argv[i] || argv[i][0] == '-') continue;
         std::string arg = argv[i];
-        if (KeyboardSkinLibrary::looksLikeKeyboardFile(arg) || hasSuffixCI(arg, ".kurocat")) {
-            importDroppedFile(app, arg, true);
+        if (kuro_drop::sniffAssetKindFile(arg) != kuro_drop::AssetKind::Unsupported) {
+            cliImportFiles.push_back(std::move(arg));
         }
+    }
+    if (!cliImportFiles.empty()) {
+        importDroppedPaths(app, cliImportFiles, false);
     }
     if (isAutoStartEnabled()) {
         // Keep Exec path updated if user moved portable kurocat binary
@@ -3770,6 +4798,14 @@ int main(int argc, char** argv) {
         }
         auto label = app.settings.showKeyBadges ? layoutKeyBadge(k, keycode) : std::string{};
         app.physics.triggerKeyDown(k, app.settings, activeSkin(app).typingStyle, &app.input, label);
+        if (app.pluginRuntime.hasActivePlugins()) {
+            if (!isModifierKey(k)) {
+                app.pluginRuntime.onTypingBeat(nowSeconds(), prefersViewerLeftPaw(k), false);
+            }
+            if (k == PhysicalKey::CapsLock && app.pluginRuntime.needsCapsSignal()) {
+                app.pluginRuntime.onCapsLock(querySystemCapsLockLinux());
+            }
+        }
         app.keySound.keyDown(isWideKeySound(k));
     };
     app.input.onKeyUp = [&](PhysicalKey k) {
@@ -3822,7 +4858,7 @@ int main(int argc, char** argv) {
         return FALSE;
     }), nullptr);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
-    enableSkinDrop(app.window, true, true); // .kurocat / .kurokb / keyboard.json dropped onto the cat is imported and worn right away
+    enableCatWindowDrop(app.window); // unified KuroDropRouter + live DropHoverState on cat window
     g_signal_connect(app.window, "realize", G_CALLBACK(+[](GtkWidget* w, gpointer) {
         updateInputShape(*g_app);
         if (GdkWindow* gw = gtk_widget_get_window(w)) {
@@ -3862,9 +4898,31 @@ int main(int argc, char** argv) {
             return G_SOURCE_REMOVE;
         }, nullptr);
     }
+    if (app.input.isWaylandSession()) {
+        g_timeout_add(1800, +[](gpointer) -> gboolean {
+            if (!g_app) return G_SOURCE_REMOVE;
+            static int retries = 0;
+            if (!g_app->input.hasCompletedInitialEvdevScan() && retries < 10) {
+                ++retries;
+                return G_SOURCE_CONTINUE;
+            }
+            showInputPermissionHintDialog(*g_app, false);
+            return G_SOURCE_REMOVE;
+        }, nullptr);
+    }
     startAsyncUpdateCheck(false, 2500);
 
     gtk_main();
+    if (app.x11AppFocusFilterInstalled) {
+        if (GdkDisplay* gdpy = gdk_display_get_default()) {
+            if (GdkScreen* scr = gdk_display_get_default_screen(gdpy)) {
+                if (GdkWindow* rootGdk = gdk_screen_get_root_window(scr)) {
+                    gdk_window_remove_filter(rootGdk, onRootActiveWindowXEvent, nullptr);
+                }
+            }
+        }
+        app.x11AppFocusFilterInstalled = false;
+    }
     stopMusicPoller();
     CatSettings::saveStats(app.statsDay, app.input.totalKeystrokesToday, app.physics.totalPetSessions);
     app.input.stop();

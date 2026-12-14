@@ -11,6 +11,7 @@
 #include "../../shared/UiLanguage.hpp"
 #include "InputEngine.hpp"
 #include "../../shared/Gamepad.hpp"
+#include "../../shared/OutlineColor.hpp"
 #include "../../shared/SkinSwap.hpp"
 
 enum class CatCoatTheme : int {
@@ -87,6 +88,7 @@ struct CatSettings {
     bool flipHorizontal = false;
     float rotationDeg = 0.0f; // -180..180 degrees
     bool whiteOutline = true;
+    std::string outlineColor = kuro_outline::kDefaultHex;
     bool enableAnger = true;
     bool enableDragAnimation = true;
     int language = UI_LANG_ZH; // persisted as "Language"; "LanguageEnglish" kept for older builds
@@ -170,6 +172,18 @@ struct CatSettings {
             rotationDeg = std::clamp((float)rotTenths / 10.0f, -180.0f, 180.0f);
         }
         whiteOutline     = readDword(L"WhiteOutline", 1) != 0;
+        {
+            wchar_t ocBuf[32] = {0};
+            DWORD type = 0, sz = sizeof(ocBuf) - sizeof(wchar_t);
+            std::string raw;
+            if (RegQueryValueExW(hKey, L"OutlineColor", nullptr, &type, (LPBYTE)ocBuf, &sz) == ERROR_SUCCESS && type == REG_SZ) {
+                for (int i = 0; ocBuf[i] && i < 31; ++i) {
+                    if (ocBuf[i] <= 0x7F) raw.push_back((char)ocBuf[i]);
+                    else { raw.clear(); break; }
+                }
+            }
+            outlineColor = kuro_outline::normalizeHex(raw);
+        }
         enableAnger      = readDword(L"EnableAnger", 1) != 0;
         enableDragAnimation = readDword(L"EnableDragAnimation", 1) != 0;
         {
@@ -271,6 +285,11 @@ struct CatSettings {
         writeDword(L"FlipHorizontal", flipHorizontal ? 1 : 0);
         writeDword(L"RotationTenths", (DWORD)(int)std::lround(std::clamp(rotationDeg, -180.0f, 180.0f) * 10.0f));
         writeDword(L"WhiteOutline", whiteOutline ? 1 : 0);
+        {
+            std::string norm = kuro_outline::normalizeHex(outlineColor);
+            std::wstring ocW(norm.begin(), norm.end());
+            RegSetValueExW(hKey, L"OutlineColor", 0, REG_SZ, (const BYTE*)ocW.c_str(), (DWORD)((ocW.size() + 1) * sizeof(wchar_t)));
+        }
         writeDword(L"EnableAnger", enableAnger ? 1 : 0);
         writeDword(L"EnableDragAnimation", enableDragAnimation ? 1 : 0);
         writeDword(L"Language", (DWORD)kuro_i18n::clampLanguage(language));
@@ -557,6 +576,19 @@ public:
     bool isYawning_ = false;
     bool hasYawnedThisIdle_ = false;
 
+    // Controlled visual state overrides driven by `.kuroplugin` v1 plugins (all default to inactive/neutral).
+    float pluginOpacity = 1.0f;
+    bool pluginPrivacyCover = false;
+    int pluginPrivacyStyle = 0; // 0=none, 1=paws, 2=peek, 3=closedEyes
+    float pluginFrontPawCoverProgress = 0.0f;
+    float pluginEarFold = 0.0f;
+    int pluginMood = 0;         // 0=normal, 1=focused, 2=happy, 3=excited
+
+    void triggerPluginBounce() {
+        headOffsetY.velocity -= 130.0f;
+        bodySquash.velocity += 2.0f;
+    }
+
     bool passwordFieldFocused = false;
 
     void setPasswordFieldFocused(bool focused) {
@@ -569,7 +601,8 @@ public:
     }
 
     float effectiveEyeClosure() const {
-        if (passwordFieldFocused) return 1.0f;
+        bool pwClose = passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2);
+        if (pwClose || (pluginPrivacyCover && pluginPrivacyStyle == 3)) return 1.0f;
         float petClose = std::max(petHeadIntensity, petBodyIntensity * 0.62f);
         float sleepClose = std::max(sleepiness * 0.92f, yawnAmount * 0.96f);
         return std::min(1.0f, std::max(blinkProgress_, std::max(petClose, sleepClose)));
@@ -577,7 +610,11 @@ public:
 
     float blinkProgress() const { return blinkProgress_; }
     float breathingOffset() const { return std::sin(time * 2.1f) * 1.6f; }
-    bool isHappyClosedEyes() const { return passwordFieldFocused || petHeadIntensity > 0.45f; }
+    bool isHappyClosedEyes() const {
+        bool pwClose = passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2);
+        bool happyMood = pluginMood == 2 && sleepiness < 0.45f && angerIntensity.value < 0.15f && dizzyIntensity.value < 0.15f;
+        return pwClose || (pluginPrivacyCover && pluginPrivacyStyle == 3) || petHeadIntensity > 0.45f || happyMood;
+    }
     bool isBlissfulSquint() const { return petBodyIntensity > 0.35f && !isHappyClosedEyes(); }
 
     void triggerKeyDown(PhysicalKey key, const CatSettings& settings, bool douniTyping = false,
@@ -1358,9 +1395,22 @@ public:
         bodySquash.target = 1.0f - hunt * 0.11f + scruff * 0.16f;
         headOffsetY.target = ((leftPawTyping || rightPawTyping) ? 3.5f : (sleepiness * 5.0f * (1.0f - classicSleepBlend) + hunt * 10.5f))
             - scruff * 10.0f;
-        earFold.target = std::max(petHeadIntensity * 0.7f, petBodyIntensity * 0.45f) + sleepiness * 0.25f * (1.0f - 0.45f * classicSleepBlend) - hunt * 0.18f
+        earFold.target = std::max(std::max(petHeadIntensity * 0.7f, petBodyIntensity * 0.45f), pluginEarFold) + sleepiness * 0.25f * (1.0f - 0.45f * classicSleepBlend) - hunt * 0.18f
             + scruff * 0.35f + anger * 0.45f + dizzy * 0.35f;
         earTwitch.target = 0.0f;
+
+        bool wantCoverPaws = pluginPrivacyCover && (pluginPrivacyStyle == 1 || pluginPrivacyStyle == 2);
+        float coverTarget = wantCoverPaws ? 1.0f : 0.0f;
+        if (pluginFrontPawCoverProgress != coverTarget) {
+            pluginFrontPawCoverProgress += (coverTarget - pluginFrontPawCoverProgress) * std::min(1.0f, dt * 8.5f);
+            if (std::fabs(pluginFrontPawCoverProgress - coverTarget) < 0.004f) pluginFrontPawCoverProgress = coverTarget;
+        }
+        if (pluginMood == 1 || pluginMood == 3) {
+            float moodHunt = (pluginMood == 3) ? 0.68f : 0.28f;
+            if (huntIntensity.target < moodHunt && sleepiness < 0.45f && anger < 0.15f) {
+                huntIntensity.target = moodHunt;
+            }
+        }
 
         bodyShiftX.step(dt, 140.0f, 18.0f);
         bodyTilt.step(dt, 140.0f, 18.0f);

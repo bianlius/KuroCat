@@ -2,6 +2,20 @@ import Foundation
 import AppKit
 import UniformTypeIdentifiers
 
+extension CatRenderer {
+    static func drawDropHoverOverlay(ctx: CGContext, state: DropHoverState, phase: CGFloat = 0) {
+        guard state.active else { return }
+        drawDropHoverOverlay(
+            ctx: ctx,
+            active: state.active,
+            kindTag: state.assetKind.rawValue,
+            fileCount: state.fileCount,
+            hasSupportedAsset: state.hasSupportedAsset,
+            phase: phase
+        )
+    }
+}
+
 private struct RenderedPose {
     struct ForegroundAppearance: Equatable {
         let coat: CatCoatTheme
@@ -12,6 +26,7 @@ private struct RenderedPose {
         let flipped: Bool
         let rotationDeg: CGFloat
         let whiteOutline: Bool
+        let outlineColor: String
         let overrideSkinIris: Bool
         let tabletActive: Bool
     }
@@ -69,14 +84,20 @@ private struct RenderedPose {
     let hunt: CGFloat
     let tabletNib: CGPoint
     let tabletPress: CGFloat
+    let pluginOpacity: CGFloat
+    let pluginCoverProgress: CGFloat
+    let pluginPrivacyStyle: Int
+    let pluginMood: Int
     let toastActive: Bool
     let toastProgress: CGFloat
     let showPermissionPill: Bool
     let permissionPillText: String
+    let dropHoverState: DropHoverState
 
     init(physics: CatPhysics, settings: CatSettings, skin: SkinSpec, size: CGSize,
          showPermissionPill: Bool, permissionPillText: String,
-         toastActive: Bool = false, toastProgress: CGFloat = 0) {
+         toastActive: Bool = false, toastProgress: CGFloat = 0,
+         dropHoverState: DropHoverState = DropHoverState()) {
         let coat = settings.coatTheme
         let tabletActive = physics.isTabletActive
         let kbTheme = settings.keyboardTheme
@@ -89,6 +110,7 @@ private struct RenderedPose {
             flipped: settings.flipHorizontal,
             rotationDeg: settings.rotationDeg,
             whiteOutline: settings.whiteOutline,
+            outlineColor: settings.outlineColor,
             overrideSkinIris: settings.overrideSkinIris,
             tabletActive: tabletActive
         )
@@ -175,15 +197,23 @@ private struct RenderedPose {
         hunt = physics.huntIntensity.value
         tabletNib = physics.tabletNib.point
         tabletPress = physics.tabletPenPress.value
+        pluginOpacity = physics.pluginOpacity
+        pluginCoverProgress = physics.pluginFrontPawCoverProgress
+        pluginPrivacyStyle = physics.pluginPrivacyStyle
+        pluginMood = physics.pluginMood
         self.toastActive = toastActive
         self.toastProgress = toastProgress
         self.showPermissionPill = showPermissionPill
         self.permissionPillText = showPermissionPill ? permissionPillText : ""
+        self.dropHoverState = dropHoverState
     }
 
     func foregroundDiffers(from previous: RenderedPose) -> Bool {
         if appearance.foreground != previous.appearance.foreground || hasEffects || previous.hasEffects
-            || pawOnMouse != previous.pawOnMouse || douniAccentBucket != previous.douniAccentBucket {
+            || pawOnMouse != previous.pawOnMouse || douniAccentBucket != previous.douniAccentBucket
+            || pluginPrivacyStyle != previous.pluginPrivacyStyle || pluginMood != previous.pluginMood
+            || abs(pluginOpacity - previous.pluginOpacity) > 0.004
+            || abs(pluginCoverProgress - previous.pluginCoverProgress) > 0.004 {
             return true
         }
         func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
@@ -232,7 +262,8 @@ private struct RenderedPose {
             || abs(toastProgress - previous.toastProgress) > 0.004
             || showPermissionPill != previous.showPermissionPill
             || permissionPillText != previous.permissionPillText
-            || trackpadActive != previous.trackpadActive {
+            || trackpadActive != previous.trackpadActive
+            || dropHoverState != previous.dropHoverState {
             return true
         }
         let scale = max(appearance.foreground.size.width / CatPhysics.canvasSize.width,
@@ -255,8 +286,14 @@ final class CatCanvasView: NSView {
     var onRequestPermission: (() -> Void)?
     var onRightClickMenu: ((NSEvent) -> Void)?
     var onUserInteraction: (() -> Void)?
-    /// A `.kurocat` dropped onto the cat is imported and worn right away.
+    /// A `.kurocat` / `.kurokb` / `.kuroplugin` dropped onto the cat is imported right away.
     var onDropSkinFiles: (([URL]) -> Void)?
+    /// Decoupled drag-hover state exposed for the visual layer (only mutated during active OS drags).
+    private(set) var dropHoverState = DropHoverState()
+    var onDropHoverStateChanged: ((DropHoverState) -> Void)?
+    var onPluginHover: ((Bool, String) -> Void)?
+    var onLayoutDidChange: (() -> Void)?
+    var hitTestInteractivePlugin: ((NSPoint) -> Bool)?
 
     /// Extra transparent space reserved above the cat canvas, so the hourly
     /// toast pill (60pt above the head) never gets clipped by the view bounds.
@@ -321,12 +358,22 @@ final class CatCanvasView: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
+    override func layout() {
+        super.layout()
+        onLayoutDidChange?()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
 
         let scale = Self.canvasScale(for: bounds.size)
         ctx.saveGState()
+        let usePluginAlpha = physics.pluginOpacity < 0.995
+        if usePluginAlpha {
+            ctx.setAlpha(max(0.12, min(1.0, physics.pluginOpacity)))
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
         ctx.scaleBy(x: scale, y: scale)
         // Shift the cat down, leaving transparent headroom above for the toast
         ctx.translateBy(x: 0, y: CatCanvasView.contentTopInset)
@@ -338,7 +385,8 @@ final class CatCanvasView: NSView {
         let pillText = status.permissionPillText
         let currentPose = RenderedPose(physics: physics, settings: settings, skin: skin, size: bounds.size,
                                        showPermissionPill: showPill, permissionPillText: pillText,
-                                       toastActive: toastActive, toastProgress: toastProgress)
+                                       toastActive: toastActive, toastProgress: toastProgress,
+                                       dropHoverState: dropHoverState)
 
         if physics.sleepiness >= 0.95,
            CatRenderer.canSplitLayers(physics: physics, skin: skin),
@@ -364,10 +412,14 @@ final class CatCanvasView: NSView {
                 ctx.draw(fgImage, in: CGRect(origin: .zero, size: CatPhysics.canvasSize))
                 ctx.restoreGState()
                 CatRenderer.drawOverlays(in: ctx, showPermissionPill: showPill, permissionPillText: pillText)
+                if dropHoverState.active {
+                    CatRenderer.drawDropHoverOverlay(ctx: ctx, state: dropHoverState)
+                }
                 if toastActive, let text = toastText {
                     drawToastPill(in: ctx, text: text, alpha: toastProgress)
                 }
                 lastDrawnPose = currentPose
+                if usePluginAlpha { ctx.endTransparencyLayer() }
                 ctx.restoreGState()
                 return
             }
@@ -377,10 +429,14 @@ final class CatCanvasView: NSView {
         cachedForegroundPose = nil
         CatRenderer.draw(in: ctx, physics: physics, showPermissionPill: showPill,
                          permissionPillText: pillText)
+        if dropHoverState.active {
+            CatRenderer.drawDropHoverOverlay(ctx: ctx, state: dropHoverState)
+        }
         if toastActive, let text = toastText {
             drawToastPill(in: ctx, text: text, alpha: toastProgress)
         }
         lastDrawnPose = currentPose
+        if usePluginAlpha { ctx.endTransparencyLayer() }
         ctx.restoreGState()
     }
 
@@ -406,7 +462,8 @@ final class CatCanvasView: NSView {
         let current = RenderedPose(physics: physics, settings: settings, skin: settings.activeSkin, size: bounds.size,
                                    showPermissionPill: status.needsAttention,
                                    permissionPillText: status.permissionPillText,
-                                   toastActive: toastActive, toastProgress: toastProgress)
+                                   toastActive: toastActive, toastProgress: toastProgress,
+                                   dropHoverState: dropHoverState)
         return current.visiblyDiffers(from: previous)
     }
 
@@ -431,6 +488,12 @@ final class CatCanvasView: NSView {
     func updateHoverAndClickThrough() {
         guard let win = window else { return }
         if forceClickThroughForModal {
+            if lastHoverWasInside || lastHoverCanvasPt != nil {
+                lastHoverWasInside = false
+                lastHoverCanvasPt = nil
+                physics.updateTailHover(canvasPoint: nil)
+                onPluginHover?(false, "none")
+            }
             if !win.ignoresMouseEvents {
                 win.ignoresMouseEvents = true
             }
@@ -438,6 +501,12 @@ final class CatCanvasView: NSView {
             return
         }
         if isDraggingOrResizing {
+            if lastHoverWasInside || lastHoverCanvasPt != nil {
+                lastHoverWasInside = false
+                lastHoverCanvasPt = nil
+                physics.updateTailHover(canvasPoint: nil)
+                onPluginHover?(false, "none")
+            }
             if win.ignoresMouseEvents {
                 win.ignoresMouseEvents = false
             }
@@ -451,6 +520,7 @@ final class CatCanvasView: NSView {
                 lastHoverWasInside = false
                 lastHoverCanvasPt = nil
                 physics.updateTailHover(canvasPoint: nil)
+                onPluginHover?(false, "none")
             }
             if !win.ignoresMouseEvents {
                 win.ignoresMouseEvents = true
@@ -461,6 +531,11 @@ final class CatCanvasView: NSView {
         lastHoverWasInside = true
 
         if CatSettings.shared.isEditMode {
+            if lastHoverCanvasPt != nil {
+                lastHoverCanvasPt = nil
+                physics.updateTailHover(canvasPoint: nil)
+            }
+            onPluginHover?(false, "none")
             let editHit = CatRenderer.hitTestEditOverlay(point: pt)
             let shouldIgnore = (editHit < 0)
             if win.ignoresMouseEvents != shouldIgnore {
@@ -482,6 +557,14 @@ final class CatCanvasView: NSView {
         let showPill = InputEngine.shared.status.needsAttention
         let zone = CatRenderer.hitTest(point: catPt, physics: physics, showPermissionPill: showPill)
         physics.updateTailHover(canvasPoint: catPt)
+        if onPluginHover != nil {
+            let zoneStr = CatRenderer.hitTestPluginHoverZone(point: catPt, physics: physics)
+            onPluginHover?(true, zoneStr)
+        }
+
+        // Check whether the cursor sits over an interactive plugin overlay (e.g. Pomodoro timer; excludes toastLabel)
+        let localInView = convert(win.convertPoint(fromScreen: screenPt), from: nil)
+        let overInteractivePlugin = hitTestInteractivePlugin?(localInView) ?? false
 
         // Petting triggers strictly on the cat's head (never on keyboard or torso)!
         if zone == .head {
@@ -502,17 +585,19 @@ final class CatCanvasView: NSView {
         let optionHeld = NSEvent.modifierFlags.contains(.option)
         if CatSettings.shared.fullClickThrough && !optionHeld {
             // Keep permission pill clickable only if permission isn't granted yet
-            let shouldIgnore = (zone != .permissionPill)
+            let shouldIgnore = (zone != .permissionPill) && !overInteractivePlugin
             if win.ignoresMouseEvents != shouldIgnore {
                 win.ignoresMouseEvents = shouldIgnore
             }
-            setCursorIfNeeded(.arrow)
+            setCursorIfNeeded(overInteractivePlugin ? .pointingHand : .arrow)
         } else {
-            let shouldIgnore = (zone == .none)
+            let shouldIgnore = (zone == .none) && !overInteractivePlugin
             if win.ignoresMouseEvents != shouldIgnore {
                 win.ignoresMouseEvents = shouldIgnore
             }
-            if zone == .head || zone == .body {
+            if overInteractivePlugin {
+                setCursorIfNeeded(.pointingHand)
+            } else if zone == .head || zone == .body {
                 setCursorIfNeeded(.openHand)
             } else if zone == .permissionPill {
                 setCursorIfNeeded(.pointingHand)
@@ -778,16 +863,46 @@ final class CatCanvasView: NSView {
         needsDisplay = true
     }
 
+    private func updateDropHoverState(_ newState: DropHoverState) {
+        guard dropHoverState != newState else { return }
+        dropHoverState = newState
+        onDropHoverStateChanged?(newState)
+        needsDisplay = true
+        if newState.active { onUserInteraction?() }
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        SkinDropView.fileURLs(from: sender, kurocatOnly: true).isEmpty ? [] : .copy
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        if CatSettings.shared.fullClickThrough && !optionHeld {
+            updateDropHoverState(DropHoverState())
+            return []
+        }
+        let urls = SkinDropView.fileURLs(from: sender, kurocatOnly: false)
+        let hover = KuroDropRouter.buildHoverState(urls: urls)
+        updateDropHoverState(hover)
+        return hover.hasSupportedAsset ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        draggingEntered(sender)
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        if CatSettings.shared.fullClickThrough && !optionHeld {
+            updateDropHoverState(DropHoverState())
+            return []
+        }
+        return dropHoverState.hasSupportedAsset ? .copy : draggingEntered(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        updateDropHoverState(DropHoverState())
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        updateDropHoverState(DropHoverState())
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let urls = SkinDropView.fileURLs(from: sender, kurocatOnly: true)
+        let urls = SkinDropView.fileURLs(from: sender, kurocatOnly: false)
+        updateDropHoverState(DropHoverState())
         guard !urls.isEmpty else { return false }
         // Import after the drag session ends so an error alert never blocks the drag source.
         DispatchQueue.main.async { [weak self] in self?.onDropSkinFiles?(urls) }
@@ -1080,10 +1195,7 @@ final class SkinDropView: NSView {
         let objects = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         let urls = (objects as? [URL]) ?? []
         if !kurocatOnly { return urls }
-        return urls.filter { url in
-            let ext = url.pathExtension.lowercased()
-            return ext == "kurocat" || ext == "kurokb" || (ext == "json" && KeyboardSkinSpec.looksLikeKeyboardJSON(url))
-        }
+        return urls.filter { KuroDropRouter.sniffAssetKind(url: $0) != .unsupported }
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -1167,6 +1279,7 @@ private final class PillButton: NSButton {
 /// 「换装间」: import `.kurocat` skins with drag & drop or a file picker.
 final class DressingRoomWindowController: NSWindowController {
     var onImport: ((URL) -> Void)?
+    var onImportBatch: (([URL]) -> Void)?
     private let preview = SkinPreviewView(frame: NSRect(x: 22, y: 22, width: 150, height: 134))
     private let nameLabel = NSTextField(labelWithString: "")
     private let authorLabel = NSTextField(labelWithString: "")
@@ -1210,7 +1323,14 @@ final class DressingRoomWindowController: NSWindowController {
         content.addSubview(hint)
 
         let drop = SkinDropView(frame: NSRect(x: 22, y: 172, width: 400, height: 150))
-        drop.onFiles = { [weak self] urls in urls.forEach { self?.onImport?($0) } }
+        drop.onFiles = { [weak self] urls in
+            guard let self else { return }
+            if let batch = self.onImportBatch {
+                batch(urls)
+            } else {
+                urls.forEach { self.onImport?($0) }
+            }
+        }
         drop.onClick = { [weak self] in self?.chooseFile() }
         content.addSubview(drop)
 
@@ -1508,6 +1628,51 @@ private final class KuroSwitchControl: NSControl {
     }
 }
 
+/// Minimalist circular color swatch dot for inline outline color selection.
+private final class KuroColorSwatchControl: NSView {
+    let hex: String
+    var isSelected: Bool = false { didSet { needsDisplay = true } }
+    var isEnabled: Bool = true { didSet { needsDisplay = true; window?.invalidateCursorRects(for: self) } }
+    var onSelect: ((String) -> Void)?
+    override var isFlipped: Bool { true }
+
+    init(hex: String, frame: NSRect) {
+        self.hex = hex
+        super.init(frame: frame)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func resetCursorRects() {
+        if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        onSelect?(hex)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let alpha: CGFloat = isEnabled ? 1.0 : 0.35
+        if isSelected {
+            let ringRect = bounds.insetBy(dx: 1.0, dy: 1.0)
+            let ring = NSBezierPath(ovalIn: ringRect)
+            KuroUITheme.accent.withAlphaComponent(alpha).setStroke()
+            ring.lineWidth = 1.6
+            ring.stroke()
+        }
+        let dotInset: CGFloat = isSelected ? 3.5 : 2.5
+        let dotRect = bounds.insetBy(dx: dotInset, dy: dotInset)
+        let dot = NSBezierPath(ovalIn: dotRect)
+        OutlineColor.nsColor(hex, alpha: alpha).setFill()
+        dot.fill()
+
+        let rim = NSBezierPath(ovalIn: dotRect.insetBy(dx: 0.4, dy: 0.4))
+        KuroUITheme.ink.withAlphaComponent(0.24 * alpha).setStroke()
+        rim.lineWidth = 0.8
+        rim.stroke()
+    }
+}
+
 private final class KuroTabBarView: NSView {
     var titles: [String] = [] { didSet { needsDisplay = true } }
     var selectedIndex: Int = 0 { didSet { needsDisplay = true } }
@@ -1598,6 +1763,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var langSeg: NSSegmentedControl?
 
     private var whiteOutlineSwitch: KuroSwitchControl?
+    private var outlineSwatches: [KuroColorSwatchControl] = []
+    private var outlineColorWell: NSColorWell?
     private var skinSwapSwitch: KuroSwitchControl?
     private var flipSwitch: KuroSwitchControl?
     private var angerSwitch: KuroSwitchControl?
@@ -1666,7 +1833,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         skinPopup = nil; skinsDirLabel = nil; resetSkinsDirBtn = nil
         kbPopup = nil; eyePopup = nil; tabletPopup = nil; trackpadPopup = nil; typingLimbPopup = nil
         obsPopup = nil; langSeg = nil
-        whiteOutlineSwitch = nil; flipSwitch = nil; angerSwitch = nil; dragAnimSwitch = nil
+        if let well = outlineColorWell {
+            well.deactivate()
+            well.target = nil
+            well.action = nil
+        }
+        whiteOutlineSwitch = nil; outlineSwatches = []; outlineColorWell = nil; flipSwitch = nil; angerSwitch = nil; dragAnimSwitch = nil
         skinSwapSwitch = nil
         badgesSwitch = nil; mouseBadgesSwitch = nil; legendsSwitch = nil; marqueeSwitch = nil
         marqueeModePopup = nil
@@ -1722,7 +1894,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let cardW: CGFloat = winW - padX * 2
 
         let root = FlippedView(frame: NSRect(x: 0, y: 0, width: winW, height: winH))
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        let ver = AppDelegate.currentVersion
 
         // MARK: Minimal Typographic Header (no logo, no bulky banner card)
         let titleLbl = NSTextField(labelWithString: tr("KuroCat 设置", "KuroCat Settings", "Настройки KuroCat"))
@@ -1898,9 +2070,46 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 eyePopup = eyeP
                 addRowDivider(card, yPos: r3 + rh)
 
-                // Row 4: White Outline toggle
+                // Row 4: Cat Outline toggle + inline color presets & native picker
                 let r4 = 3 + rh * 4
-                card.addSubview(makeLabel(tr("白色外描边（贴纸风）", "White Sticker Outline", "Белая обводка (как у стикера)"), yPos: r4, width: 340))
+                card.addSubview(makeLabel(tr("轮廓描边", "Outline", "Обводка"), yPos: r4, width: 120))
+                outlineSwatches = []
+                let normHex = OutlineColor.normalizeHex(s.outlineColor)
+                let swatchSize: CGFloat = 20
+                let swatchGap: CGFloat = 7
+                let swatchStartX: CGFloat = 176
+                let swatchY = r4 + (rh - swatchSize) * 0.5
+                for (i, preset) in OutlineColor.presets.enumerated() {
+                    let sw = KuroColorSwatchControl(
+                        hex: preset.hex,
+                        frame: NSRect(x: swatchStartX + CGFloat(i) * (swatchSize + swatchGap), y: swatchY, width: swatchSize, height: swatchSize)
+                    )
+                    sw.isSelected = (normHex == preset.hex)
+                    sw.isEnabled = s.whiteOutline
+                    sw.toolTip = "\(preset.localizedName) (\(preset.hex))"
+                    sw.onSelect = { [weak self] hex in
+                        self?.selectOutlineColor(hex)
+                    }
+                    card.addSubview(sw)
+                    outlineSwatches.append(sw)
+                }
+                let wellX = swatchStartX + CGFloat(OutlineColor.presets.count) * (swatchSize + swatchGap) + 4
+                let well = NSColorWell(frame: NSRect(x: wellX, y: r4 + (rh - 22) * 0.5, width: 38, height: 22))
+                if #available(macOS 13.0, *) {
+                    well.colorWellStyle = .minimal
+                }
+                if #available(macOS 14.0, *) {
+                    well.supportsAlpha = false
+                }
+                well.color = OutlineColor.nsColor(normHex, alpha: 1.0)
+                well.isEnabled = s.whiteOutline
+                well.alphaValue = s.whiteOutline ? 1.0 : 0.35
+                well.toolTip = tr("自定义描边颜色", "Custom outline color", "Свой цвет обводки")
+                well.target = self
+                well.action = #selector(onOutlineColorWellChanged(_:))
+                card.addSubview(well)
+                outlineColorWell = well
+
                 let outlineSw = makeSwitch(s.whiteOutline, action: #selector(onToggleWhiteOutline), yPos: r4)
                 card.addSubview(outlineSw)
                 whiteOutlineSwitch = outlineSw
@@ -2308,7 +2517,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func onToggleWhiteOutline() {
-        CatSettings.shared.whiteOutline = (whiteOutlineSwitch?.isOn == true)
+        let on = (whiteOutlineSwitch?.isOn == true)
+        CatSettings.shared.whiteOutline = on
+        for sw in outlineSwatches { sw.isEnabled = on }
+        if !on { outlineColorWell?.deactivate() }
+        outlineColorWell?.isEnabled = on
+        outlineColorWell?.alphaValue = on ? 1.0 : 0.35
+        onSettingsChanged?()
+    }
+
+    private func selectOutlineColor(_ hex: String) {
+        let norm = OutlineColor.normalizeHex(hex)
+        CatSettings.shared.outlineColor = norm
+        for sw in outlineSwatches { sw.isSelected = (sw.hex == norm) }
+        outlineColorWell?.color = OutlineColor.nsColor(norm, alpha: 1.0)
+        onSettingsChanged?()
+    }
+
+    @objc private func onOutlineColorWellChanged(_ sender: Any?) {
+        guard let well = sender as? NSColorWell, well === outlineColorWell, well.isEnabled else { return }
+        let norm = OutlineColor.hexString(from: well.color)
+        CatSettings.shared.outlineColor = norm
+        for sw in outlineSwatches { sw.isSelected = (sw.hex == norm) }
         onSettingsChanged?()
     }
 

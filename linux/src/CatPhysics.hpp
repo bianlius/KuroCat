@@ -13,6 +13,7 @@
 #include "KeyMap.hpp"
 #include "InputEngine.hpp"
 #include "../../shared/Gamepad.hpp"
+#include "../../shared/OutlineColor.hpp"
 #include "../../shared/SkinSpec.hpp"
 #include "../../shared/SkinSwap.hpp"
 #include "../../shared/UiLanguage.hpp"
@@ -67,6 +68,7 @@ struct CatSettings {
     bool flipHorizontal = false;
     float rotationDeg = 0.0f; // -180..180 degrees
     bool whiteOutline = true;
+    std::string outlineColor = kuro_outline::kDefaultHex;
     bool enableAnger = true;
     bool enableDragAnimation = true;
     int language = kuro_i18n::LANG_ZH; // 0 = 简体中文, 1 = English, 2 = Русский (config "language"; "isEnglish" kept for older builds)
@@ -143,6 +145,7 @@ struct CatSettings {
                 else if (k == "flipHorizontal") flipHorizontal = (std::stoi(v) != 0);
                 else if (k == "rotationDeg") rotationDeg = std::clamp(std::stof(v), -180.0f, 180.0f);
                 else if (k == "whiteOutline") whiteOutline = (std::stoi(v) != 0);
+                else if (k == "outlineColor") outlineColor = kuro_outline::normalizeHex(v);
                 else if (k == "enableAnger") enableAnger = (std::stoi(v) != 0);
                 else if (k == "enableDragAnimation") enableDragAnimation = (std::stoi(v) != 0);
                 else if (k == "isEnglish") { if (!sawLanguage) language = (std::stoi(v) != 0) ? kuro_i18n::LANG_EN : kuro_i18n::LANG_ZH; }
@@ -208,6 +211,7 @@ struct CatSettings {
           << "flipHorizontal=" << (flipHorizontal ? 1 : 0) << "\n"
           << "rotationDeg=" << rotationDeg << "\n"
           << "whiteOutline=" << (whiteOutline ? 1 : 0) << "\n"
+          << "outlineColor=" << kuro_outline::normalizeHex(outlineColor) << "\n"
           << "enableAnger=" << (enableAnger ? 1 : 0) << "\n"
           << "enableDragAnimation=" << (enableDragAnimation ? 1 : 0) << "\n"
           << "isEnglish=" << (language == kuro_i18n::LANG_EN ? 1 : 0) << "\n"
@@ -272,6 +276,41 @@ struct CatSettings {
         f << "statsDay=" << day << "\n"
           << "todayKeys=" << std::max(0, todayKeys) << "\n"
           << "petCount=" << std::max(0, petCount) << "\n";
+    }
+
+    struct PermissionHintState {
+        std::string inputRuleOfferedFor;
+        bool declined = false;
+    };
+
+    static PermissionHintState loadPermissionHint() {
+        PermissionHintState st;
+        std::ifstream f(configPath() + "/permissions.ini");
+        if (!f.is_open()) return st;
+        std::string line;
+        while (std::getline(f, line)) {
+            auto eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = line.substr(0, eq);
+            std::string v = line.substr(eq + 1);
+            while (!v.empty() && (v.back() == '\r' || v.back() == ' ' || v.back() == '\t')) v.pop_back();
+            if (k == "inputRuleOfferedFor") st.inputRuleOfferedFor = v;
+            else if (k == "declined") {
+                try { st.declined = (std::stoi(v) != 0); } catch (...) {}
+            }
+        }
+        return st;
+    }
+
+    static void savePermissionHint(const PermissionHintState& st) {
+        std::string dir = configPath();
+        auto slash = dir.find_last_of('/');
+        if (slash != std::string::npos && slash > 0) mkdir(dir.substr(0, slash).c_str(), 0755);
+        mkdir(dir.c_str(), 0755);
+        std::ofstream f(dir + "/permissions.ini");
+        if (!f.is_open()) return;
+        f << "inputRuleOfferedFor=" << st.inputRuleOfferedFor << "\n"
+          << "declined=" << (st.declined ? 1 : 0) << "\n";
     }
 };
 
@@ -472,6 +511,19 @@ public:
     bool isScruffDragging() const { return isScruffDragging_; }
     float breathingOffset() const { return std::sin(time * 2.1f) * 1.6f; }
 
+    // Controlled visual state overrides driven by `.kuroplugin` v1 plugins (all default to inactive/neutral).
+    float pluginOpacity = 1.0f;
+    bool pluginPrivacyCover = false;
+    int pluginPrivacyStyle = 0; // 0=none, 1=paws, 2=peek, 3=closedEyes
+    float pluginFrontPawCoverProgress = 0.0f;
+    float pluginEarFold = 0.0f;
+    int pluginMood = 0;         // 0=normal, 1=focused, 2=happy, 3=excited
+
+    void triggerPluginBounce() {
+        headOffsetY.velocity -= 130.0f;
+        bodySquash.velocity += 2.0f;
+    }
+
     bool passwordFieldFocused = false;
 
     void setPasswordFieldFocused(bool focused) {
@@ -484,13 +536,18 @@ public:
     }
 
     float effectiveEyeClosure() const {
-        if (passwordFieldFocused) return 1.0f;
+        bool pwClose = passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2);
+        if (pwClose || (pluginPrivacyCover && pluginPrivacyStyle == 3)) return 1.0f;
         float petClose = std::max(petHeadIntensity, petBodyIntensity * 0.62f);
         float sleepClose = std::max(sleepiness * 0.92f, yawnAmount * 0.96f);
         return std::min(1.0f, std::max(blinkProgress_, std::max(petClose, sleepClose)));
     }
 
-    bool isHappyClosedEyes() const { return passwordFieldFocused || petHeadIntensity > 0.45f; }
+    bool isHappyClosedEyes() const {
+        bool pwClose = passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2);
+        bool happyMood = pluginMood == 2 && sleepiness < 0.45f && angerIntensity.value < 0.15f && dizzyIntensity.value < 0.15f;
+        return pwClose || (pluginPrivacyCover && pluginPrivacyStyle == 3) || petHeadIntensity > 0.45f || happyMood;
+    }
     bool isBlissfulSquint() const { return petBodyIntensity > 0.35f && !isHappyClosedEyes(); }
 
     void triggerKeyDown(PhysicalKey key, const CatSettings& settings,
@@ -1279,9 +1336,22 @@ public:
         bodySquash.target = 1.0f - hunt * 0.11f + scruff * 0.16f;
         headOffsetY.target = ((leftPawTyping || rightPawTyping) ? 3.5f : (sleepiness * 5.0f * (1.0f - classicSleepBlend) + hunt * 10.5f))
             - scruff * 10.0f;
-        earFold.target = std::max(petHeadIntensity * 0.7f, petBodyIntensity * 0.45f) + sleepiness * 0.25f * (1.0f - 0.45f * classicSleepBlend) - hunt * 0.18f
+        earFold.target = std::max(std::max(petHeadIntensity * 0.7f, petBodyIntensity * 0.45f), pluginEarFold) + sleepiness * 0.25f * (1.0f - 0.45f * classicSleepBlend) - hunt * 0.18f
             + scruff * 0.35f + anger * 0.45f + dizzy * 0.35f;
         earTwitch.target = 0.0f;
+
+        bool wantCoverPaws = pluginPrivacyCover && (pluginPrivacyStyle == 1 || pluginPrivacyStyle == 2);
+        float coverTarget = wantCoverPaws ? 1.0f : 0.0f;
+        if (pluginFrontPawCoverProgress != coverTarget) {
+            pluginFrontPawCoverProgress += (coverTarget - pluginFrontPawCoverProgress) * std::min(1.0f, dt * 8.5f);
+            if (std::fabs(pluginFrontPawCoverProgress - coverTarget) < 0.004f) pluginFrontPawCoverProgress = coverTarget;
+        }
+        if (pluginMood == 1 || pluginMood == 3) {
+            float moodHunt = (pluginMood == 3) ? 0.68f : 0.28f;
+            if (huntIntensity.target < moodHunt && sleepiness < 0.45f && anger < 0.15f) {
+                huntIntensity.target = moodHunt;
+            }
+        }
 
         bodyShiftX.step(dt, 140.0f, 18.0f);
         bodyTilt.step(dt, 140.0f, 18.0f);

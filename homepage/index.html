@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>KuroCat 官网 | 免费开源可自定义皮肤猫咪桌宠，全平台可下载</title>
-  <meta name="description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1265 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊，按键零记录零上传。" />
-  <meta name="keywords" content="KuroCat,KuroCat官网,猫咪桌宠,自定义皮肤桌宠,桌面宠物,桌宠,Bongo Cat替代,敲键盘小猫,OBS直播桌宠,Mac桌面宠物,Windows桌宠,Linux桌宠,统信UOS桌宠,开源桌宠,小豆泥桌宠,怪猎呆猫" />
+  <meta name="description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1722 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊与按需扩展的插件市场，按键零记录零上传。" />
+  <meta name="keywords" content="KuroCat,KuroCat官网,猫咪桌宠,自定义皮肤桌宠,桌面宠物,桌宠,Bongo Cat替代,敲键盘小猫,OBS直播桌宠,Mac桌面宠物,Windows桌宠,Linux桌宠,统信UOS桌宠,开源桌宠,KuroCat插件市场,番茄钟桌宠,小豆泥桌宠,怪猎呆猫" />
   <meta name="author" content="chanke17" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#C9F240" />
@@ -20,7 +20,7 @@
   <meta property="og:locale" content="zh_CN" />
   <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:title" content="KuroCat 官网 | 免费开源可自定义皮肤猫咪桌宠，全平台可下载" />
-  <meta property="og:description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1265 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊，按键零记录零上传。" />
+  <meta property="og:description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1722 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊与按需扩展的插件市场，按键零记录零上传。" />
   <meta property="og:url" content="https://kurocat.cc/" />
   <meta property="og:image" content="https://kurocat.cc/assets/og-cover.png" />
   <meta property="og:image:width" content="1200" />
@@ -28,8 +28,9 @@
   <meta property="og:image:alt" content="KuroCat：戴耳机的小黑猫坐在键盘后按下 Fn 和 F1，一只陪你打字、玩鼠标、打游戏的原生桌面猫" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="KuroCat 官网 | 免费开源可自定义皮肤猫咪桌宠，全平台可下载" />
-  <meta name="twitter:description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1265 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊，按键零记录零上传。" />
+  <meta name="twitter:description" content="KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1722 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊与按需扩展的插件市场，按键零记录零上传。" />
   <meta name="twitter:image" content="https://kurocat.cc/assets/og-cover.png" />
+  <meta name="twitter:image:alt" content="KuroCat：戴耳机的小黑猫坐在键盘后按下 Fn 和 F1，一只陪你打字、玩鼠标、打游戏的原生桌面猫" />
 
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -39,15 +40,20 @@
 
   <link rel="preload" href="assets/fonts/sour-gummy-900-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="assets/fonts/zcool-kuaile-subset.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="site.css?v=support-20261201" />
+  <link rel="stylesheet" href="site.css?v=dbf3b656d3" />
   <script>
     document.documentElement.classList.add('js');
+    try {
+      if (sessionStorage.getItem('kuro-sky-dismissed') === '1') {
+        document.documentElement.classList.add('sky-dismissed');
+      }
+    } catch (e) {}
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('intro');
       setTimeout(function () { document.documentElement.classList.remove('intro'); }, 4000);
     }
     window.KUROCAT_ASSET_BASE = "";
-    window.KUROCAT_BUILD = "096c2a3026";
+    window.KUROCAT_BUILD = "dbf3b656d3";
   </script>
   <script type="application/ld+json">
 {
@@ -83,6 +89,27 @@
       }
     },
     {
+      "@type": "WebPage",
+      "@id": "https://kurocat.cc/#webpage",
+      "url": "https://kurocat.cc/",
+      "name": "KuroCat 官网 | 免费开源可自定义皮肤猫咪桌宠，全平台可下载",
+      "description": "KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1722 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊与按需扩展的插件市场，按键零记录零上传。",
+      "inLanguage": "zh-CN",
+      "isPartOf": {
+        "@id": "https://kurocat.cc/#website"
+      },
+      "about": {
+        "@id": "https://kurocat.cc/#software"
+      },
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://kurocat.cc/assets/og-cover.png",
+        "width": 1200,
+        "height": 630
+      },
+      "dateModified": "2026-12-14"
+    },
+    {
       "@type": "SoftwareApplication",
       "@id": "https://kurocat.cc/#software",
       "name": "KuroCat",
@@ -93,9 +120,9 @@
       ],
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 11+, Windows 7 SP1, Windows 8, Windows 10, Windows 11, Linux, UnionTech UOS 20, Kylin V10",
-      "softwareVersion": "1.6.3",
-      "dateModified": "2026-11-30",
-      "fileSize": "1265KB",
+      "softwareVersion": "1.8.2",
+      "dateModified": "2026-12-14",
+      "fileSize": "1722KB",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "offers": {
@@ -104,12 +131,13 @@
         "priceCurrency": "CNY"
       },
       "url": "https://kurocat.cc/",
-      "downloadUrl": "https://kurocat-download.app.workbuddy.host/?sharecode=JVAABIVZ7L",
+      "downloadUrl": "https://kurocat.cc/download/",
       "installUrl": "https://github.com/chanke17/KuroCat/releases/latest",
       "codeRepository": "https://github.com/chanke17/KuroCat",
       "sameAs": [
         "https://github.com/chanke17/KuroCat",
-        "https://workshop.kurocat.cc/"
+        "https://workshop.kurocat.cc/",
+        "https://workshop.kurocat.cc/#plugins"
       ],
       "image": "https://kurocat.cc/assets/og-cover.png",
       "screenshot": [
@@ -124,9 +152,10 @@
         "没人理它，它就团成球睡觉。",
         "手柄、数位板、耳机，它都会。",
         "开播时，它是你的直播搭档。",
-        "换一身毛色，还是那只猫。"
+        "换一身毛色，还是那只猫。",
+        "本体保持轻盈，玩法按需装上。"
       ],
-      "description": "KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1265 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊，按键零记录零上传。",
+      "description": "KuroCat 是开源免费的原生桌面萌猫：你打字它拍键，你晃鼠标它瞪圆眼。Swift / Win32 C++ / GTK3 原生开发，Windows 单文件仅 1722 KB，支持 macOS、Windows、Linux 与统信 UOS，OBS 透明与绿幕直播、在线皮肤工坊与按需扩展的插件市场，按键零记录零上传。",
       "inLanguage": "zh-CN",
       "author": {
         "@id": "https://kurocat.cc/#creator"
@@ -152,7 +181,7 @@
           "name": "KuroCat 和传统 Bongo Cat 有什么区别？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "KuroCat 用 Swift、Win32 C++ 与 GTK3 Cairo 原生开发，Windows 单文件约 1265 KB，覆盖 macOS、Windows、Linux 与统信 UOS。除了全键无冲拍键，还有 2.5D 球面转头、捕猎圆瞳、数位板握笔、OBS 透明与绿幕模式、拎后颈惯性拖拽，以及在线皮肤工坊。"
+            "text": "KuroCat 用 Swift、Win32 C++ 与 GTK3 Cairo 原生开发，Windows 单文件约 1722 KB，覆盖 macOS、Windows、Linux 与统信 UOS。除了全键无冲拍键，还有 2.5D 球面转头、捕猎圆瞳、数位板握笔、OBS 透明与绿幕模式、拎后颈惯性拖拽，以及在线皮肤工坊与按需扩展的插件市场。"
           }
         },
         {
@@ -202,6 +231,14 @@
             "@type": "Answer",
             "text": "打开 KuroCat 皮肤工坊，上传照片自动分析毛色，用钢笔工具画花纹分区，再加上配饰贴纸。导出的 .kurocat 文件直接拖到桌面小猫身上就能生效，也可以投稿到社区广场。"
           }
+        },
+        {
+          "@type": "Question",
+          "name": "番茄钟、密码捂眼、悬停半透、连击特效这些扩展功能在哪里获取？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "为了保持桌宠本体简洁轻盈，这些扩展功能都放在 KuroCat 插件市场（workshop.kurocat.cc/#plugins）。打开网页即可直接拖拽实时试玩效果，挑中后再按需安装到桌宠中。"
+          }
         }
       ]
     }
@@ -232,7 +269,44 @@
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></symbol>
     <symbol id="i-handle" viewBox="0 0 20 20"><path class="fill" d="M7.5 5.5 3 10l4.5 4.5zM12.5 5.5 17 10l-4.5 4.5z"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.8M9.5 3h5M12 3v2.5"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4.5 4.5 15 15"/></symbol>
+    <symbol id="i-fade" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="12" height="12" rx="3"/><rect x="8.5" y="8.5" width="12" height="12" rx="3" stroke-dasharray="3 2.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.2 6.2L20.5 11l-6.3 2.2L12 19.5l-2.2-6.3L3.5 11l6.3-1.8L12 3Z"/></symbol>
+    <symbol id="i-caps" viewBox="0 0 24 24"><path d="M12 4.5 5 12h4.2v4h5.6v-4H19l-7-7.5ZM7 19.5h10"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></symbol>
+    <symbol id="i-plane" viewBox="0 0 44 22">
+      <line x1="2.2" y1="5.2" x2="2.2" y2="16.8" stroke="var(--sky-accent, #F7B329)" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="4.1" cy="11" r="1.35" fill="var(--sky-accent, #F7B329)" stroke="none"/>
+      <path d="M5 10.5c2-2.1 6-2.9 12-2.9l14.5.9 3.7-5.1c.4-.5 1-.7 1.6-.5l1.6.5c.5.2.7.7.5 1.2l-2.4 5.2 2.7.8c.6.2.8.8.4 1.3-.2.2-.5.3-.8.3l-3.3.1-7 1.4-12 .4c-6 0-9.9-.9-11.4-2.3-.4-.4-.4-.9-.1-1.3Z" fill="currentColor" stroke="none"/>
+      <path d="M10.8 9.2c1.4-.7 3.4-1 5.4-.9.5 0 .8.4.7.8-.1.4-.4.7-.9.7h-4.9c-.6 0-.8-.4-.3-.6Z" fill="#161618" fill-opacity=".75" stroke="none"/>
+      <path d="M16.2 11.2 23.2 17.4c.5.4.2 1.2-.5 1.2h-3.1c-.4 0-.8-.2-1.1-.5L12.8 12c-.4-.4-.1-1 .4-1h2.2c.3 0 .6.1.8.2Z" fill="var(--sky-wing, #D7D3C5)" stroke="none"/>
+      <circle cx="41.4" cy="11.4" r="1.2" fill="none" stroke="var(--sky-accent, #F7B329)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-tow" viewBox="0 0 32 22">
+      <line x1="0" y1="11.4" x2="17" y2="11.4" stroke="var(--sky-rope, rgba(247,246,240,.54))" stroke-width="1.2"/>
+      <path d="M17 11.4 30.6 3.8M17 11.4 30.6 19" fill="none" stroke="var(--sky-rope, rgba(247,246,240,.46))" stroke-width="1.05"/>
+      <line x1="30.8" y1="3.2" x2="30.8" y2="19.6" stroke="var(--sky-accent, #F7B329)" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
   </svg>
+
+  <!-- Top memorial airplane banner -->
+  <aside class="sky-bar" id="skyBar" aria-label="顶部公告：Stop Asian Hate · 停止对亚裔的仇恨 — 点击了解梁杰财（Jackie Liang）">
+    <button class="sky-lane" type="button" data-open-memorial aria-haspopup="dialog" aria-controls="memorialDialog" aria-label="顶部公告：Stop Asian Hate · 停止对亚裔的仇恨 — 点击了解梁杰财（Jackie Liang）">
+      <span class="sky-flight">
+        <span class="sky-unit">
+          <svg class="sky-plane" viewBox="0 0 44 22" width="40" height="20" aria-hidden="true"><use href="#i-plane" /></svg><svg class="sky-tow" viewBox="0 0 32 22" width="28" height="20" aria-hidden="true"><use href="#i-tow" /></svg><span class="sky-banner"><span class="sky-ribbon-mark" aria-hidden="true"></span><span class="sky-text">Stop Asian Hate · 停止对亚裔的仇恨 — 点击了解梁杰财（Jackie Liang）</span></span>
+        </span>
+        <span class="sky-unit sky-unit-dup" aria-hidden="true">
+          <svg class="sky-plane" viewBox="0 0 44 22" width="40" height="20"><use href="#i-plane" /></svg><svg class="sky-tow" viewBox="0 0 32 22" width="28" height="20"><use href="#i-tow" /></svg><span class="sky-banner"><span class="sky-ribbon-mark"></span><span class="sky-text">Stop Asian Hate · 停止对亚裔的仇恨 — 点击了解梁杰财（Jackie Liang）</span></span>
+        </span>
+      </span>
+    </button>
+    <div class="sky-actions">
+      <button class="sky-cta" type="button" data-open-memorial aria-haspopup="dialog" aria-controls="memorialDialog"><span>了解详情</span><svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></button>
+      <button class="sky-close" type="button" id="dismissSkyBar" aria-label="本次会话收起顶部公告"><svg class="i i-xs" aria-hidden="true"><use href="#i-close" /></svg></button>
+    </div>
+  </aside>
 
   <!-- The live cat rides this fixed layer through the whole story -->
   <div class="cat-layer" id="catLayer">
@@ -252,8 +326,9 @@
           <span>KuroCat</span>
         </a>
         <nav class="nav-pills" aria-label="主导航">
-          <a class="pill pill-cream" href="#skins">皮肤</a>
-          <a class="pill pill-ink" href="https://workshop.kurocat.cc/" target="_blank" rel="noopener">皮肤工坊</a>
+          <a class="pill pill-cream pill-hide-sm" href="#skins">皮肤</a>
+          <a class="pill pill-ink pill-hide-sm" href="https://workshop.kurocat.cc/" target="_blank" rel="noopener">皮肤工坊</a>
+          <a class="pill pill-amber" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">插件市场</a>
           <button class="pill pill-cream" type="button" data-open-reward aria-haspopup="dialog" aria-controls="rewardDialog">赞赏</button>
         </nav>
         <div class="nav-end">
@@ -265,7 +340,7 @@
         </div>
       </header>
 
-      <h1 class="hero-h" data-ui><span class="sr">KuroCat · </span><span class="hero-h-a">不只是</span><span class="hero-h-b">一只桌宠。</span></h1>
+      <h1 class="hero-h" data-ui><span class="sr">KuroCat · </span><span class="hero-h-a">不只是</span> <span class="hero-h-b">一只桌宠。</span></h1>
 
       <button class="keycap kc1" type="button" data-tap tabindex="-1" aria-hidden="true">Fn</button>
       <button class="keycap kc2" type="button" data-tap tabindex="-1" aria-hidden="true">F1</button>
@@ -296,7 +371,7 @@
         <button class="chip" type="button" role="radio" aria-checked="false" data-os="win">Windows</button>
         <button class="chip" type="button" role="radio" aria-checked="false" data-os="linux">Linux</button>
       </div>
-      <a class="cta" id="heroCta" href="#download" data-ui data-href-mac="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-macOS-universal.zip?sharecode=JVAABIVZ7L" data-href-win="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Windows-x64.exe?sharecode=JVAABIVZ7L" data-href-linux="#download"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span id="heroCtaLabel">免费下载</span></a>
+      <a class="cta" id="heroCta" href="/download/" data-ui data-href-mac="/download/?os=mac" data-href-win="/download/?os=win" data-href-linux="/download/?os=linux"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span id="heroCtaLabel">免费下载</span></a>
     </section>
 
     <!-- Story 1: typing -->
@@ -364,6 +439,7 @@
         <div class="wall-links">
           <a class="btn" href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">用照片捏一只你家的猫<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
           <a class="btn btn-cream" href="https://workshop.kurocat.cc/#plaza" target="_blank" rel="noopener">逛社区皮肤广场<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <a class="btn btn-amber" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">探索插件市场<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
         </div>
       </div>
       <div class="wall-view" id="wallView">
@@ -463,23 +539,71 @@
       </div>
     </section>
 
+    <!-- Plugin Market -->
+    <section class="plugins" id="plugins">
+      <div class="wrap">
+        <span class="pl-badge"><span class="pl-dot" aria-hidden="true"></span>NEW · 插件市场上新</span>
+        <h2 class="sec-h">本体保持轻盈，<wbr>玩法按需装上。</h2>
+        <p class="sec-sub">KuroCat 桌宠本体始终保持简洁轻盈与低占用；番茄钟、密码捂眼、悬停半透、连击特效、大小写指示等扩展功能全部按需从插件市场获取，支持网页端拖拽实时试玩。</p>
+
+        <div class="pl-grid">
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-timer" /></svg></span>
+            <h3>番茄钟</h3>
+            <p>轻量专注倒计时与休息提醒，让小猫陪你稳住工作与学习节奏。</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-eye-off" /></svg></span>
+            <h3>密码捂眼</h3>
+            <p>检测到密码输入框自动捂住眼睛并暂停展示，细节里守住安心感。</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-fade" /></svg></span>
+            <h3>悬停半透</h3>
+            <p>光标移近小猫自动变半透明，永远不遮挡底下的代码与窗口按钮。</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-spark" /></svg></span>
+            <h3>连击特效</h3>
+            <p>高速打字触发粒子与连击反馈，写代码、赶稿、游戏更有爽感。</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-caps" /></svg></span>
+            <h3>大小写指示</h3>
+            <p>Caps Lock 开关状态一眼看清，告别盲打输错密码和终端命令。</p>
+          </a>
+          <a class="pl-card pl-card-hero" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-kicker">网页实时试玩</span>
+            <h3>免安装，<wbr>拖到网页里先玩</h3>
+            <p>打开插件市场即可在浏览器里拖拽实时试玩所有插件效果，挑中喜欢的再装进桌面小猫。</p>
+            <span class="pl-go"><span>前往插件市场</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+          </a>
+        </div>
+
+        <div class="pl-foot">
+          <span>桌宠本体仅约 1.7 MB · 零冗余常驻 · 扩展按需装卸</span>
+          <a class="link-more" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">浏览全部插件<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+        </div>
+      </div>
+    </section>
+
     <!-- Download -->
     <section class="download" id="download">
       <div class="wrap">
         <h2 class="sec-h">选择你的系统，<wbr>免费下载。</h2>
-        <p class="sec-sub">国内高速直链与 GitHub Releases 双线路。所有安装包都由 GitHub Actions 自动构建，下载后可以用 SHA-256 校验。</p>
+        <p class="sec-sub">自有北京源站高速直连，同步提供 GitHub Releases 备用源。所有安装包均由 GitHub Actions 自动构建，下载后可用 SHA-256 校验。</p>
 
         <div class="dl-grid">
           <article class="dl-col" data-os="mac">
             <svg class="i i-plat" aria-hidden="true"><use href="#i-apple" /></svg>
             <h3>macOS 通用版</h3>
             <p class="dl-req">Apple 芯片与 Intel · macOS 11 及以上</p>
-            <p class="dl-file"><span>KuroCat-macOS-universal.zip</span><span>1344 KB</span></p>
-            <a class="btn dl-main" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-macOS-universal.zip?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>国内高速下载</span></a>
-            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/download/v1.6.3/KuroCat-macOS-universal.zip" target="_blank" rel="noopener">从 GitHub 下载<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+            <p class="dl-file"><span>KuroCat-macOS-universal.zip</span><span>2073 KB</span></p>
+            <a class="btn dl-main" href="/downloads/v1.8.2/KuroCat-macOS-universal.zip" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>国内高速直连</span></a>
+            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/download/v1.8.2/KuroCat-macOS-universal.zip" target="_blank" rel="noopener">GitHub Releases 备用源<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <details class="sha">
               <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
-              <div class="sha-body"><code>24b77c0816159e4cf650dae2eeccc81a68566f804481bdb1dc50abae46153dfb</code><button class="copy" type="button" data-copy="24b77c0816159e4cf650dae2eeccc81a68566f804481bdb1dc50abae46153dfb" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+              <div class="sha-body"><code>3c8a6475c85a5c999af75a691a523e2d5a54b23f93e76c0e45b8184dde3743ce</code><button class="copy" type="button" data-copy="3c8a6475c85a5c999af75a691a523e2d5a54b23f93e76c0e45b8184dde3743ce" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
             </details>
             <p class="dl-note">首次打开后，到「系统设置 → 隐私与安全性 → 输入监控」勾选 KuroCat，再从菜单栏重启一次即可。</p>
           </article>
@@ -488,12 +612,12 @@
             <svg class="i i-plat" aria-hidden="true"><use href="#i-windows" /></svg>
             <h3>Windows x64</h3>
             <p class="dl-req">Windows 7 SP1 到 11 · 免安装单文件</p>
-            <p class="dl-file"><span>KuroCat-Windows-x64.exe</span><span>1265 KB</span></p>
-            <a class="btn dl-main" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Windows-x64.exe?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>国内高速下载</span></a>
-            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/download/v1.6.3/KuroCat-Windows-x64.exe" target="_blank" rel="noopener">从 GitHub 下载<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+            <p class="dl-file"><span>KuroCat-Windows-x64.exe</span><span>1722 KB</span></p>
+            <a class="btn dl-main" href="/downloads/v1.8.2/KuroCat-Windows-x64.exe" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>国内高速直连</span></a>
+            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/download/v1.8.2/KuroCat-Windows-x64.exe" target="_blank" rel="noopener">GitHub Releases 备用源<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <details class="sha">
               <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
-              <div class="sha-body"><code>27a2e5dd8deaf4e8e531769a3c9c276171f7149d4963e92b2a5f29eac7424615</code><button class="copy" type="button" data-copy="27a2e5dd8deaf4e8e531769a3c9c276171f7149d4963e92b2a5f29eac7424615" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+              <div class="sha-body"><code>30608d17b9fd63c34525b81583da55b0d009b1c67f962ec326f1eb3ede41822d</code><button class="copy" type="button" data-copy="30608d17b9fd63c34525b81583da55b0d009b1c67f962ec326f1eb3ede41822d" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
             </details>
             <p class="dl-note">如果 SmartScreen 提示不常见的应用，核对 SHA-256 后选择「仍要运行」。游戏或 WPS 以管理员身份运行时，KuroCat 也需要以管理员身份启动。</p>
           </article>
@@ -507,31 +631,31 @@
               <button type="button" role="tab" aria-selected="false" data-arch="arm">ARM64</button>
             </div>
             <div class="arch-panel" data-arch-panel="amd">
-              <a class="btn dl-main" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-amd64.deb?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · 354 KB</span></a>
-              <a class="btn btn-cream" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-x86_64.tar.gz?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><span>免 sudo 安装包 · 434 KB</span></a>
+              <a class="btn dl-main" href="/downloads/v1.8.2/KuroCat-Linux-amd64.deb" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · 474 KB</span></a>
+              <a class="btn btn-cream" href="/downloads/v1.8.2/KuroCat-Linux-x86_64.tar.gz" download><span>免 sudo 安装包 · 587 KB</span></a>
               <details class="sha">
                 <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
-                <div class="sha-body"><small>.deb</small><code>196b89e8dd612ae9af7fb7e4ac365dc8e185a58f22416b1b9ef8bbca1fa68c27</code><button class="copy" type="button" data-copy="196b89e8dd612ae9af7fb7e4ac365dc8e185a58f22416b1b9ef8bbca1fa68c27" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
-                <div class="sha-body"><small>.tar.gz</small><code>7946849196a65d0712fcb91b596fbf63f3281280ac87dc94ff7283823de356ee</code><button class="copy" type="button" data-copy="7946849196a65d0712fcb91b596fbf63f3281280ac87dc94ff7283823de356ee" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.deb</small><code>96680bb25f251a7d648c5a0d5a508b541f09379f85c2db56d9e6c032e03188bb</code><button class="copy" type="button" data-copy="96680bb25f251a7d648c5a0d5a508b541f09379f85c2db56d9e6c032e03188bb" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.tar.gz</small><code>543ca09564b1616ec4e730f9aa591f420466393a7c639fcfd187603a309522cc</code><button class="copy" type="button" data-copy="543ca09564b1616ec4e730f9aa591f420466393a7c639fcfd187603a309522cc" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
               </details>
             </div>
             <div class="arch-panel" data-arch-panel="arm" hidden>
-              <a class="btn dl-main" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-arm64.deb?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · 308 KB</span></a>
-              <a class="btn btn-cream" href="https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-arm64.tar.gz?sharecode=JVAABIVZ7L" target="_blank" rel="noopener"><span>免 sudo 安装包 · 398 KB</span></a>
+              <a class="btn dl-main" href="/downloads/v1.8.2/KuroCat-Linux-arm64.deb" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · 413 KB</span></a>
+              <a class="btn btn-cream" href="/downloads/v1.8.2/KuroCat-Linux-arm64.tar.gz" download><span>免 sudo 安装包 · 543 KB</span></a>
               <details class="sha">
                 <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
-                <div class="sha-body"><small>.deb</small><code>d04d855274abc3bc5d017a337ffd716a4011f0b358f85e5e7197be26947230c1</code><button class="copy" type="button" data-copy="d04d855274abc3bc5d017a337ffd716a4011f0b358f85e5e7197be26947230c1" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
-                <div class="sha-body"><small>.tar.gz</small><code>c711a9f07e030311ae01504eda26d00cda9ae7bbd5c3c1ebd949adebb8bddcca</code><button class="copy" type="button" data-copy="c711a9f07e030311ae01504eda26d00cda9ae7bbd5c3c1ebd949adebb8bddcca" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.deb</small><code>952e38c296a0af84528ebd8d81b1de02345bad192a2a21a3c7adbd575cdb8379</code><button class="copy" type="button" data-copy="952e38c296a0af84528ebd8d81b1de02345bad192a2a21a3c7adbd575cdb8379" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
+                <div class="sha-body"><small>.tar.gz</small><code>abcadcd5dbc4618fcd7f38a2f5114947cc950435e9b8df1ea3f76c74895a1598</code><button class="copy" type="button" data-copy="abcadcd5dbc4618fcd7f38a2f5114947cc950435e9b8df1ea3f76c74895a1598" aria-label="复制 SHA-256 校验值"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
               </details>
             </div>
-            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/tag/v1.6.3" target="_blank" rel="noopener">GitHub 上的全部文件<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+            <a class="link-more" href="https://github.com/chanke17/KuroCat/releases/tag/v1.8.2" target="_blank" rel="noopener">GitHub Releases 全部文件<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <p class="dl-note">tar.gz 解压后运行 bash install.sh 即可装到当前用户目录；纯 Wayland 会话需执行一次 sudo usermod -aG input $USER 并重新登录。</p>
           </article>
         </div>
 
         <p class="dl-foot">
-          <span>当前版本 v1.6.3 · 2026 年 11 月 30 日发布</span>
-          <a class="link-more" href="https://kurocat-download.app.workbuddy.host/?sharecode=JVAABIVZ7L" target="_blank" rel="noopener">国内下载页<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <span>当前版本 v1.8.2 · 2026 年 12 月 14 日发布</span>
+          <a class="link-more" href="/download/">独立国内下载页<svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></a>
           <a class="link-more" href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">历史版本<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
         </p>
       </div>
@@ -542,7 +666,7 @@
       <div class="wrap faq-wrap">
         <div class="faq-side">
           <h2 class="sec-h">常见问题。</h2>
-          <p class="sec-sub">隐私、直播、权限和国产系统安装，都在这里。还有疑问，欢迎去 GitHub 提 Issue。</p>
+          <p class="sec-sub">隐私、插件、直播、权限和国产系统安装，都在这里。还有疑问，欢迎去 GitHub 提 Issue。</p>
           <a class="link-more" href="https://github.com/chanke17/KuroCat/issues" target="_blank" rel="noopener">去 GitHub 提问<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
         </div>
         <div class="faq-list">
@@ -552,7 +676,7 @@
           </details>
           <details class="qa">
             <summary><span>KuroCat 和传统 Bongo Cat 有什么区别？</span><svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
-            <p>KuroCat 用 Swift、Win32 C++ 与 GTK3 Cairo 原生开发，Windows 单文件约 1265 KB，覆盖 macOS、Windows、Linux 与统信 UOS。除了全键无冲拍键，还有 2.5D 球面转头、捕猎圆瞳、数位板握笔、OBS 透明与绿幕模式、拎后颈惯性拖拽，以及在线皮肤工坊。</p>
+            <p>KuroCat 用 Swift、Win32 C++ 与 GTK3 Cairo 原生开发，Windows 单文件约 1722 KB，覆盖 macOS、Windows、Linux 与统信 UOS。除了全键无冲拍键，还有 2.5D 球面转头、捕猎圆瞳、数位板握笔、OBS 透明与绿幕模式、拎后颈惯性拖拽，以及在线皮肤工坊与按需扩展的插件市场。</p>
           </details>
           <details class="qa">
             <summary><span>怎么把 KuroCat 加到 OBS、抖音直播伴侣或 B 站直播姬？</span><svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
@@ -578,6 +702,10 @@
             <summary><span>怎么把自家猫做成皮肤并分享？</span><svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
             <p>打开 KuroCat 皮肤工坊，上传照片自动分析毛色，用钢笔工具画花纹分区，再加上配饰贴纸。导出的 .kurocat 文件直接拖到桌面小猫身上就能生效，也可以投稿到社区广场。</p>
           </details>
+          <details class="qa">
+            <summary><span>番茄钟、密码捂眼、悬停半透、连击特效这些扩展功能在哪里获取？</span><svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
+            <p>为了保持桌宠本体简洁轻盈，这些扩展功能都放在 KuroCat 插件市场（workshop.kurocat.cc/#plugins）。打开网页即可直接拖拽实时试玩效果，挑中后再按需安装到桌宠中。</p>
+          </details>
         </div>
       </div>
     </section>
@@ -588,9 +716,10 @@
         <img class="closing-cat" src="assets/skins/black.webp" alt="" width="360" height="320" loading="lazy" />
         <div>
           <h2 class="closing-h">现在，<wbr>把它领回家。</h2>
-          <p class="sec-sub">开源免费，约 1.2 MB，几秒钟就能趴到你的键盘上。</p>
+          <p class="sec-sub">开源免费，约 1.7 MB，几秒钟就能趴到你的键盘上。</p>
           <div class="closing-actions">
-            <a class="btn btn-amber" href="#download"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>免费下载 KuroCat</span></a>
+            <a class="btn btn-amber" href="/download/"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>前往高速下载页</span></a>
+            <a class="btn btn-cream" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener"><span>逛插件市场</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <a class="link-more" href="https://github.com/chanke17/KuroCat" target="_blank" rel="noopener">在 GitHub 查看源码<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
           </div>
         </div>
@@ -605,16 +734,17 @@
         <div>
           <h3>下载</h3>
           <ul>
-            <li><a href="#download">选择系统下载</a></li>
-            <li><a href="https://kurocat-download.app.workbuddy.host/?sharecode=JVAABIVZ7L" target="_blank" rel="noopener">国内高速下载页</a></li>
+            <li><a href="#download">首页快速下载</a></li>
+            <li><a href="/download/">国内高速下载页</a></li>
             <li><a href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">GitHub Releases</a></li>
           </ul>
         </div>
         <div>
-          <h3>皮肤</h3>
+          <h3>工坊与插件</h3>
           <ul>
             <li><a href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">在线皮肤工坊</a></li>
             <li><a href="https://workshop.kurocat.cc/#plaza" target="_blank" rel="noopener">社区皮肤广场</a></li>
+            <li><a href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">插件市场</a></li>
             <li><a href="https://workshop.kurocat.cc/#keyboards" target="_blank" rel="noopener">键盘皮肤广场</a></li>
           </ul>
         </div>
@@ -639,7 +769,11 @@
         </div>
       </div>
       <div class="foot-bottom">
-        <span>© 2026 KuroCat · MIT License · Built by chanke17 &amp; contributors</span>
+        <div class="foot-legal">
+          <span>© 2026 KuroCat · MIT License · Built by chanke17 &amp; contributors</span>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <a class="foot-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2025127017号-4</a>
+        </div>
         <a href="/en/" hreflang="en" lang="en">English</a>
       </div>
     </div>
@@ -655,12 +789,132 @@
     <p class="modal-foot">KuroCat 永久免费、MIT 开源，谢谢每一份善意。</p>
   </dialog>
 
+  <dialog class="modal memorial-modal" id="memorialDialog" aria-labelledby="memorialTitle" data-default-lang="zh">
+    <div class="memorial-shell">
+      <header class="memorial-head">
+        <div class="memorial-head-copy">
+          <p class="memorial-kicker"><span class="memorial-kicker-bar" aria-hidden="true"></span>STOP ASIAN HATE · #JusticeForJacky</p>
+          <h3 id="memorialTitle" data-title-zh="Stop Asian Hate · 记住梁杰财（Jackie Liang）" data-title-en="Stop Asian Hate · Remember Jackie Liang (梁杰财)">Stop Asian Hate · 记住梁杰财（Jackie Liang）</h3>
+        </div>
+        <div class="memorial-head-ctrl">
+          <div class="memorial-lang-switch" role="group" aria-label="切换弹窗阅读语言">
+            <button type="button" data-memorial-set-lang="zh" aria-pressed="true">中文</button>
+            <button type="button" data-memorial-set-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <button class="modal-x memorial-x" type="button" id="closeMemorialBtn" aria-label="关闭梁杰财事迹与行动指南窗口"><svg class="i i-xs" aria-hidden="true"><use href="#i-close" /></svg></button>
+        </div>
+      </header>
+      <div class="memorial-body" id="memorialBody">
+        <div class="memorial-pane" data-memorial-pane="zh" lang="zh-CN">
+          <article class="memorial-letter">
+        <p>各位好。很感谢您注意到这段话并愿意花时间点进来了解。我想为您介绍一下梁杰财：</p>
+        <p>梁杰财（Jackie Liang）先生来自中国广东，今年 42 岁，在一家纽约粤菜馆做厨师，尽管每天工作 11 个小时，空闲时间他依然会坚持学英语。怀揣着对未来的美好愿景，他用自己的身躯撑起了自己的家庭，是一名与你我一样普通但热爱生活的平凡人。</p>
+        <p>美东时间11月25日晚9时30分左右，梁杰财如往常一样下班搭乘纽约D线地铁回家。车厢内空空荡荡，三名未成年“人”主动上前挑衅、辱骂并掀掉了他的帽子。梁杰财试图躲避冲突，在布鲁克林的汉密尔顿堡公园大道站提前下车。然而，其中两名少年紧追至站台将其打倒在地，对着已失去反抗能力的梁杰财拳打脚踢。监控录像显示，年龄最小的少年<strong>甚至跳起猛踩已经昏迷的梁杰财的头部和颈部</strong>，整个施暴过程不到1分钟。</p>
+        <p>一个正值壮年，对生活抱有热爱和希望的生命就这样戛然而止了。</p>
+        <p>更令人无法接受的是，那名跳起猛踩他头颈的施暴者，仅仅因为案发时差几天满13岁，按照纽约州法律只能在家庭法院受审，哪怕定罪，<strong>最高刑期也只有18个月</strong>。</p>
+        <p>我想用我自己微薄的影响力，让更多人看到并关心这件事。我知道大家很多人肉身在国内，可能会觉得事情离自己还很遥远。我们常说“这只是远方的事”，但如果今天因为隔着太平洋就觉得事不关己，明天面对稍微远一点的城市、稍微陌生一点的群体，人就会习惯性地转过头去。对远方之恶的麻木，本质上是在一点点拉低整个世界对底线的容忍度。就像鲁迅先生曾经所说：<strong>“无穷的远方，无数的人们，都与我有关”</strong>。</p>
+        <p>哪怕我们一辈子不出国，我们依然是普通人阶层里的一员，依然希望生活在一个“好人有好报、恶人有恶报”的世界里。当这种最朴素的秩序在地球的某个角落被公然砸碎，还试图用荒唐的条款轻轻揭过时，每一个还在认真生活的人，其实都很难真正置身事外。</p>
+        <p class="memorial-closing">我们愤怒，我们发声，我们行动，这一切都是有用的。哪怕只是一次转发、让身边多一个人知道梁杰财的名字，都是在帮大洋彼岸的同胞撑腰，也是在守住我们自己心里的底线。</p>
+          </article>
+          <section class="memorial-actions" aria-labelledby="memorialActionsTitle-zh">
+            <div class="memorial-actions-head">
+              <h4 id="memorialActionsTitle-zh">你可以做的事（可执行行动清单）</h4>
+              <p>理性关注、核实事实、用合法公开的渠道持续发声。</p>
+            </div>
+        <a class="memorial-tracker" href="https://asianlivesmatter.news/" target="_blank" rel="noopener noreferrer">
+          <div class="memorial-tracker-main">
+            <span class="memorial-tracker-badge"><span class="memorial-live-dot" aria-hidden="true"></span>置顶 · 实时追踪案件最新进展</span>
+            <strong class="memorial-tracker-title">Asian Lives Matter News 开源追踪站</strong>
+            <span class="memorial-tracker-desc">持续汇总权威媒体报道、官方声明与庭审时间线。</span>
+          </div>
+          <span class="memorial-tracker-cta"><span>查看实时追踪站</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+        </a>
+        <ol class="memorial-steps">
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">步骤 1</span><h5>参与线上联署与正式投诉（给司法系统施压）</h5></div>
+            <div class="memorial-links">
+              <a class="memorial-link" href="https://www.change.org/p/justice-for-jie-cai-liang-request-a-different-presiding-judge" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>Change.org 联署撤换克雷格·沃克法官</strong><small>不限国籍，填姓名与邮箱即可提交</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+              <a class="memorial-link" href="https://cjc.ny.gov" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>纽约州司法行为委员会在线投诉（cjc.ny.gov）</strong><small>任何人可提交，无需律师或美国公民身份</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+            </div>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">步骤 2</span><h5>盯紧关键节点与跨平台发声</h5></div>
+            <p class="memorial-step-desc">关注 12 月 14 日听证会、司法行为委员会投诉受理与纽约州未成年重罪修法动向；在微博、小红书、X、Reddit 带 <span class="memorial-tag">#JusticeForJacky</span> 转发核实进展。</p>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">步骤 3</span><h5>认准唯一官方筹款渠道（严防骗局）</h5></div>
+            <div class="memorial-links">
+              <a class="memorial-link" href="https://www.gofundme.com/f/help-liang-jiecais-family-after-the-brutal-brooklyn-subway" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>官方 GoFundMe 筹款页面</strong><small>发起人：表弟 Jiming Wu / 吴继明，支持 Visa / Mastercard</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+            </div>
+            <p class="memorial-warn">谨防诈骗：切勿向微信群 / 抖音 / 小红书个人收款码或“代捐通道”转账。</p>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">步骤 4</span><h5>提醒身边的海外亲友</h5></div>
+            <p class="memorial-step-desc">关心北美等地亲友，提醒深夜通勤安全：尽量结伴同行，候车时背靠墙壁远离铁轨，遇挑衅立即向人多处或列车司机室撤离。</p>
+          </li>
+        </ol>
+          </section>
+        </div>
+        <div class="memorial-pane" data-memorial-pane="en" lang="en" hidden>
+          <article class="memorial-letter">
+        <p>Hello everyone. Thank you for noticing this banner and taking a moment to read. I would like to tell you about Jackie Liang (梁杰财):</p>
+        <p>Mr. Jackie Liang (Jie Cai Liang) came from Guangdong, China. At 42 years old, he worked as a chef at a Cantonese restaurant in New York. Even while working 11 hours a day, he still spent his spare time studying English. Holding on to hope for a better future, he carried his family on his shoulders — an ordinary person who loved life, just like you and me.</p>
+        <p>Around 9:30 PM EST on November 25, Jackie was taking the New York D train home after work as usual. In a nearly empty subway car, three minors approached, provoked, verbally abused him, and knocked off his hat. Trying to avoid conflict, Jackie got off early at the Fort Hamilton Parkway station in Brooklyn. Two of the youths chased him onto the platform, knocked him to the ground, and repeatedly punched and kicked him while he could no longer defend himself. Surveillance footage showed the youngest assailant <strong>even leaping into the air to stomp on the unconscious Jackie’s head and neck</strong>. The entire assault lasted less than one minute.</p>
+        <p>A life in its prime — full of love and hope for living — was cut short in an instant.</p>
+        <p>Even harder to accept is that because the assailant who stomped on his head and neck was just days shy of turning 13 at the time of the attack, New York State law allows him to be tried only in Family Court — where even upon conviction, <strong>the maximum sentence is only 18 months</strong>.</p>
+        <p>I want to use whatever small voice I have so that more people see and care about this case. I know many readers are far away and may feel this happened on the other side of the world. We often say “that’s just something far away,” yet if we look away today because of an ocean between us, tomorrow we grow used to turning away from a slightly nearer city or a slightly unfamiliar community. Growing numb to cruelty at a distance slowly lowers the whole world’s threshold for basic decency. As Lu Xun once wrote: <strong>“The endless distance and countless people all concern me.”</strong></p>
+        <p>Even if we never leave home our entire lives, we are still ordinary people who hope to live in a world where decency is protected and wrongdoing is held to account. When that most basic moral order is shattered in plain sight and brushed aside by an absurd loophole, no one who is trying to live an honest life can truly remain an outsider.</p>
+        <p class="memorial-closing">Our outrage, our voices, and our actions matter. Even a single share — letting one more person remember Jackie Liang’s name — stands up for our community across the ocean and defends the moral bottom line we hold inside.</p>
+          </article>
+          <section class="memorial-actions" aria-labelledby="memorialActionsTitle-en">
+            <div class="memorial-actions-head">
+              <h4 id="memorialActionsTitle-en">What You Can Do</h4>
+              <p>Stay informed, verify updates, and take lawful, meaningful action.</p>
+            </div>
+        <a class="memorial-tracker" href="https://asianlivesmatter.news/" target="_blank" rel="noopener noreferrer">
+          <div class="memorial-tracker-main">
+            <span class="memorial-tracker-badge"><span class="memorial-live-dot" aria-hidden="true"></span>PINNED · LIVE CASE TRACKER</span>
+            <strong class="memorial-tracker-title">Asian Lives Matter News (Open-Source Tracker)</strong>
+            <span class="memorial-tracker-desc">Continuously aggregates verified news coverage, official statements, and court hearing timelines.</span>
+          </div>
+          <span class="memorial-tracker-cta"><span>Open Live Tracker</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+        </a>
+        <ol class="memorial-steps">
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">Step 1</span><h5>Sign the Petition &amp; File an Official Complaint (Hold the Justice System Accountable)</h5></div>
+            <div class="memorial-links">
+              <a class="memorial-link" href="https://www.change.org/p/justice-for-jie-cai-liang-request-a-different-presiding-judge" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>Change.org Petition: Request a Different Presiding Judge (Judge Craig Walker)</strong><small>Open to all nationalities — only your name and email are required</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+              <a class="memorial-link" href="https://cjc.ny.gov" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>NY State Commission on Judicial Conduct Online Complaint (cjc.ny.gov)</strong><small>Anyone can submit — no attorney or U.S. citizenship required</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+            </div>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">Step 2</span><h5>Follow Key Dates &amp; Speak Out Across Platforms</h5></div>
+            <p class="memorial-step-desc">Watch the December 14 court hearing, the CJC complaint review, and New York juvenile felony reform proposals. Share verified updates on Weibo, Xiaohongshu, X, and Reddit using <span class="memorial-tag">#JusticeForJacky</span>.</p>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">Step 3</span><h5>Use Only the Official Fundraiser (Beware of Scams)</h5></div>
+            <div class="memorial-links">
+              <a class="memorial-link" href="https://www.gofundme.com/f/help-liang-jiecais-family-after-the-brutal-brooklyn-subway" target="_blank" rel="noopener noreferrer"><span class="memorial-link-copy"><strong>Official GoFundMe Campaign</strong><small>Organized by cousin Jiming Wu (吴继明) · Accepts Visa / Mastercard</small></span><svg class="i i-xs memorial-link-ico" aria-hidden="true"><use href="#i-out" /></svg></a>
+            </div>
+            <p class="memorial-warn">Scam alert: Never send money to personal QR codes or unofficial “proxy donation” channels on WeChat, Douyin, or Xiaohongshu.</p>
+          </li>
+          <li class="memorial-step">
+            <div class="memorial-step-head"><span class="memorial-step-tag">Step 4</span><h5>Check In on Loved Ones Overseas</h5></div>
+            <p class="memorial-step-desc">Reach out to family and friends in North America and elsewhere to remind them of late-night transit safety: travel with companions when possible, stand with your back to the wall away from the tracks, and move toward crowds or the train operator cab if provoked.</p>
+          </li>
+        </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>window.KURO_I18N = {"dl_for": "免费下载 {os} 版", "os_mac": "macOS", "os_win": "Windows", "os_linux": "Linux", "copied": "已复制 SHA-256", "copy_fail": "复制失败，请手动选择", "float_on": "让它陪你逛", "float_off": "收回来", "cap_desk": "敲键盘、晃鼠标，或者按住小猫拎起来", "cap_type": "同时按住 3 个键会用脚，4 个键会用尾巴", "cap_hunt": "快速晃动鼠标，触发捕猎眼", "cap_pet": "把鼠标移到猫头上轻轻撸，或者按住拖动", "cap_sleep": "zZ… 睡熟后自动降帧节能", "cap_obs": "绿幕模式：直播软件里抠掉 #00FF00 就好", "typed_try": "喵喵喵，你好呀", "your_os": "你的系统", "kb_mods": {"mac": ["control", "option", "cmd"], "other": ["Ctrl", "Alt", "Win"]}, "mode_gamepad_d": "Xbox、PlayStation、Switch 三种手柄布局，按下的键会浮出角标", "mode_tablet_d": "检测到数位板笔，自动换成握笔姿势", "mode_music_d": "电脑在放歌时自动戴上耳机，音符跟着节拍飘"};</script>
-  <script src="pet/spec.js?v=support-20261201"></script>
-  <script src="pet/renderer.js?v=support-20261201"></script>
-  <script src="pet/web-pet.js?v=support-20261201"></script>
-  <script src="site.js?v=support-20261201" defer></script>
+  <script src="pet/spec.js?v=dbf3b656d3"></script>
+  <script src="pet/renderer.js?v=dbf3b656d3"></script>
+  <script src="pet/web-pet.js?v=dbf3b656d3"></script>
+  <script src="site.js?v=dbf3b656d3" defer></script>
 </body>
 </html>

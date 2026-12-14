@@ -22,14 +22,15 @@
   <meta property="og:title" content="{{og_title}}" />
   <meta property="og:description" content="{{meta_desc}}" />
   <meta property="og:url" content="{{canonical}}" />
-  <meta property="og:image" content="https://kurocat.cc/assets/og-cover.png" />
+  <meta property="og:image" content="{{og_image}}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="{{og_image_alt}}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="{{og_title}}" />
   <meta name="twitter:description" content="{{meta_desc}}" />
-  <meta name="twitter:image" content="https://kurocat.cc/assets/og-cover.png" />
+  <meta name="twitter:image" content="{{og_image}}" />
+  <meta name="twitter:image:alt" content="{{og_image_alt}}" />
 
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -37,11 +38,15 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
 
-  <link rel="preload" href="{{base}}assets/fonts/sour-gummy-900-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="{{base}}assets/fonts/zcool-kuaile-subset.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="{{base}}assets/fonts/sour-gummy-900-latin.woff2" as="font" type="font/woff2" crossorigin />{{@font_preload_extra}}
   <link rel="stylesheet" href="{{base}}site.css?v={{build}}" />
   <script>
     document.documentElement.classList.add('js');
+    try {
+      if (sessionStorage.getItem('kuro-sky-dismissed') === '1') {
+        document.documentElement.classList.add('sky-dismissed');
+      }
+    } catch (e) {}
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('intro');
       setTimeout(function () { document.documentElement.classList.remove('intro'); }, 4000);
@@ -76,7 +81,44 @@
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></symbol>
     <symbol id="i-handle" viewBox="0 0 20 20"><path class="fill" d="M7.5 5.5 3 10l4.5 4.5zM12.5 5.5 17 10l-4.5 4.5z"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.8M9.5 3h5M12 3v2.5"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4.5 4.5 15 15"/></symbol>
+    <symbol id="i-fade" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="12" height="12" rx="3"/><rect x="8.5" y="8.5" width="12" height="12" rx="3" stroke-dasharray="3 2.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.2 6.2L20.5 11l-6.3 2.2L12 19.5l-2.2-6.3L3.5 11l6.3-1.8L12 3Z"/></symbol>
+    <symbol id="i-caps" viewBox="0 0 24 24"><path d="M12 4.5 5 12h4.2v4h5.6v-4H19l-7-7.5ZM7 19.5h10"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></symbol>
+    <symbol id="i-plane" viewBox="0 0 44 22">
+      <line x1="2.2" y1="5.2" x2="2.2" y2="16.8" stroke="var(--sky-accent, #F7B329)" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="4.1" cy="11" r="1.35" fill="var(--sky-accent, #F7B329)" stroke="none"/>
+      <path d="M5 10.5c2-2.1 6-2.9 12-2.9l14.5.9 3.7-5.1c.4-.5 1-.7 1.6-.5l1.6.5c.5.2.7.7.5 1.2l-2.4 5.2 2.7.8c.6.2.8.8.4 1.3-.2.2-.5.3-.8.3l-3.3.1-7 1.4-12 .4c-6 0-9.9-.9-11.4-2.3-.4-.4-.4-.9-.1-1.3Z" fill="currentColor" stroke="none"/>
+      <path d="M10.8 9.2c1.4-.7 3.4-1 5.4-.9.5 0 .8.4.7.8-.1.4-.4.7-.9.7h-4.9c-.6 0-.8-.4-.3-.6Z" fill="#161618" fill-opacity=".75" stroke="none"/>
+      <path d="M16.2 11.2 23.2 17.4c.5.4.2 1.2-.5 1.2h-3.1c-.4 0-.8-.2-1.1-.5L12.8 12c-.4-.4-.1-1 .4-1h2.2c.3 0 .6.1.8.2Z" fill="var(--sky-wing, #D7D3C5)" stroke="none"/>
+      <circle cx="41.4" cy="11.4" r="1.2" fill="none" stroke="var(--sky-accent, #F7B329)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-tow" viewBox="0 0 32 22">
+      <line x1="0" y1="11.4" x2="17" y2="11.4" stroke="var(--sky-rope, rgba(247,246,240,.54))" stroke-width="1.2"/>
+      <path d="M17 11.4 30.6 3.8M17 11.4 30.6 19" fill="none" stroke="var(--sky-rope, rgba(247,246,240,.46))" stroke-width="1.05"/>
+      <line x1="30.8" y1="3.2" x2="30.8" y2="19.6" stroke="var(--sky-accent, #F7B329)" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
   </svg>
+
+  <!-- Top memorial airplane banner -->
+  <aside class="sky-bar" id="skyBar" aria-label="{{sky_aria}}">
+    <button class="sky-lane" type="button" data-open-memorial aria-haspopup="dialog" aria-controls="memorialDialog" aria-label="{{sky_aria}}">
+      <span class="sky-flight">
+        <span class="sky-unit">
+          <svg class="sky-plane" viewBox="0 0 44 22" width="40" height="20" aria-hidden="true"><use href="#i-plane" /></svg><svg class="sky-tow" viewBox="0 0 32 22" width="28" height="20" aria-hidden="true"><use href="#i-tow" /></svg><span class="sky-banner"><span class="sky-ribbon-mark" aria-hidden="true"></span><span class="sky-text">{{sky_text}}</span></span>
+        </span>
+        <span class="sky-unit sky-unit-dup" aria-hidden="true">
+          <svg class="sky-plane" viewBox="0 0 44 22" width="40" height="20"><use href="#i-plane" /></svg><svg class="sky-tow" viewBox="0 0 32 22" width="28" height="20"><use href="#i-tow" /></svg><span class="sky-banner"><span class="sky-ribbon-mark"></span><span class="sky-text">{{sky_text}}</span></span>
+        </span>
+      </span>
+    </button>
+    <div class="sky-actions">
+      <button class="sky-cta" type="button" data-open-memorial aria-haspopup="dialog" aria-controls="memorialDialog"><span>{{sky_cta}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></button>
+      <button class="sky-close" type="button" id="dismissSkyBar" aria-label="{{sky_close_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-close" /></svg></button>
+    </div>
+  </aside>
 
   <!-- The live cat rides this fixed layer through the whole story -->
   <div class="cat-layer" id="catLayer">
@@ -92,12 +134,13 @@
     <section class="scene hero stagefade" id="top" aria-label="{{hero_aria}}">
       <header class="nav" id="nav" data-ui>
         <a class="brand" href="#top" aria-label="{{brand_aria}}">
-          <svg class="brand-mark" aria-hidden="true"><use href="#i-cat" /></svg>
+          <img class="brand-mark" src="/assets/favicon.svg" alt="" width="40" height="40" />
           <span>KuroCat</span>
         </a>
         <nav class="nav-pills" aria-label="{{nav_aria}}">
-          <a class="pill pill-cream" href="#skins">{{nav_skins}}</a>
-          <a class="pill pill-ink" href="https://workshop.kurocat.cc/" target="_blank" rel="noopener">{{nav_workshop}}</a>
+          <a class="pill pill-cream pill-hide-sm" href="#skins">{{nav_skins}}</a>
+          <a class="pill pill-ink pill-hide-sm" href="https://workshop.kurocat.cc/" target="_blank" rel="noopener">{{nav_workshop}}</a>
+          <a class="pill pill-amber" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{nav_plugins_pill}}</a>
           <button class="pill pill-cream" type="button" data-open-reward aria-haspopup="dialog" aria-controls="rewardDialog">{{nav_reward}}</button>
         </nav>
         <div class="nav-end">
@@ -109,7 +152,7 @@
         </div>
       </header>
 
-      <h1 class="hero-h" data-ui><span class="sr">KuroCat · </span><span class="hero-h-a">{{hero_h_a}}</span><span class="hero-h-b">{{hero_h_b}}</span></h1>
+      <h1 class="hero-h" data-ui><span class="sr">KuroCat · </span><span class="hero-h-a">{{hero_h_a}}</span> <span class="hero-h-b">{{hero_h_b}}</span></h1>
 
       <button class="keycap kc1" type="button" data-tap tabindex="-1" aria-hidden="true">Fn</button>
       <button class="keycap kc2" type="button" data-tap tabindex="-1" aria-hidden="true">F1</button>
@@ -140,7 +183,7 @@
         <button class="chip" type="button" role="radio" aria-checked="false" data-os="win">Windows</button>
         <button class="chip" type="button" role="radio" aria-checked="false" data-os="linux">Linux</button>
       </div>
-      <a class="cta" id="heroCta" href="#download" data-ui data-href-mac="{{mac_cn}}" data-href-win="{{win_cn}}" data-href-linux="#download"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span id="heroCtaLabel">{{hero_dl}}</span></a>
+      <a class="cta" id="heroCta" href="{{dl_page_href}}" data-ui data-href-mac="{{dl_page_href}}?os=mac" data-href-win="{{dl_page_href}}?os=win" data-href-linux="{{dl_page_href}}?os=linux"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span id="heroCtaLabel">{{hero_dl}}</span></a>
     </section>
 
     <!-- Story 1: typing -->
@@ -208,12 +251,61 @@
         <div class="wall-links">
           <a class="btn" href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">{{skins_ws}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
           <a class="btn btn-cream" href="https://workshop.kurocat.cc/#plaza" target="_blank" rel="noopener">{{skins_plaza}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <a class="btn btn-amber" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{skins_plugins}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
         </div>
       </div>
       <div class="wall-view" id="wallView">
         <ul class="wall-grid" id="wallGrid">
 {{@wall_html}}
         </ul>
+      </div>
+    </section>
+
+    <!-- Plugin Market -->
+    <section class="plugins" id="plugins">
+      <div class="wrap">
+        <span class="pl-badge"><span class="pl-dot" aria-hidden="true"></span>{{pl_badge}}</span>
+        <h2 class="sec-h">{{pl_h}}</h2>
+        <p class="sec-sub">{{pl_sub}}</p>
+
+        <div class="pl-grid">
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-timer" /></svg></span>
+            <h3>{{pl1_t}}</h3>
+            <p>{{pl1_d}}</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-eye-off" /></svg></span>
+            <h3>{{pl2_t}}</h3>
+            <p>{{pl2_d}}</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-fade" /></svg></span>
+            <h3>{{pl3_t}}</h3>
+            <p>{{pl3_d}}</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-spark" /></svg></span>
+            <h3>{{pl4_t}}</h3>
+            <p>{{pl4_d}}</p>
+          </a>
+          <a class="pl-card" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-ico"><svg class="i" aria-hidden="true"><use href="#i-caps" /></svg></span>
+            <h3>{{pl5_t}}</h3>
+            <p>{{pl5_d}}</p>
+          </a>
+          <a class="pl-card pl-card-hero" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">
+            <span class="pl-kicker">{{pl6_k}}</span>
+            <h3>{{pl6_t}}</h3>
+            <p>{{pl6_d}}</p>
+            <span class="pl-go"><span>{{pl6_cta}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></span>
+          </a>
+        </div>
+
+        <div class="pl-foot">
+          <span>{{pl_foot}}</span>
+          <a class="link-more" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{pl_cta_more}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+        </div>
       </div>
     </section>
 
@@ -229,7 +321,7 @@
             <h3>{{mac_t}}</h3>
             <p class="dl-req">{{mac_req}}</p>
             <p class="dl-file"><span>{{mac_file}}</span><span>{{mac_size}}</span></p>
-            <a class="btn dl-main" href="{{mac_cn}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{dl_cn}}</span></a>
+            <a class="btn dl-main" href="{{mac_cn}}" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{dl_cn}}</span></a>
             <a class="link-more" href="{{mac_gh}}" target="_blank" rel="noopener">{{dl_gh}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <details class="sha">
               <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
@@ -243,7 +335,7 @@
             <h3>{{win_t}}</h3>
             <p class="dl-req">{{win_req}}</p>
             <p class="dl-file"><span>{{win_file}}</span><span>{{win_size}}</span></p>
-            <a class="btn dl-main" href="{{win_cn}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{dl_cn}}</span></a>
+            <a class="btn dl-main" href="{{win_cn}}" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{dl_cn}}</span></a>
             <a class="link-more" href="{{win_gh}}" target="_blank" rel="noopener">{{dl_gh}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <details class="sha">
               <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
@@ -261,8 +353,8 @@
               <button type="button" role="tab" aria-selected="false" data-arch="arm">ARM64</button>
             </div>
             <div class="arch-panel" data-arch-panel="amd">
-              <a class="btn dl-main" href="{{debamd_cn}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · {{debamd_size}}</span></a>
-              <a class="btn btn-cream" href="{{taramd_cn}}" target="_blank" rel="noopener"><span>{{lin_tar}} · {{taramd_size}}</span></a>
+              <a class="btn dl-main" href="{{debamd_cn}}" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · {{debamd_size}}</span></a>
+              <a class="btn btn-cream" href="{{taramd_cn}}" download><span>{{lin_tar}} · {{taramd_size}}</span></a>
               <details class="sha">
                 <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
                 <div class="sha-body"><small>.deb</small><code>{{debamd_sha}}</code><button class="copy" type="button" data-copy="{{debamd_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
@@ -270,8 +362,8 @@
               </details>
             </div>
             <div class="arch-panel" data-arch-panel="arm" hidden>
-              <a class="btn dl-main" href="{{debarm_cn}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · {{debarm_size}}</span></a>
-              <a class="btn btn-cream" href="{{tararm_cn}}" target="_blank" rel="noopener"><span>{{lin_tar}} · {{tararm_size}}</span></a>
+              <a class="btn dl-main" href="{{debarm_cn}}" download><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>.deb · {{debarm_size}}</span></a>
+              <a class="btn btn-cream" href="{{tararm_cn}}" download><span>{{lin_tar}} · {{tararm_size}}</span></a>
               <details class="sha">
                 <summary>SHA-256<svg class="i i-xs" aria-hidden="true"><use href="#i-down" /></svg></summary>
                 <div class="sha-body"><small>.deb</small><code>{{debarm_sha}}</code><button class="copy" type="button" data-copy="{{debarm_sha}}" aria-label="{{copy_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-copy" /></svg></button></div>
@@ -285,7 +377,7 @@
 
         <p class="dl-foot">
           <span>{{dl_trust}}</span>
-          <a class="link-more" href="{{mirror}}" target="_blank" rel="noopener">{{dl_mirror_page}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <a class="link-more" href="{{dl_page_href}}">{{dl_mirror_page}}<svg class="i i-xs" aria-hidden="true"><use href="#i-chevron" /></svg></a>
           <a class="link-more" href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">{{dl_all}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
         </p>
       </div>
@@ -313,7 +405,8 @@
           <h2 class="closing-h">{{close_h}}</h2>
           <p class="sec-sub">{{close_sub}}</p>
           <div class="closing-actions">
-            <a class="btn btn-amber" href="#download"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{close_dl}}</span></a>
+            <a class="btn btn-amber" href="{{dl_page_href}}"><svg class="i" aria-hidden="true"><use href="#i-download" /></svg><span>{{close_dl}}</span></a>
+            <a class="btn btn-cream" href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener"><span>{{close_plugins}}</span><svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
             <a class="link-more" href="https://github.com/chanke17/KuroCat" target="_blank" rel="noopener">{{close_gh}}<svg class="i i-xs" aria-hidden="true"><use href="#i-out" /></svg></a>
           </div>
         </div>
@@ -329,7 +422,7 @@
           <h3>{{foot_c1}}</h3>
           <ul>
             <li><a href="#download">{{foot_dl}}</a></li>
-            <li><a href="{{mirror}}" target="_blank" rel="noopener">{{foot_mirror}}</a></li>
+            <li><a href="{{dl_page_href}}">{{foot_mirror}}</a></li>
             <li><a href="https://github.com/chanke17/KuroCat/releases" target="_blank" rel="noopener">{{foot_releases}}</a></li>
           </ul>
         </div>
@@ -338,6 +431,7 @@
           <ul>
             <li><a href="https://workshop.kurocat.cc/#workshop" target="_blank" rel="noopener">{{foot_ws}}</a></li>
             <li><a href="https://workshop.kurocat.cc/#plaza" target="_blank" rel="noopener">{{foot_plaza}}</a></li>
+            <li><a href="https://workshop.kurocat.cc/#plugins" target="_blank" rel="noopener">{{foot_plugins}}</a></li>
             <li><a href="https://workshop.kurocat.cc/#keyboards" target="_blank" rel="noopener">{{foot_kb}}</a></li>
           </ul>
         </div>
@@ -345,7 +439,7 @@
           <h3>{{foot_c3}}</h3>
           <ul>
             <li><a href="/obs-guide/">{{foot_obs}}</a></li>
-            <li><a href="https://github.com/chanke17/KuroCat/blob/main/docs/skin-format.md" target="_blank" rel="noopener">{{foot_fmt}}</a></li>
+            <li><a href="{{fmt_href}}" target="_blank" rel="noopener">{{foot_fmt}}</a></li>
             <li><a href="https://github.com/chanke17/KuroCat/tree/main/mcp" target="_blank" rel="noopener">MCP Server</a></li>
             <li><a href="/llms.txt">llms.txt</a></li>
           </ul>
@@ -362,7 +456,11 @@
         </div>
       </div>
       <div class="foot-bottom">
-        <span>© 2026 KuroCat · MIT License · Built by chanke17 &amp; contributors</span>
+        <div class="foot-legal">
+          <span>© 2026 KuroCat · MIT License · Built by chanke17 &amp; contributors</span>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <a class="foot-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2025127017号-4</a>
+        </div>
         <a href="{{lang_href}}" hreflang="{{lang_alt}}" lang="{{lang_alt}}">{{lang_label_long}}</a>
       </div>
     </div>
@@ -376,6 +474,27 @@
     <p>{{rw_d}}</p>
     <img src="{{base}}assets/kurocat_reward.png" alt="{{rw_alt}}" width="1037" height="1037" loading="lazy" />
     <p class="modal-foot">{{rw_f}}</p>
+  </dialog>
+
+  <dialog class="modal memorial-modal" id="memorialDialog" aria-labelledby="memorialTitle" data-default-lang="{{memorial_default_lang}}">
+    <div class="memorial-shell">
+      <header class="memorial-head">
+        <div class="memorial-head-copy">
+          <p class="memorial-kicker"><span class="memorial-kicker-bar" aria-hidden="true"></span>{{memorial_kicker}}</p>
+          <h3 id="memorialTitle" data-title-zh="{{memorial_title_zh}}" data-title-en="{{memorial_title_en}}">{{memorial_title}}</h3>
+        </div>
+        <div class="memorial-head-ctrl">
+          <div class="memorial-lang-switch" role="group" aria-label="{{memorial_lang_aria}}">
+            <button type="button" data-memorial-set-lang="zh" aria-pressed="{{memorial_zh_pressed}}">中文</button>
+            <button type="button" data-memorial-set-lang="en" aria-pressed="{{memorial_en_pressed}}">EN</button>
+          </div>
+          <button class="modal-x memorial-x" type="button" id="closeMemorialBtn" aria-label="{{memorial_close_aria}}"><svg class="i i-xs" aria-hidden="true"><use href="#i-close" /></svg></button>
+        </div>
+      </header>
+      <div class="memorial-body" id="memorialBody">
+{{@memorial_panes_html}}
+      </div>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

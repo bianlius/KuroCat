@@ -135,6 +135,81 @@ enum EyeColorTheme: String, CaseIterable {
     }
 }
 
+/// Shared outline color presets, strict #RRGGBB parsing, and safe fallback (#FFFFFF).
+enum OutlineColor {
+    struct Preset {
+        let hex: String
+        let zh: String
+        let en: String
+        let ru: String
+        var localizedName: String { L(zh, en, ru) }
+    }
+
+    static let defaultHex = "#FFFFFF"
+
+    static let presets: [Preset] = [
+        Preset(hex: "#FFFFFF", zh: "纯白", en: "Pure White", ru: "Белый"),
+        Preset(hex: "#1F2328", zh: "墨黑", en: "Ink Black", ru: "Чёрный"),
+        Preset(hex: "#6B4F3B", zh: "暖棕", en: "Warm Brown", ru: "Тёплый коричневый"),
+        Preset(hex: "#9CA3AF", zh: "浅灰", en: "Cool Gray", ru: "Светло-серый"),
+        Preset(hex: "#E6A23C", zh: "奶油金", en: "Cream Gold", ru: "Золотистый"),
+    ]
+
+    private static func hexNibble(_ byte: UInt8) -> Int? {
+        switch byte {
+        case 48...57: return Int(byte - 48)       // '0'...'9'
+        case 65...70: return Int(byte - 65 + 10)  // 'A'...'F'
+        case 97...102: return Int(byte - 97 + 10) // 'a'...'f'
+        default: return nil
+        }
+    }
+
+    /// Strictly parses a 6-digit `#RRGGBB` hex string (ignoring surrounding ASCII whitespace).
+    static func parseRGB(_ raw: String) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bytes = Array(trimmed.utf8)
+        guard bytes.count == 7, bytes[0] == 35 else { return nil } // '#'
+        var nib = [Int](repeating: 0, count: 6)
+        for i in 0..<6 {
+            guard let v = hexNibble(bytes[i + 1]) else { return nil }
+            nib[i] = v
+        }
+        return (
+            UInt8((nib[0] << 4) | nib[1]),
+            UInt8((nib[2] << 4) | nib[3]),
+            UInt8((nib[4] << 4) | nib[5])
+        )
+    }
+
+    static func formatHex(r: UInt8, g: UInt8, b: UInt8) -> String {
+        String(format: "#%02X%02X%02X", r, g, b)
+    }
+
+    /// Normalizes a hex string to uppercase `#RRGGBB`, falling back to `#FFFFFF` if invalid.
+    static func normalizeHex(_ raw: String?) -> String {
+        guard let raw, let rgb = parseRGB(raw) else { return defaultHex }
+        return formatHex(r: rgb.r, g: rgb.g, b: rgb.b)
+    }
+
+    static func nsColor(_ hex: String, alpha: CGFloat = 0.96) -> NSColor {
+        let rgb = parseRGB(hex) ?? (255, 255, 255)
+        return NSColor(
+            srgbRed: CGFloat(rgb.r) / 255.0,
+            green: CGFloat(rgb.g) / 255.0,
+            blue: CGFloat(rgb.b) / 255.0,
+            alpha: alpha
+        )
+    }
+
+    static func hexString(from color: NSColor) -> String {
+        guard let c = color.usingColorSpace(.sRGB) else { return defaultHex }
+        let r = UInt8(max(0, min(255, Int((c.redComponent * 255.0).rounded()))))
+        let g = UInt8(max(0, min(255, Int((c.greenComponent * 255.0).rounded()))))
+        let b = UInt8(max(0, min(255, Int((c.blueComponent * 255.0).rounded()))))
+        return formatHex(r: r, g: g, b: b)
+    }
+}
+
 final class CatSettings {
     static let shared = CatSettings()
 
@@ -219,6 +294,10 @@ final class CatSettings {
     var autoHeadphonesOnMusic: Bool {
         didSet { UserDefaults.standard.set(autoHeadphonesOnMusic, forKey: "KuroCat.AutoHeadphonesOnMusic") }
     }
+    /// When true, automatic startup update checks stay silent (user clicked "暂不更新"); manual check still works
+    var suppressAutoUpdatePrompt: Bool {
+        didSet { UserDefaults.standard.set(suppressAutoUpdatePrompt, forKey: "KuroCat.SuppressAutoUpdatePrompt") }
+    }
     /// Last app version whose What's New / changelog dialog has been shown to the user
     var lastSeenChangelogVersion: String {
         didSet { UserDefaults.standard.set(lastSeenChangelogVersion, forKey: "KuroCat.LastSeenChangelogVersion") }
@@ -238,9 +317,17 @@ final class CatSettings {
     var rotationDeg: CGFloat {
         didSet { UserDefaults.standard.set(Double(rotationDeg), forKey: "KuroCat.RotationDeg") }
     }
-    /// Sticker-style crisp white outer outline around the cat (optional in Settings)
+    /// Sticker-style outer outline toggle around the cat (optional in Settings)
     var whiteOutline: Bool {
         didSet { UserDefaults.standard.set(whiteOutline, forKey: "KuroCat.WhiteOutline") }
+    }
+    /// Outer outline color in canonical `#RRGGBB` format (defaults to `#FFFFFF`).
+    var outlineColor: String {
+        didSet {
+            let norm = OutlineColor.normalizeHex(outlineColor)
+            if outlineColor != norm { outlineColor = norm; return }
+            UserDefaults.standard.set(norm, forKey: "KuroCat.OutlineColor")
+        }
     }
     /// Fast-typing angry expression toggle (optional in Settings)
     var enableAnger: Bool {
@@ -363,12 +450,14 @@ final class CatSettings {
         obsHideDesktop = d.object(forKey: "KuroCat.OBSHideDesktop") as? Bool ?? false
         autoHideFullscreen = d.object(forKey: "KuroCat.AutoHideFullscreen") as? Bool ?? false
         autoHeadphonesOnMusic = d.object(forKey: "KuroCat.AutoHeadphonesOnMusic") as? Bool ?? true
+        suppressAutoUpdatePrompt = d.object(forKey: "KuroCat.SuppressAutoUpdatePrompt") as? Bool ?? false
         lastSeenChangelogVersion = d.string(forKey: "KuroCat.LastSeenChangelogVersion") ?? ""
         tabletMode = d.object(forKey: "KuroCat.TabletMode") as? Int ?? 0
         trackpadMode = d.object(forKey: "KuroCat.TrackpadMode") as? Int ?? 0
         flipHorizontal = d.object(forKey: "KuroCat.FlipHorizontal") as? Bool ?? false
         rotationDeg = CGFloat(d.object(forKey: "KuroCat.RotationDeg") as? Double ?? 0.0)
         whiteOutline = d.object(forKey: "KuroCat.WhiteOutline") as? Bool ?? true
+        outlineColor = OutlineColor.normalizeHex(d.string(forKey: "KuroCat.OutlineColor"))
         enableAnger = d.object(forKey: "KuroCat.EnableAnger") as? Bool ?? true
         enableDragAnimation = d.object(forKey: "KuroCat.EnableDragAnimation") as? Bool ?? true
         language = d.string(forKey: "KuroCat.Language") ?? "zh"
@@ -854,6 +943,23 @@ final class CatPhysics {
     var kbSparkTimer: CGFloat = 0
     var kbSparkKey: PhysicalKey? = nil
 
+    // Controlled visual state overrides driven by installed `.kuroplugin` v1 plugins (all default to inactive/neutral).
+    var pluginOpacityTarget: CGFloat = 1.0
+    var pluginOpacityTransitionMs: CGFloat = 220.0
+    var pluginOpacity: CGFloat = 1.0
+    var pluginPrivacyCover = false
+    /// 0 = none, 1 = paws (both paws cover eyes), 2 = peek (left paw covers left eye, right peeks), 3 = closedEyes
+    var pluginPrivacyStyle: Int = 0
+    var pluginFrontPawCoverProgress: CGFloat = 0.0
+    var pluginEarFold: CGFloat = 0.0
+    /// 0 = normal, 1 = focused, 2 = happy, 3 = excited
+    var pluginMood: Int = 0
+
+    func triggerPluginBounce() {
+        headOffsetY.velocity -= 130
+        bodySquash.velocity += 2.0
+    }
+
     var passwordFieldFocused = false {
         didSet {
             if passwordFieldFocused && !oldValue {
@@ -868,14 +974,18 @@ final class CatPhysics {
     var effectiveEyeClosure: CGFloat {
         let petClose = max(petHeadIntensity * 1.0, petBodyIntensity * 0.62)
         let sleepClose = max(sleepiness * 0.92, yawnAmount * 0.96)
-        return passwordFieldFocused ? 1 : min(1.0, max(blinkProgress, max(petClose, sleepClose)))
+        let privacyClose = (passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2))
+            || (pluginPrivacyCover && pluginPrivacyStyle == 3)
+        return privacyClose ? 1 : min(1.0, max(blinkProgress, max(petClose, sleepClose)))
     }
 
     var breathingOffset: CGFloat { sin(time * 2.1) * 1.6 }
 
     /// True when eyes should draw the signature glowing lime horizontal closed-eye lines
     var isHappyClosedEyes: Bool {
-        passwordFieldFocused || petHeadIntensity > 0.45
+        let pwClose = passwordFieldFocused && !(pluginPrivacyCover && pluginPrivacyStyle == 2)
+        let happyMood = pluginMood == 2 && sleepiness < 0.45 && angerIntensity.value < 0.15 && dizzyIntensity.value < 0.15
+        return pwClose || (pluginPrivacyCover && pluginPrivacyStyle == 3) || petHeadIntensity > 0.45 || happyMood
     }
 
     var isBlissfulSquint: Bool {
@@ -1767,9 +1877,33 @@ final class CatPhysics {
             ? lie * lie * (3.0 - 2.0 * lie) : 0
         headOffsetY.target = ((leftPawTyping || rightPawTyping) ? 3.5 : (sleepiness * 5.0 * (1.0 - classicSleepBlend) + hunt * 10.5))
             - scruff * 10.0
-        earFold.target = max(petHeadIntensity * 0.7, petBodyIntensity * 0.45) + sleepiness * 0.25 * (1.0 - classicSleepBlend) - hunt * 0.18
+        earFold.target = max(max(petHeadIntensity * 0.7, petBodyIntensity * 0.45), pluginEarFold) + sleepiness * 0.25 * (1.0 - classicSleepBlend) - hunt * 0.18
             + scruff * 0.35 + anger * 0.45 + dizzy * 0.35
         earTwitch.target = 0
+
+        // Smooth plugin controlled visual states (zero-cost when inactive)
+        let wantCoverPaws = pluginPrivacyCover && (pluginPrivacyStyle == 1 || pluginPrivacyStyle == 2)
+        let coverTarget: CGFloat = wantCoverPaws ? 1.0 : 0.0
+        if pluginFrontPawCoverProgress != coverTarget {
+            pluginFrontPawCoverProgress += (coverTarget - pluginFrontPawCoverProgress) * min(1.0, dt * 8.5)
+            if abs(pluginFrontPawCoverProgress - coverTarget) < 0.004 {
+                pluginFrontPawCoverProgress = coverTarget
+            }
+        }
+        let opTarget = max(0.12, min(1.0, pluginOpacityTarget))
+        if pluginOpacity != opTarget {
+            let opTau = max(0.03, pluginOpacityTransitionMs / 1000.0)
+            pluginOpacity += (opTarget - pluginOpacity) * min(1.0, dt / (opTau * 0.45))
+            if abs(pluginOpacity - opTarget) < 0.004 {
+                pluginOpacity = opTarget
+            }
+        }
+        if pluginMood == 1 || pluginMood == 3 {
+            let moodHunt: CGFloat = (pluginMood == 3) ? 0.68 : 0.28
+            if huntIntensity.target < moodHunt && sleepiness < 0.45 && anger < 0.15 {
+                huntIntensity.target = moodHunt
+            }
+        }
 
         bodyShiftX.step(dt: dt, stiffness: 140, damping: 18)
         bodyTilt.step(dt: dt, stiffness: 140, damping: 18)
@@ -2101,6 +2235,166 @@ struct SkinPartTexture {
     /// Premultiplied RGBA8888 pixel buffer (`width * height * 4` bytes) for CPU 3D dome & curved-strip warping.
     var premulRGBA: [UInt8]
     var cacheTag: UInt64
+
+    static func neutralJawY(_ absX: CGFloat) -> CGFloat {
+        if absX >= 44.0 { return -92.0 }
+        if absX <= 0.0 { return -66.0 }
+        var prevX: CGFloat = 44.0, prevY: CGFloat = -92.0
+        for i in 1...16 {
+            let t = CGFloat(i) / 16.0
+            let u = 1.0 - t
+            let x = u * u * u * 44.0 + 3.0 * u * u * t * 44.0 + 3.0 * u * t * t * 24.0
+            let y = u * u * u * (-92.0) + 3.0 * u * u * t * (-78.0) + 3.0 * u * t * t * (-66.0) + t * t * t * (-66.0)
+            if absX >= x {
+                let span = prevX - x
+                let frac = span > 1e-4 ? ((prevX - absX) / span) : 0.0
+                return prevY + (y - prevY) * frac
+            }
+            prevX = x
+            prevY = y
+        }
+        return -66.0
+    }
+
+    @discardableResult
+    static func bleedBodyNeckPixels(_ pixels: inout [UInt8], width w: Int, height h: Int,
+                                    x0: CGFloat, y0: CGFloat, x1: CGFloat, y1: CGFloat,
+                                    bgraOrder: Bool = false, bodyWidthScale: CGFloat = 1.0) -> Bool {
+        guard w > 0, h > 0, pixels.count >= w * h * 4, x1 > x0, y1 > y0, bodyWidthScale > 0.01 else { return false }
+        let spanX = x1 - x0
+        let spanY = y1 - y0
+        let pxPerBodyY = CGFloat(h) / spanY
+        let sampleOffset = max(1, Int((1.0 * pxPerBodyY).rounded()))
+        let coatDepthPx = max(2, Int((6.0 * pxPerBodyY).rounded()))
+        let rIdx = bgraOrder ? 2 : 0
+        let gIdx = 1
+        let bIdx = bgraOrder ? 0 : 2
+        let stride = w * 4
+        var modified = false
+
+        for px in 0..<w {
+            let bodyX = (x0 + (CGFloat(px) + 0.5) / CGFloat(w) * spanX) / bodyWidthScale
+            let absX = abs(bodyX)
+            if absX > 54.0 { continue }
+
+            var pyTop = -1
+            for py in 0..<h {
+                if pixels[py * stride + px * 4 + 3] >= 200 {
+                    pyTop = py
+                    break
+                }
+            }
+            if pyTop <= 0 { continue }
+
+            let bodyYTop = y0 + (CGFloat(pyTop) + 0.5) / CGFloat(h) * spanY
+            let jawY = neutralJawY(absX)
+            if bodyYTop < jawY - 10.0 || bodyYTop > jawY + 12.0 { continue }
+
+            let pySample = min(h - 1, pyTop + sampleOffset)
+            let pyCheck = pyTop + coatDepthPx
+            if pyCheck >= h { continue }
+            let sOff = pySample * stride + px * 4
+            let cOff = pyCheck * stride + px * 4
+            let sa = pixels[sOff + 3]
+            if sa < 200 || pixels[cOff + 3] < 180 { continue }
+
+            let norm = 255.0 / CGFloat(sa)
+            let sr = min(255.0, max(0.0, CGFloat(pixels[sOff + rIdx]) * norm))
+            let sg = min(255.0, max(0.0, CGFloat(pixels[sOff + gIdx]) * norm))
+            let sb = min(255.0, max(0.0, CGFloat(pixels[sOff + bIdx]) * norm))
+
+            let bleedTopY = bodyYTop - 48.0
+            let pyStart = max(0, Int(floor((bleedTopY - y0) / spanY * CGFloat(h))))
+            for py in pyStart..<pyTop {
+                let dOff = py * stride + px * 4
+                let da = pixels[dOff + 3]
+                if da == 255 { continue }
+                let invA = CGFloat(255 - Int(da)) / 255.0
+                pixels[dOff + rIdx] = UInt8(min(255, max(0, Int((CGFloat(pixels[dOff + rIdx]) + sr * invA).rounded()))))
+                pixels[dOff + gIdx] = UInt8(min(255, max(0, Int((CGFloat(pixels[dOff + gIdx]) + sg * invA).rounded()))))
+                pixels[dOff + bIdx] = UInt8(min(255, max(0, Int((CGFloat(pixels[dOff + bIdx]) + sb * invA).rounded()))))
+                pixels[dOff + 3] = 255
+                modified = true
+            }
+        }
+        return modified
+    }
+
+    @discardableResult
+    static func bleedHeadRimPixels(_ pixels: inout [UInt8], width w: Int, height h: Int, bgraOrder: Bool = false) -> Bool {
+        guard w > 0, h > 0, pixels.count >= w * h * 4 else { return false }
+        let x0: CGFloat = -76.0, y0: CGFloat = -66.0, spanX: CGFloat = 152.0, spanY: CGFloat = 132.0
+        let rIdx = bgraOrder ? 2 : 0
+        let gIdx = 1
+        let bIdx = bgraOrder ? 0 : 2
+        let stride = w * 4
+
+        var opaquePerimeter = 0
+        let probeCount = 16
+        for i in 0..<probeCount {
+            let ang = CGFloat(i) * (2.0 * .pi / CGFloat(probeCount))
+            let ca = cos(ang), sa = sin(ang)
+            let hx = ca * 42.5 * 0.72
+            let hy = 4.0 + sa * (sa < 0 ? 34.0 : 30.0) * 0.72
+            let ipx = min(w - 1, max(0, Int(floor((hx - x0) / spanX * CGFloat(w)))))
+            let ipy = min(h - 1, max(0, Int(floor((hy - y0) / spanY * CGFloat(h)))))
+            if pixels[ipy * stride + ipx * 4 + 3] >= 200 { opaquePerimeter += 1 }
+        }
+        if opaquePerimeter < 10 { return false }
+
+        let orig = pixels
+        var modified = false
+        for py in 0..<h {
+            let hy = y0 + (CGFloat(py) + 0.5) / CGFloat(h) * spanY
+            let dy = hy - 4.0
+            let ry: CGFloat = dy < 0.0 ? 34.0 : 30.0
+            for px in 0..<w {
+                let dOff = py * stride + px * 4
+                let da = orig[dOff + 3]
+                if da == 255 { continue }
+                let hx = x0 + (CGFloat(px) + 0.5) / CGFloat(w) * spanX
+                let dx = hx
+                let rNorm = hypot(dx / 42.5, dy / ry)
+                if rNorm < 0.80 || rNorm > 1.55 { continue }
+
+                let len = hypot(dx, dy)
+                if len < 1e-4 { continue }
+                let ux = -dx / len, uy = -dy / len
+                var d: CGFloat = 0.75
+                while d <= 22.0 {
+                    let sx = hx + ux * d, sy = hy + uy * d
+                    let ipx = Int(floor((sx - x0) / spanX * CGFloat(w)))
+                    let ipy = Int(floor((sy - y0) / spanY * CGFloat(h)))
+                    if ipx >= 0 && ipx < w && ipy >= 0 && ipy < h {
+                        let hOff = ipy * stride + ipx * 4
+                        if orig[hOff + 3] >= 200 {
+                            var sOff = hOff
+                            let ix = hx + ux * (d + 1.0), iy = hy + uy * (d + 1.0)
+                            let spx = Int(floor((ix - x0) / spanX * CGFloat(w)))
+                            let spy = Int(floor((iy - y0) / spanY * CGFloat(h)))
+                            if spx >= 0 && spx < w && spy >= 0 && spy < h {
+                                let iOff = spy * stride + spx * 4
+                                if orig[iOff + 3] >= 200 { sOff = iOff }
+                            }
+                            let norm = 255.0 / CGFloat(orig[sOff + 3])
+                            let sr = min(255.0, max(0.0, CGFloat(orig[sOff + rIdx]) * norm))
+                            let sg = min(255.0, max(0.0, CGFloat(orig[sOff + gIdx]) * norm))
+                            let sb = min(255.0, max(0.0, CGFloat(orig[sOff + bIdx]) * norm))
+                            let invA = CGFloat(255 - Int(da)) / 255.0
+                            pixels[dOff + rIdx] = UInt8(min(255, max(0, Int((CGFloat(orig[dOff + rIdx]) + sr * invA).rounded()))))
+                            pixels[dOff + gIdx] = UInt8(min(255, max(0, Int((CGFloat(orig[dOff + gIdx]) + sg * invA).rounded()))))
+                            pixels[dOff + bIdx] = UInt8(min(255, max(0, Int((CGFloat(orig[dOff + bIdx]) + sb * invA).rounded()))))
+                            pixels[dOff + 3] = 255
+                            modified = true
+                            break
+                        }
+                    }
+                    d += 0.75
+                }
+            }
+        }
+        return modified
+    }
 }
 
 struct SkinPartTextureOptions: Hashable {
@@ -2595,7 +2889,7 @@ struct SkinSpec {
                 guard let size = pngSize(png), size.0 >= 1, size.1 >= 1, size.0 <= 512, size.1 <= 512,
                       let provider = CGDataProvider(data: png as CFData),
                       let rawImage = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
-                      let decoded = predecodePartTexture(rawImage, pngBytes: png) else {
+                      let decoded = predecodePartTexture(rawImage, pngBytes: png, key: k) else {
                     throw fail(L("\(f) 不是有效的 PNG（或尺寸超过 512×512）", "\(f) is not a valid PNG (or is larger than 512×512)", "\(f) — некорректный PNG (или больше 512×512)"))
                 }
                 spec.partTextures[k] = decoded
@@ -2636,7 +2930,7 @@ struct SkinSpec {
         return ctx.makeImage() ?? image
     }
 
-    private static func predecodePartTexture(_ image: CGImage, pngBytes: Data) -> SkinPartTexture? {
+    private static func predecodePartTexture(_ image: CGImage, pngBytes: Data, key: String) -> SkinPartTexture? {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return nil }
         let bpr = w * 4
@@ -2652,7 +2946,23 @@ struct SkinSpec {
             return true
         }
         guard ok else { return nil }
-        let decodedImg = predecodeCGImage(image)
+        var bled = false
+        if key == "body" {
+            bled = SkinPartTexture.bleedBodyNeckPixels(&rgba, width: w, height: h, x0: -72.0, y0: -132.0, x1: 72.0, y1: 24.0)
+        } else if key == "head" {
+            bled = SkinPartTexture.bleedHeadRimPixels(&rgba, width: w, height: h)
+        }
+        let decodedImg: CGImage
+        if bled, let provider = CGDataProvider(data: Data(rgba) as CFData),
+           let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? Optional(CGColorSpaceCreateDeviceRGB()),
+           let rebuilt = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                                 bytesPerRow: bpr, space: cs,
+                                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                                 provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
+            decodedImg = rebuilt
+        } else {
+            decodedImg = predecodeCGImage(image)
+        }
         var tag: UInt64 = 1469598103934665603
         for b in pngBytes { tag ^= UInt64(b); tag = tag &* 1099511628211 }
         return SkinPartTexture(image: decodedImg, width: w, height: h, premulRGBA: rgba, cacheTag: tag)

@@ -3,12 +3,15 @@
 // Trust model
 // -----------
 // * The ONLY source of truth for "which bytes are a real KuroCat release" is the GitHub Release
-//   of chanke17/KuroCat. Every release asset there carries a SHA-256 digest computed by GitHub
-//   ("digest": "sha256:<hex>") in the REST API response of /repos/chanke17/KuroCat/releases/latest.
-// * The binary itself may be fetched from GitHub or from the WorkBuddy mirror (faster in mainland
-//   China), but it is only installed when its SHA-256 matches the digest GitHub reported.
-// * If the digest cannot be obtained (GitHub API unreachable, old release without digests), the
-//   app may still TELL the user a new version exists, but it never installs anything by itself —
+//   of chanke17/KuroCat. Primary path reads the per-asset SHA-256 digest ("digest": "sha256:<hex>")
+//   from /repos/chanke17/KuroCat/releases/latest; when api.github.com is rate-limited (HTTP 403/429)
+//   or unavailable, the fallback resolves the latest tag from the 301/302 Location header of
+//   https://github.com/chanke17/KuroCat/releases/latest and reads the official SHA256SUMS.txt
+//   uploaded to that GitHub Release.
+// * The binary itself may be fetched from the kurocat.cc mirror (faster in mainland China) or
+//   GitHub, but it is only installed when its SHA-256 matches the digest GitHub reported.
+// * If the digest cannot be obtained (GitHub unreachable, old release without digests/SHA256SUMS.txt),
+//   the app may still TELL the user a new version exists, but it never installs anything by itself —
 //   it only opens the download page.
 //
 // The macOS port implements the same rules in Swift (Sources/AppDelegate.swift) with CryptoKit.
@@ -29,9 +32,12 @@ constexpr const char* GITHUB_OWNER_REPO = "chanke17/KuroCat";
 constexpr const char* GITHUB_API_HOST = "api.github.com";
 constexpr const char* GITHUB_API_LATEST_PATH = "/repos/chanke17/KuroCat/releases/latest";
 constexpr const char* GITHUB_HOST = "github.com";
+constexpr const char* GITHUB_RELEASES_LATEST_PATH = "/chanke17/KuroCat/releases/latest";
 constexpr const char* GITHUB_RELEASES_PAGE = "https://github.com/chanke17/KuroCat/releases/latest";
-constexpr const char* MIRROR_HOST = "kurocat-download.app.workbuddy.host";
-constexpr const char* MIRROR_QUERY = "?sharecode=JVAABIVZ7L";
+constexpr const char* SHA256SUMS_FILENAME = "SHA256SUMS.txt";
+constexpr const char* MIRROR_HOST = "kurocat.cc";
+constexpr const char* MIRROR_MANIFEST_PATH = "/download/download-manifest.json";
+constexpr const char* MIRROR_PAGE_URL = "https://kurocat.cc/download/";
 
 // MARK: - SHA-256 (FIPS 180-4)
 
@@ -366,8 +372,28 @@ struct ReleaseAsset {
     std::string pageUrl;      // release page shown to the user
     std::string sha256;       // lowercase hex, 64 chars, only when verifiable
     std::string githubPath;   // "/chanke17/KuroCat/releases/download/<tag>/<asset>" on github.com
-    std::string mirrorPath;   // "/downloads/<asset>?sharecode=..." on the WorkBuddy mirror
+    std::string mirrorPath;   // "/downloads/<tag>/<asset>" on the kurocat.cc mirror
 };
+
+/// Extracts the latest version tag from the mirror's download-manifest.json (or legacy version JSON).
+/// Checks "tag" -> "tag_name" -> "version", prepends "v" when omitted, and validates via
+/// isSafeVersionTag(). Never reads any URL or checksum field from the mirror JSON.
+inline std::string extractMirrorTag(const std::string& body) {
+    JsonValue root;
+    if (!JsonParser(body).parse(root) || root.kind != JsonValue::Kind::JObject) return "";
+    std::string raw;
+    for (const char* key : { "tag", "tag_name", "version" }) {
+        raw = root.getString(key);
+        if (!raw.empty()) break;
+    }
+    if (raw.empty() || !isSafeVersionTag(raw)) return "";
+    if (raw[0] == 'V') {
+        raw[0] = 'v';
+    } else if (raw[0] != 'v') {
+        raw.insert(raw.begin(), 'v');
+    }
+    return isSafeVersionTag(raw) ? raw : std::string();
+}
 
 /// Parses the body of GET https://api.github.com/repos/chanke17/KuroCat/releases/latest and picks
 /// the asset named exactly `assetName`. Download locations are built from constants + the
@@ -394,10 +420,128 @@ inline ReleaseAsset parseGitHubRelease(const std::string& body, const std::strin
         if (!isLowerHex64(hex)) break;
         r.sha256 = hex;
         r.githubPath = std::string("/") + GITHUB_OWNER_REPO + "/releases/download/" + tag + "/" + assetName;
-        r.mirrorPath = std::string("/downloads/") + assetName + MIRROR_QUERY;
+        r.mirrorPath = std::string("/downloads/") + tag + "/" + assetName;
         r.verifiable = true;
         break;
     }
+    return r;
+}
+
+/// Parses the 301/302 Location header returned by https://github.com/chanke17/KuroCat/releases/latest.
+/// Accepts either "https://github.com/chanke17/KuroCat/releases/tag/<tag>" (case-insensitive scheme/host,
+/// rejecting any non-github.com host and plain http://) or the relative path
+/// "/chanke17/KuroCat/releases/tag/<tag>", with optional trailing "/", "?query", or "#fragment".
+/// Returns "" if the Location is invalid, off-repo, or the extracted tag fails isSafeVersionTag().
+inline std::string parseReleaseTagFromLocation(const std::string& location) {
+    size_t start = 0;
+    while (start < location.size() && (location[start] == ' ' || location[start] == '\t' ||
+           location[start] == '\r' || location[start] == '\n')) {
+        ++start;
+    }
+    size_t end = location.size();
+    while (end > start && (location[end - 1] == ' ' || location[end - 1] == '\t' ||
+           location[end - 1] == '\r' || location[end - 1] == '\n')) {
+        --end;
+    }
+    if (start >= end) return "";
+    std::string trimmed = location.substr(start, end - start);
+
+    std::string path;
+    if (trimmed[0] == '/') {
+        if (trimmed.size() >= 2 && trimmed[1] == '/') return "";
+        path = trimmed;
+    } else {
+        const std::string expectedOrigin = std::string("https://") + GITHUB_HOST;
+        if (trimmed.size() <= expectedOrigin.size() || trimmed[expectedOrigin.size()] != '/') {
+            return "";
+        }
+        for (size_t i = 0; i < expectedOrigin.size(); ++i) {
+            char a = static_cast<char>(std::tolower(static_cast<unsigned char>(trimmed[i])));
+            char b = static_cast<char>(std::tolower(static_cast<unsigned char>(expectedOrigin[i])));
+            if (a != b) return "";
+        }
+        path = trimmed.substr(expectedOrigin.size());
+    }
+
+    const std::string tagPrefix = std::string("/") + GITHUB_OWNER_REPO + "/releases/tag/";
+    if (path.size() <= tagPrefix.size() || path.compare(0, tagPrefix.size(), tagPrefix) != 0) {
+        return "";
+    }
+
+    std::string rest = path.substr(tagPrefix.size());
+    size_t cut = rest.find_first_of("?#");
+    if (cut != std::string::npos) {
+        rest.resize(cut);
+    }
+    if (!rest.empty() && rest.back() == '/') {
+        rest.pop_back();
+    }
+    return isSafeVersionTag(rest) ? rest : std::string();
+}
+
+inline bool isSafeAssetFilename(const std::string& name) {
+    if (name.empty() || name.find("..") != std::string::npos) return false;
+    for (unsigned char c : name) {
+        if (c == '/' || c == '\\' || c <= 0x20 || c == 0x7F) return false;
+    }
+    return true;
+}
+
+/// Parses a standard SHA256SUMS.txt body and returns the lowercase 64-hex SHA-256 for exact `assetName`.
+/// Supports "<64-hex>  <filename>" and "<64-hex> *<filename>", CRLF/LF, blank lines and "#" comments.
+/// Rejects path-like filenames, malformed hashes, and conflicting duplicate entries for `assetName`.
+inline std::string parseSha256Sums(const std::string& body, const std::string& assetName) {
+    if (!isSafeAssetFilename(assetName)) return "";
+    std::string matchedHash;
+    size_t pos = 0;
+    while (pos <= body.size()) {
+        size_t nl = body.find('\n', pos);
+        size_t lineEnd = (nl == std::string::npos) ? body.size() : nl;
+        std::string line = body.substr(pos, lineEnd - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        size_t firstNonWs = 0;
+        while (firstNonWs < line.size() && (line[firstNonWs] == ' ' || line[firstNonWs] == '\t')) {
+            ++firstNonWs;
+        }
+        if (firstNonWs < line.size() && line[firstNonWs] != '#') {
+            if (line.size() > 66 && line[64] == ' ' && (line[65] == ' ' || line[65] == '*')) {
+                std::string hex = line.substr(0, 64);
+                for (char& c : hex) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (isLowerHex64(hex)) {
+                    std::string fname = line.substr(66);
+                    if (isSafeAssetFilename(fname) && fname == assetName) {
+                        if (!matchedHash.empty() && matchedHash != hex) {
+                            return "";
+                        }
+                        matchedHash = hex;
+                    }
+                }
+            }
+        }
+
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return matchedHash;
+}
+
+/// Builds a verifiable ReleaseAsset from a validated release `tag` and the official GitHub Release
+/// SHA256SUMS.txt body. All URLs are reconstructed from constants + validated `tag` + `assetName`.
+inline ReleaseAsset buildReleaseAssetFromSha256Sums(const std::string& tag,
+                                                    const std::string& sha256SumsBody,
+                                                    const std::string& assetName) {
+    ReleaseAsset r;
+    if (!isSafeVersionTag(tag)) return r;
+    std::string sha = parseSha256Sums(sha256SumsBody, assetName);
+    if (sha.empty()) return r;
+    r.ok = true;
+    r.verifiable = true;
+    r.tag = tag;
+    r.sha256 = sha;
+    r.pageUrl = std::string("https://github.com/") + GITHUB_OWNER_REPO + "/releases/tag/" + tag;
+    r.githubPath = std::string("/") + GITHUB_OWNER_REPO + "/releases/download/" + tag + "/" + assetName;
+    r.mirrorPath = std::string("/downloads/") + tag + "/" + assetName;
     return r;
 }
 
