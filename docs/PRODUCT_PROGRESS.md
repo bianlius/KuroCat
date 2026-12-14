@@ -139,7 +139,7 @@
 
 ### 本地合并（2026-12-14 · 基于 `v1.8.2`，未单独发版）
 
-- **合入原版工程 `v1.8.0` ~ `v1.8.2`**：以 `upstream/main`（`chanke17/KuroCat`）为原版，将 33 个提交（插件市场 `.kuroplugin` v1、统一资产拖放 `.kuroplugin/.kurocat/.kurokb`、Windows/Linux 圆角键盘与三端可选描边色、SHA-256SUMS/GitHub 302 更新回退通道、Linux udev 规则与 X11/AT-SPI 加固、macOS Now Playing 停播清零等）合并进本地自定义分支。解决 11 处冲突时守住第一节全部红线：保留本地皮肤（耿鬼 / 谜拟丘 / 哆啦 A 梦 / 皮卡丘 / 月亮伊布）、谜拟丘直臂打字与鼠标握持、Windows 原位跟手 scruff 拖拽、圆角键盘同时保留 `keyboardDeck` 皮肤支持、Linux 脏检查保留 gengar/mimikyu 头部与影子手判定。补齐自动合并遗漏的更新器状态属性、`CryptoKit/Security` 导入与三个辅助函数，去除重复 `isVersion`。必测与 `./build.sh` 全部通过，并在本机备份后覆盖安装 `/Applications/KuroCat.app`。
+- **合入原版工程 `v1.8.0` ~ `v1.8.2`**：以 `upstream/main`（`chanke17/KuroCat`）为原版，将 33 个提交（插件市场 `.kuroplugin` v1、统一资产拖放 `.kuroplugin/.kurocat/.kurokb`、Windows/Linux 圆角键盘与三端可选描边色、SHA-256SUMS/GitHub 302 更新回退通道、Linux udev 规则与 X11/AT-SPI 加固、macOS Now Playing 停播清零等）合并进本地自定义分支。解决 11 处冲突时守住第一节全部红线：保留本地皮肤（耿鬼 / 谜拟丘 / 哆啦 A 梦 / 皮卡丘 / 月亮伊布）、谜拟丘直臂打字与鼠标握持、Windows 原位跟手 scruff 拖拽、圆角键盘同时保留 `keyboardDeck` 皮肤支持、Linux 脏检查保留 gengar/mimikyu 头部与影子手判定。补齐自动合并遗漏的更新器状态属性、`CryptoKit/Security` 导入与三个辅助函数，去除重复 `isVersion`。必测与 `./build.sh`（Universal 双架构 + 签名）全部通过；本机备份旧版（`/tmp/KuroCat.app.backup-upstreamMerge-20261214-175327`，旧二进制 SHA-256 `772f2a0c…6c0ce`）后覆盖安装 `/Applications/KuroCat.app`（新二进制 SHA-256 `8ab6fb2e…b66069`），验签通过并已重启（PID 67382）。
 
 ### `v1.8.2`（2026-12-14）
 
