@@ -1581,7 +1581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CatSettings.shared.eyeTheme = .warmAmber
         case .doraemon:
             CatSettings.shared.eyeTheme = .iceCyan
-        case .pikachu, .gengar, .mimikyu:
+        case .pikachu, .gengar, .mimikyu, .umbreon:
             CatSettings.shared.eyeTheme = .warmAmber
         }
         purgeSkinCachesIfNeeded()

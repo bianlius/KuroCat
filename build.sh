@@ -36,6 +36,7 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/PikachuRenderer.swift"
     "$ROOT/Sources/GengarArt.swift"
     "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift"
+    "$ROOT/Sources/UmbreonArt.swift" "$ROOT/Sources/UmbreonRenderer.swift"
     "$ROOT/Sources/CoatPatterns.swift"
     "$ROOT/Sources/OverlayWindow.swift"
     "$ROOT/Sources/NowPlayingMonitor.swift"

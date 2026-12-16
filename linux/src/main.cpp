@@ -1423,6 +1423,7 @@ static std::string localizedSkinName(const SkinSpec& skin) {
         if (skin.id == "builtin:5") return T("狸花猫", "Tabby Cat", "Полосатый кот");
         if (skin.id == "builtin:mimikyu") return T("谜拟丘", "Mimikyu", "Мимикью");
         if (skin.id == "builtin:gengar") return T("耿鬼", "Gengar", "Генгар");
+        if (skin.id == "builtin:umbreon") return T("月亮伊布", "Umbreon", "Амбреон");
     }
     return skin.name;
 }
@@ -2451,6 +2452,7 @@ static void refreshSettingsWindow(LinuxApp& app) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("耿鬼", "Gengar", "Генгар"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("谜拟丘", "Mimikyu", "Мимикью"));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("月亮伊布", "Umbreon", "Амбреон"));
         int sel = (int)app.settings.coatTheme;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), app.skins.skins[i].name.c_str());
@@ -3576,6 +3578,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         addCoat(tr("橘白猫", "Orange & White Cat", "Рыже-белый кот"), CatCoatTheme::OrangeWhite);
         addCoat(tr("耿鬼", "Gengar", "Генгар"), CatCoatTheme::Gengar);
         addCoat(tr("谜拟丘", "Mimikyu", "Мимикью"), CatCoatTheme::Mimikyu);
+        addCoat(tr("月亮伊布", "Umbreon", "Амбреон"), CatCoatTheme::Umbreon);
         if (!app.skins.skins.empty()) gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
         for (const SkinSpec& s : app.skins.skins) {
             GtkWidget* it = gtk_check_menu_item_new_with_label(s.name.c_str());
@@ -4577,7 +4580,8 @@ static gboolean onFrameTick(gpointer) {
     const std::string& kbId = activeKeyboardSkin(*g_app).id;
     auto nearEq = [](float a, float b) { return std::fabs(a - b) <= 0.001f; };
 
-    const bool gengarHeadMoved = curSkin.builtIn && (curSkin.id == "builtin:gengar" || curSkin.id == "builtin:mimikyu")
+    const bool gengarHeadMoved = curSkin.builtIn && (curSkin.id == "builtin:gengar" ||
+        curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon")
         && (!nearEq(s_lastDrawn.headYaw, ph.headYaw.value) || !nearEq(s_lastDrawn.headPitch, ph.headPitch.value)
             || !nearEq(s_lastDrawn.headTilt, ph.headTilt.value));
     const bool shadowHandsMoved = curSkin.builtIn && curSkin.id == "builtin:mimikyu"

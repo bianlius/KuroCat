@@ -24,10 +24,11 @@ enum class CatCoatTheme : int {
     Shorthair = 2,
     OrangeWhite = 3,
     Gengar = 4,
-    Mimikyu = 5
+    Mimikyu = 5,
+    Umbreon = 6
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Mimikyu) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Umbreon) + 1;
 
 enum class KeyboardTheme : int {
     ClassicMilk = 0,
@@ -111,6 +112,17 @@ struct CatSettings {
         if (!f.is_open()) return;
         std::string line;
         bool sawLanguage = false;
+        // Earlier local builds saved Mimikyu as 6; that id now belongs to Umbreon.
+        bool legacyCoatIds = true;
+        {
+            std::ifstream schema(configPath() + "/config.ini");
+            while (std::getline(schema, line)) {
+                if (line.rfind("coatThemeSchema=", 0) == 0) {
+                    try { legacyCoatIds = std::stoi(line.substr(16)) < 2; } catch (...) {}
+                    break;
+                }
+            }
+        }
         while (std::getline(f, line)) {
             auto eq = line.find('=');
             if (eq == std::string::npos) continue;
@@ -157,9 +169,9 @@ struct CatSettings {
                 else if (k == "highFrameRate") highFrameRate = (std::stoi(v) != 0);
                 else if (k == "scale") scale = std::clamp(std::stof(v), 0.45f, 2.50f);
                 else if (k == "coatTheme") {
-                    // Preserve the Mimikyu selection saved by earlier local builds.
                     const int savedCoat = std::stoi(v);
-                    const int coat = savedCoat == 6 ? static_cast<int>(CatCoatTheme::Mimikyu) : savedCoat;
+                    const int coat = (legacyCoatIds && savedCoat == 6)
+                        ? static_cast<int>(CatCoatTheme::Mimikyu) : savedCoat;
                     coatTheme = coat >= 0 && coat < BuiltInCoatCount ? static_cast<CatCoatTheme>(coat) : CatCoatTheme::ClassicBlack;
                 }
                 else if (k == "keyboardTheme") keyboardTheme = (KeyboardTheme)std::clamp(std::stoi(v), 0, 2);
@@ -223,6 +235,7 @@ struct CatSettings {
           << "highFrameRate=" << (highFrameRate ? 1 : 0) << "\n"
           << "scale=" << scale << "\n"
           << "coatTheme=" << (int)coatTheme << "\n"
+          << "coatThemeSchema=2\n"
           << "keyboardTheme=" << (int)keyboardTheme << "\n"
           << "eyeTheme=" << (int)eyeTheme << "\n"
           << "overrideSkinIris=" << (overrideSkinIris ? 1 : 0) << "\n"
@@ -1045,7 +1058,9 @@ public:
             rightKey = sorted.back();
         }
 
-        if (settings.footEasterEgg && !((settings.coatTheme == CatCoatTheme::Gengar || settings.coatTheme == CatCoatTheme::Mimikyu) && settings.customSkin.empty())) {
+        if (settings.footEasterEgg && !((settings.coatTheme == CatCoatTheme::Gengar ||
+                                          settings.coatTheme == CatCoatTheme::Mimikyu ||
+                                          settings.coatTheme == CatCoatTheme::Umbreon) && settings.customSkin.empty())) {
             if (orderedKeys.size() >= 3) {
                 for (PhysicalKey k : orderedKeys) {
                     if (k != leftKey && k != rightKey) { footKey = k; break; }

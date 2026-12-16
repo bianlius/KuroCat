@@ -5,6 +5,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECK_DIR="$(mktemp -d)"
 trap 'rm -rf "$CHECK_DIR"' EXIT
 python3 "$ROOT/scripts/generate-coat-patterns.py" --check
+python3 "$ROOT/scripts/build-umbreon-art.py" --check
+python3 "$ROOT/scripts/gen-umbreon.py" --check
+c++ -std=c++17 -O2 "$ROOT/tests/skins/umbreon_scene_test.cpp" -o "$CHECK_DIR/umbreon-scene"
+"$CHECK_DIR/umbreon-scene" "$CHECK_DIR/umbreon-poses.tsv"
 python3 - "$ROOT" "$CHECK_DIR" <<'PY'
 from pathlib import Path
 import subprocess,sys
@@ -28,15 +32,17 @@ swiftc -module-cache-path "$CHECK_DIR/cache" \
  "$CHECK_DIR/BaselinePatterns.swift" "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" \
  "$ROOT/Sources/DoraemonRenderer.swift" \
  "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
+ "$ROOT/Sources/UmbreonArt.swift" "$ROOT/Sources/UmbreonRenderer.swift" \
  "$CHECK_DIR/CatPhysics.swift" "$CHECK_DIR/LegacyRenderer.swift" "$CHECK_DIR/CurrentRenderer.swift" \
  "$ROOT/tests/skins/main.swift" -o "$CHECK_DIR/check" \
  -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon
-KUROCAT_ROOT="$ROOT" "$CHECK_DIR/check" "${1:-$CHECK_DIR}"
+KUROCAT_ROOT="$ROOT" KUROCAT_UMBREON_POSES="$CHECK_DIR/umbreon-poses.tsv" "$CHECK_DIR/check" "${1:-$CHECK_DIR}"
 
 # Trackpad component: same renderer copy, drawn without the app.
 swiftc -module-cache-path "$CHECK_DIR/cache" \
  "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" \
  "$ROOT/Sources/DoraemonRenderer.swift" "$ROOT/Sources/PikachuRenderer.swift" "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
+ "$ROOT/Sources/UmbreonArt.swift" "$ROOT/Sources/UmbreonRenderer.swift" \
  "$CHECK_DIR/CatPhysics.swift" "$CHECK_DIR/CurrentRenderer.swift" \
  "$ROOT/tests/trackpad/main.swift" -o "$CHECK_DIR/trackpad" \
  -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon

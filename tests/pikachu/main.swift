@@ -12,6 +12,7 @@ final class RenderSettings {
     var activeKeyboardSkin: KeyboardSkinSpec { KeyboardSkinSpec.builtIn(keyboardTheme) }
     let rotationDeg: CGFloat = 0
     let whiteOutline = true
+    let outlineColor = "#FFFFFF"
     let overrideSkinIris = false
     var showKeyLegends = true
     let showKeyBadges = false

@@ -23,6 +23,7 @@ using std::max;
 #include <ole2.h>
 #include <gdiplus.h>
 #include <wtsapi32.h>
+#include <winhttp.h>
 #include <mmdeviceapi.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
@@ -62,6 +63,7 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #include "KeySoundPlayer.hpp"
 #include "PasswordFocus.hpp"
 #include "../../shared/MusicPlayers.hpp"
+#include "../../shared/UpdateVerify.hpp"
 #include "../../shared/PluginRuntime.hpp"
 #include "../../shared/AssetDrop.hpp"
 #include "PluginOverlay.hpp"
@@ -115,6 +117,8 @@ constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT WM_WAKE_EXISTING = WM_APP + 2;
 constexpr UINT WM_REQUEST_QUIT = WM_APP + 5; // posted by a newer / elevated instance that is taking over
 constexpr UINT WM_RECOVER_DRAG_CAPTURE = WM_APP + 6; // deferred capture recovery during cross-monitor drag
+constexpr UINT WM_UPDATE_CHECK_DONE = WM_APP + 7;
+constexpr UINT WM_UPDATE_DOWNLOAD_DONE = WM_APP + 8;
 constexpr UINT_PTR TIMER_RENDER = 1;
 constexpr UINT_PTR TIMER_CHANGELOG = 2;
 constexpr int HOTKEY_CLICKTHROUGH_ID = 101;
@@ -136,11 +140,11 @@ enum MenuCmd : UINT {
     CMD_OPEN_CHANGELOG,
     CMD_RELAUNCH_ADMIN,
     CMD_QUIT,
-    CMD_COAT_TABBY,
     CMD_COAT_DORAEMON,
     CMD_COAT_PIKACHU,
     CMD_COAT_GENGAR,
     CMD_COAT_MIMIKYU,
+    CMD_COAT_UMBREON,
     CMD_EYE_OLIVE_GOLD,
     CMD_TABLET_AUTO,
     CMD_TABLET_ON,
@@ -301,6 +305,13 @@ struct AppState {
     HBRUSH settingsBgBrush = nullptr;
     bool settingsDark = false;
     bool settingsUpdating = false;
+    std::wstring availableUpdateVersion;
+    std::wstring availableUpdateUrl;
+    std::string availableUpdateSha256;
+    std::string availableUpdateGithubPath;
+    std::string availableUpdateMirrorPath;
+    bool isUpdating = false;
+    bool isManualUpdateCheck = false;
     int settingsTab = 0;            // 0 = Appearance, 1 = Interaction, 2 = System
     float settingsScale = 1.0f;
     std::vector<HWND> settingsTabCtrls[3];
@@ -564,6 +575,7 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
         if (skin.id == "builtin:pikachu") return pickLang(lang, L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу");
         if (skin.id == "builtin:mimikyu") return pickLang(lang, L"谜拟丘", L"Mimikyu", L"Мимикью");
         if (skin.id == "builtin:gengar") return pickLang(lang, L"\u803F\u9B3C", L"Gengar", L"Генгар");
+        if (skin.id == "builtin:umbreon") return pickLang(lang, L"月亮伊布", L"Umbreon", L"Амбреон");
     }
     return utf8ToWide(skin.name);
 }
@@ -648,6 +660,44 @@ std::string extractVersionFromHtml(const std::string& html) {
     if (vPos != std::string::npos) {
         std::string v = parseVerAt(vPos + 7);
         if (!v.empty()) return v;
+    }
+    return "";
+}
+
+static bool isSemVerNewer(const std::string& lhs, const std::string& rhs) {
+    auto parse = [](const std::string& v) {
+        std::vector<int> parts;
+        size_t i = 0;
+        while (i < v.size() && (v[i] == 'v' || v[i] == 'V' || v[i] == ' ')) ++i;
+        int cur = 0; bool inNum = false;
+        for (; i < v.size(); ++i) {
+            if (v[i] >= '0' && v[i] <= '9') { cur = cur * 10 + (v[i] - '0'); inNum = true; }
+            else if (v[i] == '.') { parts.push_back(inNum ? cur : 0); cur = 0; inNum = false; }
+            else break;
+        }
+        if (inNum) parts.push_back(cur);
+        return parts;
+    };
+    auto a = parse(lhs), b = parse(rhs);
+    const size_t n = std::max(a.size(), b.size());
+    for (size_t i = 0; i < n; ++i) {
+        const int va = i < a.size() ? a[i] : 0;
+        const int vb = i < b.size() ? b[i] : 0;
+        if (va != vb) return va > vb;
+    }
+    return false;
+}
+
+static bool isSemVerNewer(const std::wstring& lhs, const wchar_t* rhs) {
+    return isSemVerNewer(wideToUtf8(lhs), wideToUtf8(std::wstring(rhs)));
+}
+
+static std::string extractFirstJsonStringField(const std::string& body, std::initializer_list<const char*> keys) {
+    kuro_update::JsonValue root;
+    if (!kuro_update::JsonParser(body).parse(root) || root.kind != kuro_update::JsonValue::Kind::JObject) return "";
+    for (const char* key : keys) {
+        const std::string value = root.getString(key);
+        if (!value.empty()) return value;
     }
     return "";
 }
@@ -4002,7 +4052,8 @@ void rebuildCombosAndSync(AppState& app) {
             tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"),
             tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"),
             tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"),
-            tr(L"谜拟丘", L"Mimikyu", L"Мимикью")
+            tr(L"谜拟丘", L"Mimikyu", L"Мимикью"),
+            tr(L"月亮伊布", L"Umbreon", L"Амбреон")
         };
         for (const wchar_t* coat : builtins) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)coat);
         int sel = (int)app.settings.coatTheme;
@@ -4702,6 +4753,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                             case CatCoatTheme::OrangeWhite:  app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Doraemon:     app->settings.eyeTheme = EyeColorTheme::IceCyan; break;
                             case CatCoatTheme::Mimikyu:
+                            case CatCoatTheme::Umbreon:
                             case CatCoatTheme::Gengar:
                             case CatCoatTheme::Pikachu:      app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Dazed:        app->settings.eyeTheme = EyeColorTheme::SoftAmber; break;
@@ -5384,6 +5436,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
                 CMD_COAT_PIKACHU, tr(L"\u76AE\u5361\u4E18", L"Pikachu", L"Пикачу"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Gengar), CMD_COAT_GENGAR, tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Mimikyu), CMD_COAT_MIMIKYU, tr(L"谜拟丘", L"Mimikyu", L"Мимикью"));
+    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Umbreon), CMD_COAT_UMBREON, tr(L"月亮伊布", L"Umbreon", L"Амбреон"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Dazed), CMD_COAT_DAZED, tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Tabby), CMD_COAT_TABBY, tr(L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -5582,6 +5635,13 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.overrideSkinIris = false;
             app.settings.customSkin.clear();
             app.settings.coatTheme = CatCoatTheme::Mimikyu;
+            app.settings.eyeTheme = EyeColorTheme::WarmAmber;
+            app.settings.saveToRegistry();
+            break;
+        case CMD_COAT_UMBREON:
+            app.settings.overrideSkinIris = false;
+            app.settings.customSkin.clear();
+            app.settings.coatTheme = CatCoatTheme::Umbreon;
             app.settings.eyeTheme = EyeColorTheme::WarmAmber;
             app.settings.saveToRegistry();
             break;
@@ -6041,7 +6101,7 @@ void tickAndRender(AppState& app) {
     curPose.pluginOverlaySig = app.pluginRuntime.overlayVisualSignature();
     curPose.dropHoverState = app.dropHoverState;
 
-    const bool shadowHandsMoving = curSkin.builtIn && curSkin.id == "builtin:mimikyu"
+    const bool shadowHandsMoving = curSkin.builtIn && (curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon")
         && (std::abs(app.physics.leftPawReach.value-app.physics.leftPawReach.target) > .001f
             || std::abs(app.physics.rightPawReach.value-app.physics.rightPawReach.target) > .001f);
     if (!app.forceRedraw && !shadowHandsMoving && curPose == app.lastRenderedPose) {

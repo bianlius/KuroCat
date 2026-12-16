@@ -24,10 +24,11 @@ enum class CatCoatTheme : int {
     Dazed = 6,
     Pikachu = 7,
     Gengar = 8,
-    Mimikyu = 9
+    Mimikyu = 9,
+    Umbreon = 10
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Mimikyu) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Umbreon) + 1;
 
 enum class CatHitZone {
     None,
@@ -117,7 +118,9 @@ struct CatSettings {
     bool usesBuiltInCoat(CatCoatTheme coat) const { return coatTheme == coat && customSkin.empty(); }
 
     bool supportsFootEasterEgg() const {
-        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) && !usesBuiltInCoat(CatCoatTheme::Gengar) && !usesBuiltInCoat(CatCoatTheme::Mimikyu);
+        return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) &&
+               !usesBuiltInCoat(CatCoatTheme::Gengar) && !usesBuiltInCoat(CatCoatTheme::Mimikyu) &&
+               !usesBuiltInCoat(CatCoatTheme::Umbreon);
     }
 
     void loadFromRegistry() {
@@ -197,9 +200,12 @@ struct CatSettings {
         alwaysOnTop      = readDword(L"AlwaysOnTop", 1) != 0;
         runAsAdmin       = readDword(L"RunAsAdmin", 0) != 0;
         scale            = std::clamp((float)readDword(L"ScalePct", 100) / 100.0f, 0.45f, 2.50f);
-        // Preserve the Mimikyu selection saved by earlier local builds.
+        // Earlier local builds saved Mimikyu as 10; that id now belongs to Umbreon.
+        // Only migrate the legacy value before this build has written the schema marker.
         const DWORD savedCoat = readDword(L"CoatTheme", 0);
-        const DWORD coat = savedCoat == 10 ? static_cast<DWORD>(CatCoatTheme::Mimikyu) : savedCoat;
+        const bool legacyCoatIds = readDword(L"CoatThemeSchema", 0) < 2;
+        const DWORD coat = (legacyCoatIds && savedCoat == 10)
+            ? static_cast<DWORD>(CatCoatTheme::Mimikyu) : savedCoat;
         coatTheme        = coat < static_cast<DWORD>(BuiltInCoatCount) ? static_cast<CatCoatTheme>(coat) : CatCoatTheme::ClassicBlack;
         keyboardTheme    = (KeyboardTheme)std::clamp((int)readDword(L"KeyboardTheme", 0), 0, 2);
         eyeTheme         = (EyeColorTheme)std::clamp((int)readDword(L"EyeTheme", 0), 0, (int)EyeColorTheme::OliveGold);
@@ -301,6 +307,7 @@ struct CatSettings {
         writeDword(L"RunAsAdmin", runAsAdmin ? 1 : 0);
         writeDword(L"ScalePct", (DWORD)(scale * 100.0f + 0.5f));
         writeDword(L"CoatTheme", (DWORD)coatTheme);
+        writeDword(L"CoatThemeSchema", 2);
         writeDword(L"KeyboardTheme", (DWORD)keyboardTheme);
         writeDword(L"EyeTheme", (DWORD)eyeTheme);
         writeDword(L"OverrideSkinIris", overrideSkinIris ? 1 : 0);

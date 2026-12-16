@@ -11,8 +11,8 @@ c++ -std=c++17 -O2 "$ROOT/tests/mimikyu/scene_test.cpp" -o "$CHECK_DIR/scene"
 c++ -std=c++17 -O2 "$ROOT/tests/mimikyu/silhouette.cpp" -o "$CHECK_DIR/silhouette"
 "$CHECK_DIR/silhouette" > "$CHECK_DIR/contours.json"
 python3 "$ROOT/scripts/compare-mimikyu-silhouette.py" --after "$CHECK_DIR/contours.json" --output "${1:-$CHECK_DIR}/contours" --check
-c++ -std=c++17 -O2 "$ROOT/tests/mimikyu/eyes.cpp" -o "$CHECK_DIR/eyes"
-"$CHECK_DIR/eyes" > "$CHECK_DIR/eyes.json"
+c++ -std=c++17 -O2 "$ROOT/tests/mimikyu/eyes.cpp" -o "$CHECK_DIR/eyes-check"
+"$CHECK_DIR/eyes-check" > "$CHECK_DIR/eyes.json"
 python3 "$ROOT/scripts/compare-mimikyu-eyes.py" --after "$CHECK_DIR/eyes.json" --output "${1:-$CHECK_DIR}/eyes" --check
 python3 - "$ROOT" "$CHECK_DIR" <<'PY'
 from pathlib import Path
@@ -30,6 +30,7 @@ swiftc -module-cache-path "$CHECK_DIR/cache" \
  "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" "$ROOT/Sources/PikachuRenderer.swift" \
  "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" \
  "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
+ "$ROOT/Sources/UmbreonArt.swift" "$ROOT/Sources/UmbreonRenderer.swift" \
  "$CHECK_DIR/CatPhysics.swift" "$CHECK_DIR/CatRenderer.swift" "$ROOT/tests/mimikyu/main.swift" -o "$CHECK_DIR/check" \
  -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon
 "$CHECK_DIR/check" "${1:-$CHECK_DIR}" "$CHECK_DIR/poses.tsv"

@@ -247,6 +247,7 @@ enum CatRenderer {
         case "builtin:pikachu" where skin.builtIn: grip = PikachuRenderer.scruffGrip
         case "builtin:mimikyu" where skin.builtIn: grip = MimikyuRenderer.scruffGrip
         case "builtin:gengar" where skin.builtIn: grip = GengarRenderer.scruffGrip
+        case "builtin:umbreon" where skin.builtIn: grip = UmbreonRenderer.scruffGrip
         case _ where skin.renderStyle == .beagle: grip = CGPoint(x: 180, y: 58)
         default:
             let hs = skin.shape.headScale
@@ -346,6 +347,9 @@ enum CatRenderer {
         }
         if settings.characterCoat == .gengar {
             return GengarRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
+        }
+        if settings.characterCoat == .umbreon {
+            return UmbreonRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
         }
         if settings.characterCoat == .pikachu {
             return PikachuRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
@@ -593,6 +597,7 @@ enum CatRenderer {
         let isPikachu = settings.characterCoat == .pikachu
         let isGengar = settings.characterCoat == .gengar
         let isMimikyu = settings.characterCoat == .mimikyu
+        let isUmbreon = settings.characterCoat == .umbreon
         let doraemon = settings.characterCoat == .doraemon ? DoraemonRenderer.bundled : nil
         let scruff = max(0, min(1, physics.scruffDrag.value))
         let lie = max(0, min(1, physics.lieIntensity.value))
@@ -652,7 +657,7 @@ enum CatRenderer {
 
         // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
         // carrying their keyboard & mouse/tablet+stylus cleanly with 2D pendulum inertia!)
-        if scruff > 0.005, !isPikachu, !isGengar, !isMimikyu, doraemon == nil {
+        if scruff > 0.005, !isPikachu, !isGengar, !isMimikyu, !isUmbreon, doraemon == nil {
             drawNativeScruffDragCat(in: ctx, physics: physics, skin: skin, eyeTheme: settings.eyeTheme, lift: scruff,
                                     kbSkin: kbSkin, keyboardTheme: settings.keyboardTheme,
                                     showKeyLegends: settings.showKeyLegends, flipped: flipped,
@@ -675,15 +680,15 @@ enum CatRenderer {
         let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
         let characterDrag = CharacterDragPose(physics)
         let hands = characterDrag.lift > 0
-            ? (isMimikyu ? MimikyuRenderer.dragHands(physics) : (isGengar ? GengarRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) })))
+            ? (isMimikyu ? MimikyuRenderer.dragHands(physics) : (isGengar ? GengarRenderer.dragHands(physics) : (isUmbreon ? UmbreonRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) }))))
             : nil
         let propsCarried = hands != nil && (!isMimikyu || MimikyuRenderer.Pose(physics).carry > 0)
-        let pointerInFrontOfFeet = (doraemon != nil || isGengar || isMimikyu) && propsCarried
+        let pointerInFrontOfFeet = (doraemon != nil || isGengar || isMimikyu || isUmbreon) && propsCarried
         // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
         func drawPointer() {
             if let hands {
                 ctx.saveGState()
-                ctx.concatenate(isMimikyu ? MimikyuRenderer.Pose(physics).pointerTransform : characterDrag.pointerTransform(physics: physics, to: hands.left))
+                ctx.concatenate(isMimikyu ? MimikyuRenderer.Pose(physics).pointerTransform : (isUmbreon ? UmbreonRenderer.pointerTransform(physics) : characterDrag.pointerTransform(physics: physics, to: hands.left)))
             }
             if physics.isTabletActive {
                 drawTablet(in: ctx, physics: physics, theme: settings.keyboardTheme, eyeTheme: settings.eyeTheme)
@@ -706,7 +711,7 @@ enum CatRenderer {
         // 2. Mini Angled 65% Mechanical Keyboard + Dynamic Keycap Glow
         var keyboardDeck: CGPath = CGMutablePath()
         if !holdingGamepad {
-            var keyboardTransform = hands.map { isMimikyu ? MimikyuRenderer.Pose(physics).keyboardTransform : characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar) } ?? .identity
+            var keyboardTransform = hands.map { isMimikyu ? MimikyuRenderer.Pose(physics).keyboardTransform : (isUmbreon ? UmbreonRenderer.keyboardTransform(physics) : characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar)) } ?? .identity
             if hands != nil {
                 ctx.saveGState()
                 ctx.concatenate(keyboardTransform)
@@ -723,6 +728,12 @@ enum CatRenderer {
         } else if isGengar {
             GengarRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                 keyboardDeck: keyboardDeck, drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+        } else if isUmbreon {
+            UmbreonRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
+                                 keyboardDeck: keyboardDeck,
+                                 whiteOutline: settings.whiteOutline,
+                                 outlineColor: OutlineColor.nsColor(settings.outlineColor, alpha: 1.0).cgColor,
+                                 drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
         } else if isPikachu {
             PikachuRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                  keyboardDeck: keyboardDeck)
@@ -743,7 +754,7 @@ enum CatRenderer {
                                       whiteOutline: settings.whiteOutline, flipped: flipped,
                                       overrideSkinIris: settings.overrideSkinIris)
         }
-        if isGengar || isPikachu || isMimikyu || doraemon != nil {
+        if isGengar || isPikachu || isMimikyu || isUmbreon || doraemon != nil {
             drawSceneEffects(in: ctx, physics: physics, eyeTheme: settings.eyeTheme, flipped: flipped)
         }
 

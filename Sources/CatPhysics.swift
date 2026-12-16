@@ -41,6 +41,7 @@ extension CatCoatTheme {
         case .pikachu: return L(rawValue, "Pikachu", "Пикачу")
         case .gengar: return L(rawValue, "Gengar", "Генгар")
         case .mimikyu: return L(rawValue, "Mimikyu", "Мимикью")
+        case .umbreon: return L(rawValue, "Umbreon", "Амбреон")
         }
     }
 }
@@ -88,8 +89,9 @@ enum CatCoatTheme: String, CaseIterable {
     case pikachu = "皮卡丘"
     case gengar = "耿鬼"
     case mimikyu = "谜拟丘"
+    case umbreon = "月亮伊布"
 
-    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu }
+    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu && self != .umbreon }
 
     /// The raw value is also the persisted key, so old spellings keep working after a rename.
     static func saved(_ raw: String) -> Self {
@@ -2433,6 +2435,7 @@ extension SkinSpec {
         case "builtin:pikachu": return CatCoatTheme.pikachu.localizedName
         case "builtin:gengar": return CatCoatTheme.gengar.localizedName
         case "builtin:mimikyu": return CatCoatTheme.mimikyu.localizedName
+        case "builtin:umbreon": return CatCoatTheme.umbreon.localizedName
         default: return name
         }
     }
@@ -2480,7 +2483,7 @@ struct SkinSpec {
     }
 
     var isCharacterSkin: Bool {
-        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu")
+        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon")
     }
     var supportsGamepad: Bool { !isCharacterSkin && renderStyle != .douni && renderStyle != .beagle }
     var supportsSkinSwap: Bool { !isCharacterSkin && renderStyle.supportsSkinSwap }
@@ -2563,8 +2566,13 @@ struct SkinSpec {
         mimikyu.id = "builtin:mimikyu"
         mimikyu.name = CatCoatTheme.mimikyu.rawValue
         mimikyu.palette.body = .hex(0xD9D0A4)
+        var umbreon = k
+        umbreon.id = "builtin:umbreon"
+        umbreon.name = CatCoatTheme.umbreon.rawValue
+        umbreon.palette.body = .hex(0x49565C)
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
-                .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar, .mimikyu: mimikyu]
+                .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar, .mimikyu: mimikyu,
+                .umbreon: umbreon]
     }()
 
     private static func skinMark(_ m: CoatMark) -> SkinMark {
@@ -3430,6 +3438,73 @@ enum KuroRig {
     static let mimikyuBellyGazeY: CGFloat = 3.6
     static let mimikyuBellyGazeDownY: CGFloat = 9.0
     static let mimikyuBellyBlinkY: CGFloat = 213.796993
+    static let umbreonScale: CGFloat = 1.11
+    static let umbreonOutlineWidth: CGFloat = 2.5
+    static let umbreonArtCenterX: CGFloat = 100.0
+    static let umbreonArtSeatY: CGFloat = 210.0
+    static let umbreonSeatOffsetY: CGFloat = 20.0
+    static let umbreonArtGripX: CGFloat = 100.0
+    static let umbreonArtGripY: CGFloat = 108.0
+    static let umbreonCanvasGripY: CGFloat = 136.0
+    static let umbreonHeadCenterX: CGFloat = 100.0
+    static let umbreonHeadCenterY: CGFloat = 80.0
+    static let umbreonHeadDepth: CGFloat = 8.0
+    static let umbreonHeadTiltGain: CGFloat = 0.18
+    static let umbreonEyeY: CGFloat = 84.73
+    static let umbreonLeftEyeX: CGFloat = 82.65
+    static let umbreonRightEyeX: CGFloat = 116.05
+    static let umbreonEyeClosedAt: CGFloat = 0.85
+    static let umbreonPupilTravelX: CGFloat = 2.2
+    static let umbreonPupilTravelY: CGFloat = 1.8
+    static let umbreonGlintTravelGain: CGFloat = 0.5
+    static let umbreonEarLeftPivotX: CGFloat = 77.0
+    static let umbreonEarLeftPivotY: CGFloat = 60.0
+    static let umbreonEarRightPivotX: CGFloat = 123.0
+    static let umbreonEarRightPivotY: CGFloat = 60.0
+    static let umbreonEarFoldGain: CGFloat = 0.42
+    static let umbreonSleepHeadDrop: CGFloat = 6.0
+    static let umbreonSleepBodyDrop: CGFloat = 2.0
+    static let umbreonBreathBob: CGFloat = 0.4
+    static let umbreonSwayAngle: CGFloat = 0.02
+    static let umbreonTailPivotX: CGFloat = 120.0
+    static let umbreonTailPivotY: CGFloat = 156.0
+    static let umbreonTailWagGain: CGFloat = 0.06
+    static let umbreonTailSleepAngle: CGFloat = 0.22
+    static let umbreonArmLeftRootX: CGFloat = 86.35
+    static let umbreonArmRightRootX: CGFloat = 112.26
+    static let umbreonArmRootY: CGFloat = 141.5
+    static let umbreonArmLeftWristX: CGFloat = 90.8
+    static let umbreonArmRightWristX: CGFloat = 107.9
+    static let umbreonArmWristY: CGFloat = 193.6
+    static let umbreonArmLeftPawX: CGFloat = 88.43
+    static let umbreonArmLeftPawY: CGFloat = 201.53
+    static let umbreonArmRightPawX: CGFloat = 110.22
+    static let umbreonArmRightPawY: CGFloat = 201.54
+    static let umbreonArmMinStretch: CGFloat = 0.85
+    static let umbreonArmMaxStretch: CGFloat = 4.0
+    static let umbreonArmShoulderZone: CGFloat = 37.0
+    static let umbreonArmBendLimit: CGFloat = 13.0
+    static let umbreonArmSmoothAngle: CGFloat = 0.65
+    static let umbreonArmWristZone: CGFloat = 1.5
+    static let umbreonArmShoulderBlend: CGFloat = 4.0
+    static let umbreonReachDistance: CGFloat = 9.0
+    static let umbreonHangingSpread: CGFloat = 13.0
+    static let umbreonHangingDrop: CGFloat = -1.5
+    static let umbreonHangingSwing: CGFloat = 3.0
+    static let umbreonHangingVertical: CGFloat = 3.0
+    static let umbreonKeyboardApproachX: CGFloat = 96.0
+    static let umbreonKeyboardApproachY: CGFloat = 235.0
+    static let umbreonKeyboardApproachWidth: CGFloat = 8.0
+    static let umbreonKeyboardApproachDepth: CGFloat = 6.0
+    static let umbreonKeyboardGripU: CGFloat = 0.67
+    static let umbreonKeyboardCarryAngle: CGFloat = 0.26
+    static let umbreonPointerCarryAngle: CGFloat = 0.54
+    static let umbreonDeviceSwingGain: CGFloat = 0.23
+    static let umbreonKeyboardSwingGain: CGFloat = 0.0
+    static let umbreonBodyTiltGain: CGFloat = 0.4
+    static let umbreonSwingGain: CGFloat = 0.16
+    static let umbreonLiftSwingArm: CGFloat = 0.06
+    static let umbreonLiftSwingTail: CGFloat = 0.12
     static let keyboardGripV: CGFloat = 0.52
     static let doraemonArtGripY: CGFloat = 18.0
     static let doraemonCanvasGripY: CGFloat = 39.0

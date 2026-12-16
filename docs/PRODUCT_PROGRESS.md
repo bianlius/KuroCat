@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-12-14（当前最新线上版本：`v1.8.2`）
+最后更新：2026-12-16（当前最新线上版本：`v1.8.2`）
 
 ---
 
@@ -72,8 +72,9 @@
 | **P2** | 🟢 已完成（本地） | **谜拟丘去除褶皱线**：移除衣服和双耳内部的褶皱描线。 | macOS / Windows / Linux | 删除共享 `folds` / `earCrease` 路径与对应绘制层；参考剪影继续沿用。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘参考剪影优化**：按站立参考图手工描摹头部、双耳、布身和木尾巴，再统一等比对齐现有皮肤并修正外形。保留参考歪头和不规则下摆；布下黑手及原有画法继续使用。 | macOS / Windows / Linux | 轮廓数据见 `assets/references/mimikyu-reference-contours.json`；叠加对比见 `docs/screenshots/mimikyu-silhouette-comparison.png`。 |
 | **P2** | 🟢 已完成（本地皮肤） | **谜拟丘**：按两张参考图独立绘制不对称黑尖耳、歪头布偶、螺旋涂鸦眼、橙色腮红、折线嘴、破布下摆与木尾巴。打字及操作鼠标/数位板时，从布料底部伸出固定宽度的细长黑手；待机回收到布下。支持抚摸、睡眠与携带道具拎起，共用键鼠视线。 | macOS / Windows / Linux | `shared/mimikyu-art.json` 单源绘制，`shared/rig.json` 统一参数；预览见 `docs/screenshots/mimikyu-actions.png`，动作见 `docs/screenshots/mimikyu-typing.gif`。 |
-| **P2** | 🟢 已修复（本地） | **月亮伊布入睡时尾巴折叠**。宽尾巴从坐姿转到蜷睡时会挤成一团，分段描边还会露出接缝。改为绕尾根连续收尾，入睡和醒来共用同一条轨迹。 | macOS / Windows / Linux / 官网 | 见 `docs/screenshots/umbreon-sleep-tail-comparison.png`。 |
-| **P2** | 🟢 已完成（本地皮肤） | **月亮伊布自定义皮肤**：工程工具生成红眼与金色环纹；保留圆润脸，按立绘重画细长外张叶形耳、斜伸梭形长尾及中段弧形金环，尾根与身体单点连接；手臂金环在伸长与拎起时保持圆形。 | macOS / Windows / Linux | 新轮廓需要本地 `1.6.4` 构建；共用 `skins/umbreon.kurocat`，预览见 `docs/screenshots/umbreon-poses.png`。 |
+| **P2** | 本机已覆盖安装，待验收 | **月亮伊布眼球还原**。补齐虹膜底色，移除侧视重影，重画单枚竖瞳。高光随视线小幅移动，眨眼时由眼睑遮挡。 | macOS / Windows / Linux | [眼睛局部对比](screenshots/umbreon-eye-detail.png) |
+| **P2** | 本机已覆盖安装，待验收 | **月亮伊布比例和坐姿位置**。整体放大至原始尺寸的 111%，保留上一轮下移后的落点。 | macOS / Windows / Linux | [前后对比](screenshots/umbreon-enlarge.png) |
+| **P1** | 🟢 本机已覆盖安装，视觉待验收 | **月亮伊布的头颈、前肢金环和伸展动作**。补全随头转动的下颌与颈后遮挡。肩角随前肢转向，外轮廓从胸侧平滑接到前臂，内侧亮环保持原形，外侧环随后腿保持坐姿。伸手时保留臂宽、环形和腕部接缝，移除腹下悬空白块。 | macOS / Windows / Linux | [握鼠标外轮廓对比](screenshots/umbreon-mouse-shoulder.png) · [键鼠与伸展中段](screenshots/umbreon-outline-and-arms.png) · [转头和其他姿势](screenshots/umbreon-self-drawn-poses.png) · [待机参考对比](screenshots/umbreon-reference-vs-native.png) |
 | **P0** | ✅ **已发布（v1.6.0）** | **被拎起的手臂与坐下的手臂状态/颜色不一致（回归）**：已在 macOS / Windows / Linux 三端 `drawDragLimb` 恢复与坐姿 `drawIdleFrontLeg` 完全一致的肩部透明渐隐（`0.04→0.32`）+ `legs` + `leftArm`/`rightArm` 自定义花纹 + `paws` 爪套（`0.74→0.85`）；本分支合并该配色修复，三端继续在拎起时将后颈对齐到光标。 | macOS / Windows / Linux | 已通过测试并渲染三色柯基坐姿 vs 拎起对比图验证 |
 | **P1** | 🟢 已完成，待发布 | **哆啦 A 梦、皮卡丘、耿鬼的头部跟随视线转动**。共用现有键鼠视线，保留头壳宽高。分层移动五官，并按投影后的耳根位置移动皮卡丘的耳朵。拎起时平滑减小转头幅度。 | macOS / Windows；耿鬼同步 Linux | 转头参数由 `shared/rig.json` 生成，头部命中区域跟随轮廓。 |
 | **P1** | 🟢 已修复，待发布 | **哆啦 A 梦的头壳与项圈接缝明显**。微调头壳高度，让下巴盖过项圈上沿，同时限制压入深度。白脸填色贴近原描边，减少接缝的细蓝线。 | macOS / Windows | 核对坐姿、转头和拎起时的接缝与铃铛遮挡。 |
@@ -136,6 +137,88 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### 月亮伊布眼睛还原（2026-12-16，未发布）
+
+- 原描摹图中瞳孔与上眼睑相接，红色区域保留着原瞳孔和高光的缺口。看向侧面时，底层黑色从缺口露出，出现两枚瞳孔重叠的现象。沿坐姿参考图补齐红色眼底，用平滑曲线补全被遮挡的细长竖瞳，保留眼眶、眼位和原有配色。
+- 三端沿用共用视线输入和瞳孔位移。高光按共享 `glintTravelGain=0.5` 跟随瞳孔。眨眼时用变化的眼睑轮廓裁切瞳孔和高光，保持它们自身的比例。完整闭眼沿用原闭眼线。
+- [正视、侧视、斜视和半眨眼对比](screenshots/umbreon-eye-detail.png)。新增原生像素检查，对照两眼向左、居中、向右时的瞳孔宽度与位移。新增检查、135 组跨端姿势、坐标、皮肤、闭眼和格式检查通过。macOS 通用版已备份旧版后覆盖安装并重启，签名及二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 月亮伊布再次放大（2026-12-16，未发布）
+
+- 共享 `umbreon.scale` 从 1.07 调到 1.11，比上一版再放大约 3.7%。保持坐姿落点、拎起锚点和键鼠布局不变。[原生前后对比](screenshots/umbreon-enlarge.png)覆盖待机、键鼠同用、双键打字和拎起。中性头姿下拎起左右极限摆动时，耳尖白边仍在画布内。135 组跨端姿势、坐标、皮肤、闭眼及格式检查通过，macOS 通用版已备份旧版、覆盖安装并重启，签名及二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 月亮伊布放大与下移（2026-12-16，未发布）
+
+- 在 `shared/rig.json` 中把月亮伊布的 `scale` 从 1 调到 1.07，`seatOffsetY` 从 8 调到 20。放大以脚底为中心，坐姿肩点实际下移约 7.2 个画布单位。拎起时的 `canvasGripY` 从 120 调到 136，为摆动时的耳尖预留空间。三端由同一份参数生成，桌面键鼠尺寸、位置和手臂曲线算法沿用原值。
+- [调整前后对比](screenshots/umbreon-scale-and-seat.png)包含待机、键鼠同用、双键打字和拎起。待机前爪搭在键盘上沿，鼠标居中时从肩点到爪心的距离由待机的约 2.12 倍降至 1.89 倍。135 组跨端姿势对照、坐标、皮肤、闭眼及皮肤格式检查通过。macOS 通用版已备份旧版后覆盖安装并重启，签名和二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 月亮伊布握鼠标时的肩部外轮廓（2026-12-16，未发布）
+
+- 上一轮将肩角完整划入前肢，但坐姿外缘本身有凸起，沿圆弧转动后仍会在胸口下方多拐一次。现在由 `scripts/gen-umbreon.py` 从左右前肢剪影和共享骨架提取外缘，向外伸手时用三次曲线匹配胸侧和前臂的切线。沿法线平移整个截面，保持臂宽，填色、黑线、贴纸白边和命中共同使用修正后的形状。金环与落爪位置保持原值。
+- [伸手与握鼠标前后对比](screenshots/umbreon-mouse-shoulder.png)覆盖中段、鼠标偏右、居中及最左侧。待机帧与上一版逐像素一致。增加左右偏移和居中握鼠标三个姿势的实际前肢外轮廓检查，限制金环上方相邻线段的方向突变。135 组跨端姿势对照和坐标、皮肤、闭眼、格式检查通过。macOS 通用版已备份旧版后覆盖安装，签名、二进制一致性和重启确认通过。Windows / Linux 未实机运行。
+
+### 月亮伊布肩角分区修正（2026-12-16，未发布）
+
+- 上一轮只改了肩根弯曲，左右肩角仍留在躯干。按反馈把前肢分割上沿从美术坐标 143.3 提到 121，包含胸侧斜线、完整转角及外侧墨线。收窄背后的躯干遮挡区，伸手时不会留下第二份固定的肩角。
+- 转动中心上移到 141.5，弧段覆盖肩部转角，弧段下方的金环保持刚性，伸缩集中在金环与腕部之间。待机保留原图坐姿，重新分割轮廓后边缘有少量像素差异。[肩角局部对比](screenshots/umbreon-shoulder-corner.png)包含待机、伸手中段、极限握鼠标和双键打字。
+- 增加左右肩角归属和伸出检查，验证肩角在前肢内、在固定躯干外，伸出后仍在对应前肢的实际绘制路径内。135 组 Swift / C++ 姿势对照及坐标、皮肤、闭眼、格式检查通过。macOS 通用版已备份旧版后覆盖安装并重启，签名和二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 月亮伊布肩根与胸口衔接（2026-12-16，未发布）
+
+- 上一版前肢整体绕肩旋转，伸向鼠标时外侧墨线会斜插进胸口，打字时两条内侧线的起点也会偏移。现在肩根沿待机轮廓起笔，用一段与两侧相切的圆弧接入前臂。沿圆弧法线保留各截面宽度，金环整体移到圆弧之后，手腕与爪掌仍一起转向握点。命中检测使用对应的逆变换。
+- [原生局部对比](screenshots/umbreon-shoulder-comparison.png)覆盖待机、伸向鼠标中段、鼠标最左侧及双键打字。待机帧逐像素一致。135 组 Swift / C++ 姿势对照通过，含肩根固定、弧段宽度和逆映射、金环刚性及腕部接缝检查。坐标、皮肤、闭眼和格式校验通过。macOS 通用版已备份旧版后覆盖安装并重启，签名及二进制一致性校验通过。Windows / Linux 共用场景已验证，未实机运行。
+
+### 本地月亮伊布头颈与前肢修复（2026-12-16，未发布）
+
+- 重新沿原图墨线分割前肢。此前按深色连通域取前腿，会把与外轮廓相接的金环挖掉。现在亮环和周围的墨线都归入对应前肢，覆盖此前将亮环固定在躯干的做法。后腿和外侧环保持坐姿。
+- 下颌沿参考图延伸到下巴，鼻子、下巴描线和白边随头转动，颈部底色与阴影延伸到头后。移除伸手后留在两爪原位的白色矩形。
+- 肩部绕同一支点旋转，金环到肩膀的距离固定。只在金环以下、腕部以上沿臂轴伸缩，手腕切口两端和爪掌一起旋转。键盘内的白边先画，再一次绘制完整前肢，避免键盘边缘横线。macOS 命中检测按左右臂分别取轮廓。
+- 校验通过 90 组 Swift / C++ 姿势对照，新增下巴命中、金环位置与形状、手腕两侧接缝和白边检查。已查看 macOS 原生待机、转头、伸手中段、鼠标极限偏移、双键和拎起画面。坐标、皮肤、闭眼、皮肤格式及 Windows MinGW 语法检查通过。macOS 通用版已覆盖安装到 `/Applications/KuroCat.app` 并重启，签名校验通过，安装后的可执行文件与本次构建逐字节一致。Windows / Linux 未实机运行，独立工坊仓库缺失，跳过工坊文件同步检查。
+
+### 本地月亮伊布重建（2026-12-15 ~ 12-16 · 早期迭代，未发布）
+
+- 按用户「只能给1分」「整图移动完全错误，应改为坐姿模式」「和参考图不像啊」三次反馈，彻底放弃四足整图平移/旋转、旧 `.kurocat` 路线以及手工参数化的符号化坐姿草稿。
+- **改为对坐姿参考图直接描摹拆分**：参考图 `assets/references/umbreon-sitting-front.png`（1024×1609 RGBA）。`scripts/build-umbreon-art.py` 用 OpenCV 按平涂调色板（body `#202325`、shadow `#131516`、ink `#000000`、ring `#E6C13C`、ring2 `#8A7424`、eye `#C92020`、glint `#FFFFFF`、nose `#94525A`）分割连通域，按头部/双耳/耳根补丁/颈部补丁/躯干/尾巴/左右前肢分区描摹成多边形路径，写入 `shared/umbreon-art.json`（49 条路径、约 2075 条命令）。映射 `S = 210/1606`、`CX = 511.5`，参考图 alpha bbox 映射到 200×210 美术空间。旧的 `scripts/extract-umbreon-art.py` 已删除。
+- **分区与遮罩修正**：`HEAD_TOP` 在头顶区间用参考图实测值、区间外沿耳朵内缘；`head` 改为 `XX∈[60,140]`、`YY∈[HEAD_TOP, 104]`，删除 `HEAD_JAW`；`earL/earR` 条件 `YY < T`；`neck_patch` 扩为 `x∈[84.4,114.2]`、`y∈[88,104]` 随躯干绘制；耳根补丁 `ear_patch_L/R` 改为固定矩形放在头部空间；`torso_patch` 排除躯干自身墨线。解决抬耳/转头/折耳时头部两侧露出的黑色尖刺与白色缺口，`bodySilhouette`、左右 `EarSilhouette` 均只剩 1 条子路径。
+- **前肢拆分与闭式求解**：按 `WRIST_CUT = 193.6` 把左右前肢拆为可轴向拉伸的上段与刚性爪部（`ArmUpper/LowerSilhouette/Shadow/Ink` 共 12 条路径）。Swift `Pose.arm` 与 C++ `Pose::arm` 用余弦定理闭式求解上段长度 `l` 与旋转 `psi/theta`，使上段末端与爪部切口严格重合（接缝误差 0），静止姿态严格恒等，爪心到肩距离受 `maxReach = sqrt(maxLen² + r² + 2·maxLen·r·cos(beta))` 约束。修复了迭代求解在静止点残留 0.36 误差的问题。
+- **眼睛**：`eye_parts` 用红色块膨胀后的连通域 + 凸包选出瞳孔（最大内墨色分量），其余墨色为眼眶轮廓；`closed_lid(red, lift=2.6)` 沿红眼下边界上提生成闭眼弧线。渲染时闭眼描边 1.7；睁眼按 `sy = max(0.12, 1 - closure)` 纵向缩放，瞳孔与高光裁剪到眼眶路径内；半眨眼实测自然、瞳孔高光未溢出。
+- `Sources/UmbreonRenderer.swift` 与 `shared/UmbreonScene.hpp` 重写为一一对应的描摹拆分实现：尾 6 层 → 躯干 7 层 → 耳根补丁 → 双耳绕耳根旋转 → 头 5 层 → 眼睛 → 前肢（front 层 12 层，绘制在键盘甲板之上）。后端层数睁眼 36、闭眼 29。绘制与命中共用最终变换；hitTest/hitZone 按头、双耳、躯干、尾巴、前肢上/下段分派。
+- `shared/rig.json` 的 `umbreon` 段按描摹坐标重写并同步四端：scale=1.0、artCenterX=100、artSeatY=210、artGripX=100、artGripY=108、canvasGripY=120、headCenter=100/80、eyeY=84.73、leftEyeX=82.65、rightEyeX=116.05、earLeftPivot=77/60、earRightPivot=123/60、earFoldGain=0.42、tailPivot=120/156、tailWagGain=0.06、tailSleepAngle=0.22、armLeftRoot=91/148、armRightRoot=108/148、armLeftWrist=90.8/193.6、armRightWrist=107.9/193.6、armLeftPaw=88.43/201.53、armRightPaw=110.22/201.54、armMinStretch=0.8、armMaxStretch=2.0、sleepHeadDrop=6、sleepBodyDrop=2、breathBob=0.4、swayAngle=0.02、reachDistance=9 等。
+- 修复 `scripts/gen-umbreon.py` 仍按旧结构遍历 `art.items()` 导致 `ValueError: t` 的问题，改为读取 `art["_palette"]` 与 `art["paths"]`。
+- `tests/skins/umbreon_scene_test.cpp` 与 `tests/skins/main.swift` 重写为描摹拆分回归：90 组（raw × swing × sleep × action）Swift/C++ 12 个矩阵与左右爪目标一致、身体/道具刚性、层数（睁眼 36/闭眼 29、front 12）、上段宽度不变与拉伸范围、下段刚性、腕部切口重合、静止恒等、最大伸展、闭眼层判定、命中区域、画布边界、拎起颈后锚点；九状态原生预览与颜色断言（红眼像素、闭眼为 0、金环 > 1000）。
+- 预览与文档：`docs/screenshots/umbreon-self-drawn-poses.png`（3×3 中文标签九状态动作表）与 `docs/screenshots/umbreon-reference-vs-native.png`（坐姿参考 vs 原生待机等比例对比）已用描摹版原生帧重制；待机与参考图平均差 1.01/255、>40 像素差仅 0.65%。
+- 验证：`build-umbreon-art.py --check`、`gen-umbreon.py --check`、`gen-rig.py --check`、`check-rig.sh`、`check-skins.sh`、`check-eye-closure.sh`、`./build.sh`、Windows MinGW 主程序语法全部通过。**视觉验收仍需用户确认，不提前宣称达标。**
+
+#### 白边与键鼠前肢优化（2026-12-16）
+
+- **贴纸白边**：按用户「为月伊布皮肤包一层白边」反馈，参照谜拟丘实现。`shared/rig.json` 新增 `umbreon.outlineWidth=2.5`；Swift `UmbreonRenderer.scene` 与 C++ `kuroumbreon::scene(pose, rimColor)` 为尾、躯干、左右耳、头、左右前肢上/下段生成 `whiteBack` 9 层、前肢 4 层 `whiteOnKeys`，描边宽度 `2*outlineWidth`（轮廓先变换到世界坐标再以恒等变换描边，避免缩放变形）。绘制顺序：裁剪到画布减键盘甲板 → `whiteBack` → `back` → 恢复 → 拎起时画指针 → `front` → 键盘甲板内裁剪 → `whiteOnKeys` → 再画 `front`（爪子盖住键帽）。macOS `CatRenderer` 传入 `settings.whiteOutline` 与 `OutlineColor.nsColor(settings.outlineColor)`，Windows / Linux `drawUmbreonScene` 传 `kuro_outline::rgb24OrDefault(settings.outlineColor)`；`whiteOutline=false` 时无白边，待机主体内部像素不变。
+- **键鼠前肢优化**：用户反馈「鼠标和键盘打字的手是有问题的」。`scripts/build-umbreon-art.py` 改为：前肢取非墨色连通域 + 墨线邻域 + 阴影，自 `ARM_TOP=143.3` 起整条归前肢；躯干取 `body_full & ~arms` 并用 `BELLY_TOP=160 / BELLY_BOTTOM=194 / BELLY_HALF=27` 的椭圆桥接成完整梨形（保留后腿金环与躯干外轮廓墨线），`torso_patch` 抠除前腿墨线（`erode 0.8` 防止露边）。前肢上段不再用 2×2 拉伸矩阵，改为轴向分片变形 `ArmTransform`（Swift / C++ 同构）：肩区 `[0, armShoulderZone]` 刚性，`[zone, zone+blend]` 二次平滑过渡，之后沿臂轴等宽线性拉伸，横向偏移保持不变；下段爪部仍只旋转平移，腕部切口与上段末端严格重合。`shared/rig.json` 调整 `armLeftRootX=90.5`、`armRightRootX=109.5`、`armRootY=148.5`、`armMaxStretch=4.0`，新增 `armShoulderZone=6.0`、`armShoulderBlend=12.0`，并 `gen-rig.py` 同步四端。命中检测上段用 `arm.inverseMap`、下段用 `arm.lower.inverse()`。
+- **实测可达性**：握鼠标（基准与 ±14 偏移）、常规键位（L/A、K/D、M/空格、J/F、分号/G、握鼠标+右爪打字）爪心均精确到达目标；极端角落（escape/tab/触控板/数位板左下）在 `armMaxStretch=4.0` 处钳制（k≈3.5–5），避免手臂过度拉长。
+- **回归与截图**：`tests/skins/umbreon_scene_test.cpp` 更新为新 TSV 列（10 个矩阵 + 两臂 12 字段）与白边层断言，新增 `whiteBack 9`、`whiteOnKeys 4`、`stroke=2*outlineWidth`、默认色 `0xFFFFFF`、自定义色 `0x1F2328`、肩区刚性、轴宽 1.0、腕部重合、逆映射回程、目标/钳制一致性；`tests/skins/main.swift` 同步列并新增 Swift 渲染断言（白边新增 7571 个白色边缘像素，自定义 `#E6A23C` 新增 7717 个琥珀像素）。重制 `umbreon-self-drawn-poses.png`、`umbreon-reference-vs-native.png`，新增 `umbreon-outline-and-arms.png`（深色底展示白边、握鼠标、打字与拎起）。`build-umbreon-art.py --preview` 平均差 1.00/255、>40 像素差 0.62%。校验：`check-skins.sh`、`gen-rig.py --check`、`check-rig.sh`、`check-eye-closure.sh`、`./build.sh`、Windows MinGW 语法全部通过。**视觉验收仍需用户确认。**
+
+#### 四爪常在 · 金环随动 · 前爪白边修复（2026-12-16 下午）
+
+- **撤销后爪收拢**：用户确认「后脚任何时候都不应该收起来，后脚应该一直展示」。移除上一轮的 `hindTuck` 收拢机制：rig 删除 `hindTuckInward`/`hindTuckUp`（四端同步），Swift/C++ 的 `Pose` 不再计算 `hindTuck`，渲染与命中检测中后爪恒用躯干变换（不平移）。后爪仍为独立部件（便于环绑定），绘制顺序改到躯干之后，四爪在所有姿态常驻可见。
+- **金环随各自肢体**：参考图每侧两个金环（内侧亮环在前腿、外侧暗环在后腿）。美术新增 8 条环路径：`left/rightArmRing`、`left/rightArmRing2`、`left/rightHindPawRing`、`left/rightHindPawRing2`；躯干环保留作待机描边/填充基底。前肢环用 `ArmTransform.upperRigid()`（绕肩刚性旋转 ×0.35 阻尼）绘制在 front 层，保持椭圆不变形、不甩出轮廓，随上肢摆动；后爪环随后爪变换。待机逐像素与参考一致（平均差 1.20/255、>40 像素差 0.85%）。
+- **前爪白边凹陷**：新增 `frontPawGap` 路径填在 whiteBack 末尾，补平两前爪之间白边的 V 形尖角待机底部呈平滑圆底。
+- **校验**：`tests/skins/umbreon_scene_test.cpp` 更新层数为 back 睁眼 46 / 闭眼 39、front 16、whiteBack 12（含 gap 填充层，stroke 断言跳过 fill 层）、移除 `hindTuck` 断言与 TSV 列；`tests/skins/main.swift` 同步 TSV。白边新增 7633 像素、自定义色 +7773 琥珀像素。`check-skins.sh`（23 项 PASS）、`gen-rig.py --check`、`check-rig.sh`、`check-eye-closure.sh`、`build.sh`、Windows MinGW 语法全部通过。三张截图重制。**视觉验收仍需用户确认。**
+
+#### 金环归属纠正 · 头身衔接 · 前肢伸展修复（2026-12-16 傍晚）
+
+- **根因诊断**：用户反馈「头和身体衔接异常，前肢伸展不自然，鼠标/打字时前肢圆环乱跑」。逐像素复查参考图 `umbreon-sitting-front.png` 腿部特写确认：`left/rightArmRing` 那两条明亮 C 形环实际落在 `bodySilhouette` 内（17/17、18/18 个采样点），是**两侧鼓起后腿（胯部）上的环**，中间两条直前腿在参考图里根本没有环；此前把这两条环绑到会伸缩的前肢上，是「环乱跑/消失」的真正根因，而非变换补偿问题。
+- **金环固定到躯干**：`left/rightArmRing`（及空的 `Ring2`）改为恒用躯干变换 `bodyT` / C++ `world` 绘制在 front 层，参考图对应关系正确且任何姿态都不脱离、不变形、不被伸出的前肢遮掉；后爪环保留随后爪。删除 C++ `ArmTransform::upperRigid()`。
+- **前肢伸展自然**：`WRIST_CUT` 从实验值 182 恢复 193.6（环 y∈[158,177] 完整归上段）；Swift/C++ 前肢形变统一为短刚性肩区 `zone=min(armShoulderZone, restLen·0.25)` + 短混合 `blend=2`，之后沿臂轴拉伸（`shaftScale` 用带 zone 补偿公式，保证腕切口 `warp(restLen)=shaftLen` 严格重合）。整条前肢从胸口到爪平滑连续，消除「粗腿残留 + 细长腿」断裂与腿根尖角。
+- **头身衔接**：美术新增 `headRim` 路径（43 条 headSilhouette 去掉下巴底边，只留外露轮廓，65 paths）；Swift/C++ 的白色描边层改用 `headRim` 而非 `headSilhouette`，转头/歪头/俯仰时不再有白色楔形切入颈部，待机下巴弧线与参考图保持一致。
+- **校验与重制**：`build-umbreon-art.py --check`、`gen-rig.py --check`、`gen-umbreon` 幂等、`check-rig.sh`、`check-eye-closure.sh`、`check-skins.sh`（含「90 组 Swift/C++ 部件、split-limb、拎起、道具变换一致」「32 组极限转头/打字不改脸」等全部 PASS）、`./build.sh`、Windows MinGW 语法检查全部通过。三张截图重制。**视觉验收仍需用户确认。**
+
+#### 后爪收拢 · 头颈衔接 · 前臂白缝修复（2026-12-16）
+
+- **后爪拆分与收拢**：用户反馈「手还是不对，你没发现会有4个手吗？而且头和身体的衔接也异常了」。`scripts/build-umbreon-art.py` 新增 `HIND_PAW_SEEDS` / `HIND_PAW_TOP=191`，把左右后爪从躯干拆为独立路径 `left/rightHindPawSilhouette/Shadow/Ink`（各 3 条，美术路径 49→55 条）；`shared/rig.json` 新增 `hindTuckInward=8.0`、`hindTuckUp=25.0` 并 `gen-rig.py` 同步四端。渲染顺序：尾 → 后爪（躯干之后、躯干之前）→ 躯干 → 耳 → 头 → 眼 → 前肢；`pose.hindTuck` 取两前爪 `reachAmount` 的最大值（待机/睡眠/拎起 0，打字/握鼠标/伸爪 1），后爪平移 `(±tuck, -25·tuck)` 后（含白边描边）完全藏入躯干，只露两只工作前爪；待机保持参考图四爪。`hitTest` / `hitZone` 按收拢偏移检测后爪。
+- **头颈衔接**：`torso_core` 增加 `neck_ext`（头后颈柱：`x∈[85.5,113.2]`、`y∈[90,104]` 与头部遮罩交集），让躯干在头后向上延伸覆盖颈部，转头、歪头、俯仰、睡眠低头时不再露出头部白边楔形；`neckPatch` / 躯干填充同步更新。
+- **躯干圆润底部**：此前 `bridge` 仅覆盖窄腹部，前肢移开后躯干底部残留被前肢/后爪挖出的缺口与直线切边（`bodySilhouette` 甚至断成 2 段）。改为超椭圆底桥（`BELLY_CENTER_Y=164`、`BELLY_HALF=31`、`BELLY_DEPTH=31`、`BELLY_POWER=6`，自 `ARM_TOP` 起，`& (body_full | 中心缝隙)`），`bodySilhouette` 恢复单一完整轮廓；待机时底桥仍被前肢与后爪遮挡，待机与参考图平均差 1.02/255、>40 像素差 0.62%。
+- **前臂内部白缝**：握鼠标/打字时前臂上段填充内部出现一条透明细缝（露出后方白边）。原因是肩区混合段为非线性变形，长直线边只映射端点形成弦线，与密集采样的墨线分离。Swift `ArmTransform.mapPath` 与 C++ `ArmTransform::mapPath` 改为先按 ≤2.0 美术单位细分直线段再映射（静止仍严格恒等，90 组 Swift/C++ 变换一致通过），移除不再使用的 `warped`。
+- **回归与截图**：`tests/skins/umbreon_scene_test.cpp` 更新 `whiteBack 11`、`back` 层数（睁眼 42 / 闭眼 35，含后爪 6 层）、新增 `hindTuck` 断言与 TSV 列、后爪边界检查；`tests/skins/main.swift` 同步 `hindTuck` 列（白边新增 7556 像素、自定义描边色新增 7696 琥珀像素）。重制 `umbreon-self-drawn-poses.png`、`umbreon-reference-vs-native.png`、`umbreon-outline-and-arms.png`（待机/握鼠标/握鼠标+打字/打字 K·D/打字 M·空格/拎起）。校验：`check-skins.sh`、`gen-rig.py --check`、`check-rig.sh`、`check-eye-closure.sh`、`./build.sh`、Windows MinGW 语法全部通过。**视觉验收仍需用户确认。**
 
 ### 本地合并（2026-12-14 · 基于 `v1.8.2`，未单独发版）
 
@@ -217,6 +300,8 @@
 - **新增谜拟丘独立手绘皮肤（2026-12-03）**：参考用户两张图片绘制完整布偶轮廓、涂鸦脸、下摆和木尾巴，使用独立 Swift / C++ 原生场景，加入三端换肤菜单及设置。黑手臂根藏在下摆内，通过共用爪位和新增的平滑伸出弹簧延长、回收；沿曲线法线构造固定 `4.2` 绘制单位宽度的手臂，爪尖为三根细指。布料逆轮廓遮住臂根，键盘前景单独覆盖，避免上排按键吞手；拎起保持同一黑手外观与宽度，并携带原尺寸键鼠或数位板。布偶螺旋眼保持涂鸦，下方真眼眨眼并反馈共用视线。绘制源为 `shared/mimikyu-art.json`，遮挡逆轮廓由生成器推导；三端姿势参数来自 `shared/rig.json`。270 组 Swift / C++ 姿势、下摆遮挡、固定臂宽、命中与拎起锚点检查通过；携带握点上调至 `hangingWristY=278`，270 组姿势 × 两种布局验证键盘保持原尺寸且完整位于画布内，87 张原生动作 PNG 均保留透明边界；实际双键输入与回收 120 帧逐截面检查通过，只打字、键鼠同用、停止打字恢复光标三类视线与经典皮肤一致。1056 组坐标、旧皮肤、闭眼、格式及更新校验全部通过；macOS arm64 / x86_64 通用版构建和稳定证书签名成功。macOS 已覆盖安装至 `/Applications/KuroCat.app`，旧应用和偏好已备份，安装后签名及可执行文件 SHA-256 与构建一致，重启后桌面已确认「谜拟丘」造型显示生效。Windows / Linux 共用 C++ 场景已验证，GUI 未在本机编译或运行。预览见 `docs/screenshots/mimikyu-actions.png`，打字动画见 `docs/screenshots/mimikyu-typing.gif`。
 
 - 按要求撤回未发布的原创夜行兽试作，移除三端内置入口、绘制资源与专用动作参数。 坐标、皮肤、闭眼、皮肤格式和耿鬼回归通过，macOS 通用版重建完成。
+
+> 以下 2026-12-01 起关于月亮伊布的历史条目均属于已作废的 `.kurocat` 通用皮肤路线；相关皮肤文件、预览和测试入口已删除，当前唯一有效实现见第二节「月亮伊布改为内置自绘角色」。
 
 - 修复月亮伊布入睡时的尾巴自交和分段描边接缝。长尖尾沿连续弧线转到前爪旁，尾根贴随臀部，整条尾巴及金环使用同一轮廓绘制。与醒来共用轨迹，平滑过渡到坐姿。三端与官网使用 `shared/rig.json` 统一参数。macOS 查看 12 个睡眠阶段并运行 1380 帧原生入睡与唤醒模拟，尾尖到尾根最小距离约 30 画布单位，唤醒时尾尖每帧最大位移从首轮修复的约 20 降至约 12。经典黑猫睡姿逐帧比对一致。 1056 组坐标检查、皮肤、闭眼、格式及更新校验通过。macOS 通用版已覆盖安装并重启。
 

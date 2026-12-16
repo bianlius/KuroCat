@@ -335,7 +335,139 @@ for state in [0, 1, 2, 3, 8] {
  precondition(pixels(c).filter { $0 != 0 }.count > 10000, "Empty sample-skin render")
  save(c, "curve-regions-demo-\(state).png")
 }
-RenderSettings.shared.overrideSkin = nil
+// Self-drawn Umbreon: traced front-facing seated articulated character.
+func umbreonFrame(_ state: Int, gazeX: CGFloat = 0, whiteOutline: Bool = true, outlineColor: String = "#FFFFFF") -> CGContext {
+ let p = CatPhysics()
+ p.eyeGaze.x.value = gazeX
+ switch state {
+ case 1: p.headYaw.value = -1; p.headPitch.value = -0.6; p.headTilt.value = -0.12
+ case 2: p.headYaw.value = 1; p.headPitch.value = 0.6; p.headTilt.value = 0.12
+ case 5: p.blinkProgress = 0.5
+ case 6: p.passwordFieldFocused = true
+ case 7: p.scruffDrag.value = 1; p.scruffSwing.value = 0.7
+ case 8: p.earFold.value = 1
+ case 3:
+  p.leftPaw.x.value = 132; p.leftPaw.y.value = 262; p.leftPawOnMouse = true
+  p.rightPaw.x.value = 236; p.rightPaw.y.value = 258; p.rightPawTyping = true
+ case 4: p.sleepiness = 1; p.lieIntensity.value = 1; p.lieIntensity.target = 1
+ default: break
+ }
+ let ctx = CGContext(data: nil, width: 720, height: 640, bitsPerComponent: 8, bytesPerRow: 720 * 4,
+                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ ctx.translateBy(x: 0, y: 640); ctx.scaleBy(x: 2, y: -2)
+ UmbreonRenderer.draw(in: ctx, physics: p, eyeColor: NSColor.orange.cgColor,
+                      keyboardDeck: CGMutablePath(), whiteOutline: whiteOutline,
+                      outlineColor: OutlineColor.nsColor(outlineColor, alpha: 1.0).cgColor,
+                      drawHeldPointer: nil)
+ return ctx
+}
+for state in 0...8 {
+ save(umbreonFrame(state), "umbreon-drawn-\(state).png")
+}
+func umbreonRedPixels(_ context: CGContext) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  data[$0 + 3] > 180 && data[$0] > 150 && data[$0 + 1] < 125 && data[$0 + 2] < 125
+ }.count
+}
+func umbreonGoldPixels(_ context: CGContext) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  data[$0 + 3] > 180 && data[$0] > 190 && data[$0 + 1] > 150 && data[$0 + 2] < 110
+ }.count
+}
+precondition(umbreonRedPixels(umbreonFrame(0)) > 100, "Umbreon open eyes lost their red irises")
+precondition(umbreonRedPixels(umbreonFrame(6)) == 0, "Umbreon privacy closure must hide the irises")
+precondition(umbreonGoldPixels(umbreonFrame(0)) > 1000, "Umbreon lost its gold rings")
+// Sample each pupil below its highlight. The vacated side must turn red
+// again as gaze moves, without a second pupil baked into the iris.
+do {
+ let pose = UmbreonRenderer.Pose(CatPhysics())
+ for gaze: CGFloat in [-1, 0, 1] {
+  let data = pixels(umbreonFrame(0, gazeX: gaze))
+  for cx: CGFloat in [84.35, 114.35] {
+   let center = CGPoint(x: cx, y: 87.5).applying(pose.headWorld)
+   let row = Int(center.y * 2)
+   let x = Int(center.x * 2)
+   let dark = (-10...10).filter { data[(row * 720 + x + $0) * 4] < 90 }
+   precondition((7...10).contains(dark.count), "Umbreon pupil doubled or clipped")
+   let offset = CGFloat(dark.reduce(0, +)) / CGFloat(dark.count)
+   let expected = 2 * KuroRig.umbreonScale * KuroRig.umbreonPupilTravelX * gaze
+   precondition(abs(offset - expected) < 1, "Umbreon pupil does not track gaze")
+  }
+ }
+ print("PASS: Umbreon has one moving pupil per eye at left, center and right gaze")
+}
+func umbreonTintPixels(_ context: CGContext, _ test: (Int, Int, Int) -> Bool) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  let a = Int(data[$0 + 3])
+  guard a > 180 else { return false }
+  return test(Int(data[$0]) * 255 / a, Int(data[$0 + 1]) * 255 / a, Int(data[$0 + 2]) * 255 / a)
+ }.count
+}
+do {
+ let plain = umbreonFrame(0, whiteOutline: false)
+ let rimmed = umbreonFrame(0)
+ let white: (Int, Int, Int) -> Bool = { $0 > 240 && $1 > 240 && $2 > 240 }
+ let amber: (Int, Int, Int) -> Bool = { $0 > 200 && $1 > 130 && $1 < 195 && $2 < 90 }
+ let whiteOff = umbreonTintPixels(plain, white), whiteOn = umbreonTintPixels(rimmed, white)
+ precondition(whiteOn > whiteOff + 800, "Umbreon sticker white outline missing: \(whiteOn) vs \(whiteOff)")
+ let amberOff = umbreonTintPixels(plain, amber), amberOn = umbreonTintPixels(umbreonFrame(0, outlineColor: "#E6A23C"), amber)
+ precondition(amberOn > amberOff + 800, "Umbreon configurable outlineColor not applied: \(amberOn) vs \(amberOff)")
+ print("PASS: Umbreon sticker outline adds \(whiteOn - whiteOff) white rim pixels and honors custom outlineColor (+\(amberOn - amberOff) amber pixels)")
+}
+if let poseFile = ProcessInfo.processInfo.environment["KUROCAT_UMBREON_POSES"] {
+ let rows = try! String(contentsOfFile: poseFile, encoding: .utf8).split(separator: "\n")
+ for row in rows {
+  let values = row.split(separator: " ").map { CGFloat(Double($0)!) }
+  let p = CatPhysics()
+  p.scruffDrag.value = values[0]; p.scruffSwing.value = values[1]
+  p.lieIntensity.value = values[2]; p.sleepiness = values[2]
+  p.headYaw.value = values[1] * 0.5; p.headPitch.value = values[2] * 0.3; p.headTilt.value = 0.25
+  p.earFold.value = 0.4
+  if values[3] == 1 {
+   p.leftPaw.x.value = 132; p.leftPaw.y.value = 262
+   p.rightPaw.x.value = 236; p.rightPaw.y.value = 258
+  } else if values[3] == 2 {
+   p.leftPaw.x.value = 66; p.leftPaw.y.value = 251
+   p.rightPaw.x.value = 257; p.rightPaw.y.value = 265
+  }
+  let pose = UmbreonRenderer.Pose(p)
+  let world = pose.world, headT = pose.headWorld, tailT = pose.tailWorld
+  let leftEarT = pose.leftEar.concatenating(headT)
+  let pointer = pose.pointerTransform(CGPoint(x: 72, y: 250))
+  let keyboard = pose.keyboardTransform(CGPoint(x: 216, y: 260))
+  let leftArm = pose.arm(-1), rightArm = pose.arm(1)
+  var actual: [CGFloat] = []
+  for m in [pose.body, pose.torso, pose.head, pose.tail, pose.leftEar, pose.rightEar, pointer, keyboard,
+            leftArm.lower, rightArm.lower] {
+   actual += [m.a, m.b, m.c, m.d, m.tx, m.ty]
+  }
+  for arm in [leftArm, rightArm] {
+   actual += [arm.root.x, arm.root.y, arm.axis.x, arm.axis.y, arm.lateral.x, arm.lateral.y,
+              arm.shoulderZone, arm.shoulderBlend, arm.restLen, arm.shaftLen, arm.angle, arm.shaftScale]
+   let shoulder = arm.map(arm.root)
+   actual += [arm.bend, shoulder.x, shoulder.y]
+  }
+  actual += [pose.left.x, pose.left.y, pose.right.x, pose.right.y]
+  precondition(actual.count == values.count - 4, "Unexpected Umbreon pose row width")
+  for (index, value) in actual.enumerated() {
+   precondition(abs(value - values[index + 4]) < 0.002, "Swift/C++ Umbreon transform mismatch in row \(row) index \(index): \(value) vs \(values[index + 4])")
+  }
+  precondition(UmbreonRenderer.hitTest(point: CGPoint(x: 100, y: 80).applying(headT), physics: p) == .head)
+  precondition(UmbreonRenderer.hitTest(point: CGPoint(x: 50, y: 25).applying(leftEarT), physics: p) == .head)
+  precondition(UmbreonRenderer.hitTest(point: CGPoint(x: 100, y: 165).applying(world), physics: p) == .body)
+  precondition(UmbreonRenderer.hitTest(point: CGPoint(x: 150, y: 135).applying(tailT), physics: p) == .body)
+  precondition(UmbreonRenderer.hitTest(point: CGPoint(x: 250, y: 10).applying(world), physics: p) == nil)
+  if values[0] == 1 {
+   let grip = CGPoint(x: KuroRig.umbreonArtGripX, y: KuroRig.umbreonArtGripY).applying(pose.body)
+   precondition(hypot(grip.x - UmbreonRenderer.scruffGrip.x, grip.y - UmbreonRenderer.scruffGrip.y) < 0.002)
+  }
+ }
+ print("PASS: \(rows.count) Swift/C++ traced seated Umbreon part, split-limb, pickup and device transforms match; head/ear/tail hits follow the artwork")
+}
+print("PASS: Umbreon renders seated open, partial-blink, closed, sleep, ear-fold and pickup previews")
 func rejects(_ json: String, _ fragment: String) {
  do { _ = try SkinSpec.parse(Data(json.utf8)); preconditionFailure("Accepted invalid skin: \(json)") }
  catch { precondition(error.localizedDescription.contains(fragment), "Unexpected error for \(json): \(error.localizedDescription)") }

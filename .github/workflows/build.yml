@@ -114,6 +114,14 @@ jobs:
           fi
           echo "Verified Resources/Info.plist version ($PLIST_VER) matches tag $GITHUB_REF_NAME."
 
+      - name: Set up Python for reference artwork verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install reference artwork extraction dependencies
+        run: python3 -m pip install numpy==2.5.5 opencv-python-headless==5.1.0.95
+
       - name: Check coat artwork and native action regressions
         run: bash scripts/check-skins.sh
 
