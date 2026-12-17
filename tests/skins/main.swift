@@ -468,6 +468,265 @@ if let poseFile = ProcessInfo.processInfo.environment["KUROCAT_UMBREON_POSES"] {
  print("PASS: \(rows.count) Swift/C++ traced seated Umbreon part, split-limb, pickup and device transforms match; head/ear/tail hits follow the artwork")
 }
 print("PASS: Umbreon renders seated open, partial-blink, closed, sleep, ear-fold and pickup previews")
+
+// Self-drawn Dimo (洛克王国 迪莫): traced front-facing seated articulated character.
+precondition(CatCoatTheme.saved("喵喵") == .miao && CatCoatTheme.saved("迪莫") == .miao)
+precondition(SkinSpec.builtIn(.miao).id == "builtin:miao" && SkinSpec.builtIn(.miao).name == "迪莫")
+func miaoPhysics(_ state: Int, gazeX: CGFloat = 0) -> CatPhysics {
+ let p = CatPhysics()
+ p.eyeGaze.x.value = gazeX
+ switch state {
+ case 12, 13, 14, 15:
+  p.headYaw.value = state.isMultiple(of: 2) ? -1 : 1
+  p.headTilt.value = p.headYaw.value * 0.25
+  p.headPitch.value = state < 14 ? -1 : 1
+ case 1: p.headYaw.value = -1; p.headPitch.value = -0.6; p.headTilt.value = -0.12
+ case 2: p.headYaw.value = 1; p.headPitch.value = 0.6; p.headTilt.value = 0.12
+ case 5: p.blinkProgress = 0.5
+ case 6: p.passwordFieldFocused = true
+ case 7: p.scruffDrag.value = 1; p.scruffSwing.value = 0.7
+ case 11: p.earFold.value = 0.5
+ case 8: p.earFold.value = 1
+ case 9, 10:
+  let world = MiaoRenderer.Pose(p).world
+  let t: CGFloat = state == 9 ? 0.5 : 1
+  let left = MiaoRenderer.Pose.pawRest(-1).applying(world)
+  let right = MiaoRenderer.Pose.pawRest(1).applying(world)
+  p.leftPaw.x.value = left.x + (66 - left.x) * t
+  p.leftPaw.y.value = left.y + (251 - left.y) * t
+  p.rightPaw.x.value = right.x + (257 - right.x) * t
+  p.rightPaw.y.value = right.y + (265 - right.y) * t
+ case 3:
+  p.leftPaw.x.value = 132; p.leftPaw.y.value = 262; p.leftPawOnMouse = true
+  p.rightPaw.x.value = 236; p.rightPaw.y.value = 258; p.rightPawTyping = true
+ case 4: p.sleepiness = 1; p.lieIntensity.value = 1; p.lieIntensity.target = 1
+ default: break
+ }
+ return p
+}
+func miaoFrame(_ state: Int, gazeX: CGFloat = 0, whiteOutline: Bool = true, outlineColor: String = "#FFFFFF") -> CGContext {
+ let p = miaoPhysics(state, gazeX: gazeX)
+ let ctx = CGContext(data: nil, width: 720, height: 640, bitsPerComponent: 8, bytesPerRow: 720 * 4,
+                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ ctx.translateBy(x: 0, y: 640); ctx.scaleBy(x: 2, y: -2)
+ MiaoRenderer.draw(in: ctx, physics: p, eyeColor: NSColor.orange.cgColor,
+                   keyboardDeck: CGMutablePath(), whiteOutline: whiteOutline,
+                   outlineColor: OutlineColor.nsColor(outlineColor, alpha: 1.0).cgColor,
+                   drawHeldPointer: nil)
+ return ctx
+}
+for state in 0...8 {
+ save(miaoFrame(state), "miao-drawn-\(state).png")
+}
+// Sample across the wrist cut, including positions where the white sticker
+// used to peek through between the deforming shaft and the rigid paw.
+for state in [0, 3, 7, 9, 10] {
+ let data = pixels(miaoFrame(state))
+ let pose = MiaoRenderer.Pose(miaoPhysics(state))
+ for side: CGFloat in [-1, 1] {
+  let wrist = MiaoRenderer.Pose.wristRest(side)
+  let transform = pose.arm(side).lower.concatenating(pose.world)
+  for x in -5...5 {
+   for dy: CGFloat in [-0.5, 0, 0.5] {
+    let q = CGPoint(x: wrist.x + CGFloat(x), y: wrist.y + dy).applying(transform)
+    let i = (Int(q.y * 2) * 720 + Int(q.x * 2)) * 4
+    precondition(abs(Int(data[i])-88) < 8 && abs(Int(data[i+1])-150) < 8 && data[i+3] == 255,
+                 "Miao wrist seam in pose \(state) on side \(side)")
+   }
+  }
+ }
+}
+// A sticker rim can hide a missing torso. Check the actual opaque body
+// between the haunches without an outline at half and full extension.
+for state in [3, 9, 10] {
+ let frame = miaoFrame(state, whiteOutline: false)
+ if state > 8 { save(frame, "miao-drawn-\(state).png") }
+ let data = pixels(frame)
+ let world = MiaoRenderer.Pose(CatPhysics()).world
+ for y in 164...192 {
+  for x in 74...126 {
+   let pt = CGPoint(x: x, y: y).applying(world)
+   let i = (Int(pt.y * 2) * 720 + Int(pt.x * 2)) * 4
+   precondition(data[i + 3] > 245, "Miao torso gap in pose \(state) at \(x),\(y)")
+  }
+ }
+}
+// Check both moving ear roots in native pixels without the sticker rim.
+for state in [0, 11, 8] {
+ let frame = miaoFrame(state, whiteOutline: false)
+ let data = pixels(frame)
+ let head = MiaoRenderer.Pose(CatPhysics()).headWorld
+ for x in [60, 66, 72, 78, 122, 128, 134, 140] {
+  for y in 39...57 {
+   let point = CGPoint(x: x, y: y).applying(head)
+   let i = (Int(point.y * 2) * 720 + Int(point.x * 2)) * 4
+   precondition(data[i + 3] > 245, "Miao ear gap at \(x),\(y) in pose \(state)")
+  }
+ }
+}
+// The fur between jaw and chest must stay opaque and neutral even at
+// maximum yaw/pitch. A blue neck or the sticker rim cannot pass this check.
+for state in 12...15 {
+ let frame = miaoFrame(state, whiteOutline: false)
+ save(frame, "miao-drawn-\(state).png")
+ let data = pixels(frame)
+ let world = MiaoRenderer.Pose(CatPhysics()).world
+ for x in 79...121 {
+  for y in 118...129 {
+   let point = CGPoint(x: x, y: y).applying(world)
+   let i = (Int(point.y * 2) * 720 + Int(point.x * 2)) * 4
+   // At full downward pitch the dark mouth outline reaches y=120.
+   let aboveNeck = state >= 14 && y <= 120
+   precondition(data[i+3] > 245 && (aboveNeck || Int(data[i+2]) - Int(data[i]) < 38),
+                "Miao exposed neck at \(x),\(y) in pose \(state)")
+  }
+ }
+}
+func miaoYellowPixels(_ context: CGContext) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  data[$0 + 3] > 180 && data[$0] > 190 && data[$0 + 1] > 140 && data[$0 + 2] < 110
+ }.count
+}
+precondition(miaoYellowPixels(miaoFrame(0)) > 800, "Miao lost its yellow ear tips and forehead mark")
+// Iris pixels inside the eye boxes must vanish when the eyes close.
+do {
+ let openPose = MiaoRenderer.Pose(CatPhysics())
+ let closedPhysics = CatPhysics(); closedPhysics.passwordFieldFocused = true
+ let closedPose = MiaoRenderer.Pose(closedPhysics)
+ func irisCount(_ context: CGContext, _ pose: MiaoRenderer.Pose) -> Int {
+  let data = pixels(context)
+  var count = 0
+  for eyeX: CGFloat in [KuroRig.miaoLeftEyeX, KuroRig.miaoRightEyeX] {
+   let center = CGPoint(x: eyeX, y: KuroRig.miaoEyeY).applying(pose.headWorld)
+   let cx = Int(center.x * 2), cy = Int(center.y * 2), radius = Int(9 * KuroRig.miaoScale * 2)
+   for dy in -radius...radius {
+    for dx in -radius...radius {
+     let i = ((cy + dy) * 720 + cx + dx) * 4
+     let r = Int(data[i]) * 255 / max(1, Int(data[i + 3]))
+     let g = Int(data[i + 1]) * 255 / max(1, Int(data[i + 3]))
+     let b = Int(data[i + 2]) * 255 / max(1, Int(data[i + 3]))
+     if r > 70 && r < 150 && g > 35 && g < 100 && b > 40 && b < 105 && r > g + 12 { count += 1 }
+    }
+   }
+  }
+  return count
+ }
+ precondition(irisCount(miaoFrame(0), openPose) > 100, "Miao open eyes lost their irises")
+ precondition(irisCount(miaoFrame(6), closedPose) == 0, "Miao privacy closure must hide the irises")
+ print("PASS: Miao open eyes show brown irises and privacy closure hides them")
+}
+// A static eye outline can survive even when the iris count is zero.
+// Once the opening narrows, both old lower rims must be plain facial fur.
+do {
+ let head = MiaoRenderer.Pose(CatPhysics()).headWorld
+ for state in [5, 6] {
+  let data = pixels(miaoFrame(state))
+  for x in [74...80, 120...126] {
+   for u in x {
+    for v in 98...101 {
+     let q = CGPoint(x: u, y: v).applying(head)
+     let i = (Int(q.y * 2) * 720 + Int(q.x * 2)) * 4
+     precondition(data[i] > 190 && data[i+1] > 190 && data[i+2] > 180 && data[i+3] == 255,
+                  "Miao retained an open-eye rim at \(u),\(v) in pose \(state)")
+    }
+   }
+  }
+ }
+ print("PASS: Miao half and full blinks leave no fixed lower eye outline")
+}
+// The eye highlight follows the shared gaze input without leaving the eye.
+do {
+ let pose = MiaoRenderer.Pose(CatPhysics())
+ var centers: [CGFloat] = []
+ for gaze: CGFloat in [-1, 0, 1] {
+  let data = pixels(miaoFrame(0, gazeX: gaze))
+  let center = CGPoint(x: KuroRig.miaoLeftEyeX, y: KuroRig.miaoEyeY).applying(pose.headWorld)
+  let cx = Int(center.x * 2), cy = Int(center.y * 2), radius = Int(10 * KuroRig.miaoScale * 2)
+  var sumX = 0, count = 0
+  for dy in -radius...radius {
+   for dx in -radius...radius {
+    let i = ((cy + dy) * 720 + cx + dx) * 4
+    if data[i + 3] > 200 && data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245 { sumX += dx; count += 1 }
+   }
+  }
+  precondition(count > 10, "Miao eye highlight missing")
+  centers.append(CGFloat(sumX) / CGFloat(count))
+ }
+ let expected = 2 * KuroRig.miaoScale * KuroRig.miaoPupilTravelX * KuroRig.miaoGlintTravelGain
+ precondition(abs((centers[2] - centers[0]) - 2 * expected) < 1.5, "Miao eye highlight does not track gaze: \(centers)")
+ print("PASS: Miao eye highlights track left, center and right gaze")
+}
+func miaoTintPixels(_ context: CGContext, _ test: (Int, Int, Int) -> Bool) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  let a = Int(data[$0 + 3])
+  guard a > 180 else { return false }
+  return test(Int(data[$0]) * 255 / a, Int(data[$0 + 1]) * 255 / a, Int(data[$0 + 2]) * 255 / a)
+ }.count
+}
+do {
+ let plain = miaoFrame(0, whiteOutline: false)
+ let rimmed = miaoFrame(0)
+ let white: (Int, Int, Int) -> Bool = { $0 > 240 && $1 > 240 && $2 > 240 }
+ let amber: (Int, Int, Int) -> Bool = { $0 > 200 && $1 > 130 && $1 < 195 && $2 < 90 }
+ let whiteOff = miaoTintPixels(plain, white), whiteOn = miaoTintPixels(rimmed, white)
+ precondition(whiteOn > whiteOff + 800, "Miao sticker white outline missing: \(whiteOn) vs \(whiteOff)")
+ let amberOff = miaoTintPixels(plain, amber), amberOn = miaoTintPixels(miaoFrame(0, outlineColor: "#E6A23C"), amber)
+ precondition(amberOn > amberOff + 800, "Miao configurable outlineColor not applied: \(amberOn) vs \(amberOff)")
+ print("PASS: Miao sticker outline adds \(whiteOn - whiteOff) white rim pixels and honors custom outlineColor (+\(amberOn - amberOff) amber pixels)")
+}
+if let poseFile = ProcessInfo.processInfo.environment["KUROCAT_MIAO_POSES"] {
+ let rows = try! String(contentsOfFile: poseFile, encoding: .utf8).split(separator: "\n")
+ for row in rows {
+  let values = row.split(separator: " ").map { CGFloat(Double($0)!) }
+  let p = CatPhysics()
+  p.scruffDrag.value = values[0]; p.scruffSwing.value = values[1]
+  p.lieIntensity.value = values[2]; p.sleepiness = values[2]
+  p.headYaw.value = values[1] * 0.5; p.headPitch.value = values[2] * 0.3; p.headTilt.value = 0.25
+  p.earFold.value = 0.4
+  if values[3] == 1 {
+   p.leftPaw.x.value = 132; p.leftPaw.y.value = 262
+   p.rightPaw.x.value = 236; p.rightPaw.y.value = 258
+  } else if values[3] == 2 {
+   p.leftPaw.x.value = 66; p.leftPaw.y.value = 251
+   p.rightPaw.x.value = 257; p.rightPaw.y.value = 265
+  }
+  let pose = MiaoRenderer.Pose(p)
+  let world = pose.world, headT = pose.headWorld, tailT = pose.tailWorld
+  let leftEarT = pose.leftEar.concatenating(headT)
+  let pointer = pose.pointerTransform(CGPoint(x: 72, y: 250))
+  let keyboard = pose.keyboardTransform(CGPoint(x: 216, y: 260))
+  let leftArm = pose.arm(-1), rightArm = pose.arm(1)
+  var actual: [CGFloat] = []
+  for m in [pose.body, pose.torso, pose.head, pose.tail, pose.leftEar, pose.rightEar, pointer, keyboard,
+            leftArm.lower, rightArm.lower] {
+   actual += [m.a, m.b, m.c, m.d, m.tx, m.ty]
+  }
+  for arm in [leftArm, rightArm] {
+   actual += [arm.root.x, arm.root.y, arm.axis.x, arm.axis.y, arm.lateral.x, arm.lateral.y,
+              arm.shoulderZone, arm.shoulderBlend, arm.restLen, arm.shaftLen, arm.angle, arm.shaftScale]
+   let shoulder = arm.map(arm.root)
+   actual += [arm.bend, shoulder.x, shoulder.y]
+  }
+  actual += [pose.left.x, pose.left.y, pose.right.x, pose.right.y]
+  precondition(actual.count == values.count - 4, "Unexpected Miao pose row width")
+  for (index, value) in actual.enumerated() {
+   precondition(abs(value - values[index + 4]) < 0.002, "Swift/C++ Miao transform mismatch in row \(row) index \(index): \(value) vs \(values[index + 4])")
+  }
+  precondition(MiaoRenderer.hitTest(point: CGPoint(x: 100, y: 80).applying(headT), physics: p) == .head)
+  precondition(MiaoRenderer.hitTest(point: CGPoint(x: 50, y: 25).applying(leftEarT), physics: p) == .head)
+  precondition(MiaoRenderer.hitTest(point: CGPoint(x: 100, y: 170).applying(world), physics: p) == .body)
+  precondition(MiaoRenderer.hitTest(point: CGPoint(x: 30, y: 100).applying(tailT), physics: p) == .body)
+  precondition(MiaoRenderer.hitTest(point: CGPoint(x: 250, y: 10).applying(world), physics: p) == nil)
+  if values[0] == 1 {
+   let grip = CGPoint(x: KuroRig.miaoArtGripX, y: KuroRig.miaoArtGripY).applying(pose.body)
+   precondition(hypot(grip.x - MiaoRenderer.scruffGrip.x, grip.y - MiaoRenderer.scruffGrip.y) < 0.002)
+  }
+ }
+ print("PASS: \(rows.count) Swift/C++ traced seated Miao part, split-limb, pickup and device transforms match; head/ear/tail hits follow the artwork")
+}
+print("PASS: Miao renders seated open, partial-blink, closed, sleep, ear-fold and pickup previews")
 func rejects(_ json: String, _ fragment: String) {
  do { _ = try SkinSpec.parse(Data(json.utf8)); preconditionFailure("Accepted invalid skin: \(json)") }
  catch { precondition(error.localizedDescription.contains(fragment), "Unexpected error for \(json): \(error.localizedDescription)") }

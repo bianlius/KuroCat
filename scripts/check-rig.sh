@@ -54,6 +54,7 @@ PY
     swiftc -module-cache-path "$WORK/cache" \
         "$ROOT/Sources/KeyMap.swift" "$ROOT/Sources/InputEngine.swift" "$ROOT/Sources/CoatPatterns.swift" "$ROOT/Sources/BeagleAtlas.swift" "$ROOT/Sources/DoraemonRenderer.swift" "$ROOT/Sources/PikachuRenderer.swift"         "$ROOT/Sources/GengarArt.swift" "$ROOT/Sources/GengarRenderer.swift" "$ROOT/Sources/MimikyuArt.swift" "$ROOT/Sources/MimikyuRenderer.swift" \
         "$ROOT/Sources/UmbreonArt.swift" "$ROOT/Sources/UmbreonRenderer.swift" \
+        "$ROOT/Sources/MiaoArt.swift" "$ROOT/Sources/MiaoRenderer.swift" \
         "$WORK/CatPhysics.swift" "$WORK/CurrentRenderer.swift" "$ROOT/tests/rig/main.swift" -o "$WORK/rig_swift" \
         -framework AppKit -framework CoreGraphics -framework QuartzCore -framework IOKit -framework ApplicationServices -framework Carbon
     "$WORK/rig_swift" "$ROOT/tests/rig/golden.tsv"

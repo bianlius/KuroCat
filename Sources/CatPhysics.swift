@@ -42,6 +42,7 @@ extension CatCoatTheme {
         case .gengar: return L(rawValue, "Gengar", "Генгар")
         case .mimikyu: return L(rawValue, "Mimikyu", "Мимикью")
         case .umbreon: return L(rawValue, "Umbreon", "Амбреон")
+        case .miao: return L(rawValue, "Dimo", "Димо")
         }
     }
 }
@@ -90,13 +91,14 @@ enum CatCoatTheme: String, CaseIterable {
     case gengar = "耿鬼"
     case mimikyu = "谜拟丘"
     case umbreon = "月亮伊布"
+    case miao = "迪莫"
 
-    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu && self != .umbreon }
+    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu && self != .umbreon && self != .miao }
 
     /// The raw value is also the persisted key, so old spellings keep working after a rename.
     static func saved(_ raw: String) -> Self {
         if let theme = Self(rawValue: raw) { return theme }
-        // `谜拟丘（手绘）` was the name before it was shortened to `谜拟丘`.
+        if raw == "喵喵" { return .miao }
         if raw == "谜拟丘（手绘）" { return .mimikyu }
         return .classicBlack
     }
@@ -2431,6 +2433,7 @@ extension SkinSpec {
         case "builtin:gengar": return CatCoatTheme.gengar.localizedName
         case "builtin:mimikyu": return CatCoatTheme.mimikyu.localizedName
         case "builtin:umbreon": return CatCoatTheme.umbreon.localizedName
+        case "builtin:miao": return CatCoatTheme.miao.localizedName
         default: return name
         }
     }
@@ -2478,7 +2481,7 @@ struct SkinSpec {
     }
 
     var isCharacterSkin: Bool {
-        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon")
+        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon" || id == "builtin:miao")
     }
     var supportsGamepad: Bool { !isCharacterSkin && renderStyle != .douni && renderStyle != .beagle }
     var supportsSkinSwap: Bool { !isCharacterSkin && renderStyle.supportsSkinSwap }
@@ -2565,9 +2568,13 @@ struct SkinSpec {
         umbreon.id = "builtin:umbreon"
         umbreon.name = CatCoatTheme.umbreon.rawValue
         umbreon.palette.body = .hex(0x49565C)
+        var miao = k
+        miao.id = "builtin:miao"
+        miao.name = CatCoatTheme.miao.rawValue
+        miao.palette.body = .hex(0x5896F4)
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
                 .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar, .mimikyu: mimikyu,
-                .umbreon: umbreon]
+                .umbreon: umbreon, .miao: miao]
     }()
 
     private static func skinMark(_ m: CoatMark) -> SkinMark {
@@ -3500,6 +3507,74 @@ enum KuroRig {
     static let umbreonSwingGain: CGFloat = 0.16
     static let umbreonLiftSwingArm: CGFloat = 0.06
     static let umbreonLiftSwingTail: CGFloat = 0.12
+    static let miaoScale: CGFloat = 1.08
+    static let miaoOutlineWidth: CGFloat = 2.5
+    static let miaoArtCenterX: CGFloat = 100.0
+    static let miaoArtSeatY: CGFloat = 210.0
+    static let miaoSeatOffsetY: CGFloat = 20.0
+    static let miaoArtGripX: CGFloat = 100.0
+    static let miaoArtGripY: CGFloat = 112.0
+    static let miaoCanvasGripY: CGFloat = 140.0
+    static let miaoHeadCenterX: CGFloat = 100.0
+    static let miaoHeadCenterY: CGFloat = 82.0
+    static let miaoHeadDepth: CGFloat = 8.0
+    static let miaoHeadTiltGain: CGFloat = 0.16
+    static let miaoEyeY: CGFloat = 90.0
+    static let miaoLeftEyeX: CGFloat = 80.5
+    static let miaoRightEyeX: CGFloat = 122.5
+    static let miaoEyeClosedAt: CGFloat = 0.85
+    static let miaoPupilTravelX: CGFloat = 3.8
+    static let miaoPupilTravelY: CGFloat = 2.2
+    static let miaoPupilTravelDownY: CGFloat = 4.0
+    static let miaoGlintTravelGain: CGFloat = 0.85
+    static let miaoEarLeftPivotX: CGFloat = 53.0
+    static let miaoEarLeftPivotY: CGFloat = 57.0
+    static let miaoEarRightPivotX: CGFloat = 147.0
+    static let miaoEarRightPivotY: CGFloat = 57.0
+    static let miaoEarFoldGain: CGFloat = 0.35
+    static let miaoSleepHeadDrop: CGFloat = 5.0
+    static let miaoSleepBodyDrop: CGFloat = 2.0
+    static let miaoBreathBob: CGFloat = 0.4
+    static let miaoSwayAngle: CGFloat = 0.02
+    static let miaoTailPivotX: CGFloat = 64.0
+    static let miaoTailPivotY: CGFloat = 150.0
+    static let miaoTailWagGain: CGFloat = 0.05
+    static let miaoTailSleepAngle: CGFloat = 0.16
+    static let miaoArmLeftRootX: CGFloat = 75.0
+    static let miaoArmRightRootX: CGFloat = 124.0
+    static let miaoArmRootY: CGFloat = 146.0
+    static let miaoArmLeftWristX: CGFloat = 83.0
+    static let miaoArmRightWristX: CGFloat = 117.2
+    static let miaoArmWristY: CGFloat = 193.5
+    static let miaoArmLeftPawX: CGFloat = 82.5
+    static let miaoArmLeftPawY: CGFloat = 201.8
+    static let miaoArmRightPawX: CGFloat = 117.8
+    static let miaoArmRightPawY: CGFloat = 201.8
+    static let miaoArmMinStretch: CGFloat = 0.85
+    static let miaoArmMaxStretch: CGFloat = 3.6
+    static let miaoArmShoulderZone: CGFloat = 14.0
+    static let miaoArmBendLimit: CGFloat = 8.0
+    static let miaoArmSmoothAngle: CGFloat = 0.6
+    static let miaoArmWristZone: CGFloat = 1.5
+    static let miaoArmShoulderBlend: CGFloat = 4.0
+    static let miaoReachDistance: CGFloat = 9.0
+    static let miaoHangingSpread: CGFloat = 11.0
+    static let miaoHangingDrop: CGFloat = -1.5
+    static let miaoHangingSwing: CGFloat = 3.0
+    static let miaoHangingVertical: CGFloat = 3.0
+    static let miaoKeyboardApproachX: CGFloat = 96.0
+    static let miaoKeyboardApproachY: CGFloat = 235.0
+    static let miaoKeyboardApproachWidth: CGFloat = 8.0
+    static let miaoKeyboardApproachDepth: CGFloat = 6.0
+    static let miaoKeyboardGripU: CGFloat = 0.67
+    static let miaoKeyboardCarryAngle: CGFloat = 0.26
+    static let miaoPointerCarryAngle: CGFloat = 0.54
+    static let miaoDeviceSwingGain: CGFloat = 0.23
+    static let miaoKeyboardSwingGain: CGFloat = 0.0
+    static let miaoBodyTiltGain: CGFloat = 0.4
+    static let miaoSwingGain: CGFloat = 0.16
+    static let miaoLiftSwingArm: CGFloat = 0.06
+    static let miaoLiftSwingTail: CGFloat = 0.08
     static let keyboardGripV: CGFloat = 0.52
     static let doraemonArtGripY: CGFloat = 18.0
     static let doraemonCanvasGripY: CGFloat = 39.0

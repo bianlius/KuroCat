@@ -128,7 +128,8 @@ struct SkinSpec {
 
     bool isCharacterSkin() const {
         return builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" ||
-                           id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon");
+                           id == "builtin:gengar" || id == "builtin:mimikyu" ||
+                           id == "builtin:umbreon" || id == "builtin:miao");
     }
     bool supportsGamepad() const {
         return !isCharacterSkin() && renderStyle != SkinRenderStyle::Douni && renderStyle != SkinRenderStyle::Beagle;

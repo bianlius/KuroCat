@@ -384,12 +384,13 @@ var gazeInput = ScriptedFrameInput(now: 100, activeKeys: [], orderedKeys: [], mo
                                    mouseVelocity: .zero, leftMouseDown: false, rightMouseDown: false,
                                    lastMouseMoveTime: 0, lastMouseClickTime: 0, lastKeyActivityTime: 0)
 func advanceGaze(frames: Int) {
+    let coat = RenderSettings.shared.coatTheme
     for _ in 0..<frames {
         gazeInput.now += 1 / 60
         gazePhysics.step(dt: 1 / 60, windowFrameInScreen: gazeWindow, scripted: gazeInput)
         RenderSettings.shared.coatTheme = .classicBlack
         classicPhysics.step(dt: 1 / 60, windowFrameInScreen: gazeWindow, scripted: gazeInput)
-        RenderSettings.shared.coatTheme = .gengar
+        RenderSettings.shared.coatTheme = coat
     }
 }
 
@@ -406,10 +407,10 @@ func screenPoint(_ canvas: CGPoint, flipped: Bool, angle: CGFloat) -> CGPoint {
 func checkSharedGaze(during action: String) {
     let expected = classicPhysics.eyeGaze.point
     let actual = gazePhysics.eyeGaze.point
-    precondition(hypot(actual.x - expected.x, actual.y - expected.y) < 0.01, "Gengar differs from the classic gaze during \(action)")
+    precondition(hypot(actual.x - expected.x, actual.y - expected.y) < 0.01, "\(RenderSettings.shared.coatTheme) differs from the classic gaze during \(action)")
     precondition(abs(gazePhysics.headYaw.value - classicPhysics.headYaw.value) < 0.01
                  && abs(gazePhysics.headPitch.value - classicPhysics.headPitch.value) < 0.01,
-                 "Gengar differs from the classic head turn during \(action)")
+                 "\(RenderSettings.shared.coatTheme) differs from the classic head turn during \(action)")
 }
 
 let upperCursor = CGPoint(x: 490, y: -265)
@@ -428,35 +429,38 @@ gazeInput.mouseScreenPos = screenPoint(CGPoint(x: -1900, y: 110), flipped: false
 advanceGaze(frames: 28)
 precondition(gazePhysics.eyeGaze.x.value < -0.8, "Pupils fail to follow the cursor in the opposite direction")
 
-for (level, key, heldFrames) in [(true, PhysicalKey.f, 48), (false, .l, 2)] {
-    KeyboardLayout.levelKeyboard = level
-    gazePhysics.triggerKeyDown(key, at: gazeInput.now)
-    classicPhysics.triggerKeyDown(key, at: gazeInput.now)
-    gazeInput.activeKeys = [key]
-    gazeInput.orderedKeys = [key]
-    gazeInput.lastKeyActivityTime = gazeInput.now
-    gazeInput.lastMouseMoveTime = gazeInput.now - 2
-    gazeInput.mouseScreenPos = screenPoint(upperCursor, flipped: false, angle: 0)
-    advanceGaze(frames: heldFrames)
-    if heldFrames == 2 {
+for coat in [CatCoatTheme.miao, .gengar] {
+    RenderSettings.shared.coatTheme = coat
+    for (level, key, heldFrames) in [(true, PhysicalKey.f, 48), (false, .l, 2)] {
+        KeyboardLayout.levelKeyboard = level
+        gazePhysics.triggerKeyDown(key, at: gazeInput.now)
+        classicPhysics.triggerKeyDown(key, at: gazeInput.now)
+        gazeInput.activeKeys = [key]
+        gazeInput.orderedKeys = [key]
+        gazeInput.lastKeyActivityTime = gazeInput.now
+        gazeInput.lastMouseMoveTime = gazeInput.now - 2
+        gazeInput.mouseScreenPos = screenPoint(upperCursor, flipped: false, angle: 0)
+        advanceGaze(frames: heldFrames)
+        if heldFrames == 2 {
+            gazeInput.activeKeys = []
+            gazeInput.orderedKeys = []
+            advanceGaze(frames: 25)
+        }
+        checkSharedGaze(during: "keyboard-only input")
+        precondition(gazePhysics.eyeGaze.y.value > 0.55, "Typing alone should look down toward the keyboard")
+
+        gazeInput.lastMouseMoveTime = gazeInput.now
+        advanceGaze(frames: 8)
+        checkSharedGaze(during: "simultaneous keyboard and mouse input")
+        let mixedY = gazePhysics.eyeGaze.y.target
+        precondition(mixedY < -0.05 && mixedY > mouseOnly.y + 0.08, "Mixed input should blend the keyboard and cursor")
+
         gazeInput.activeKeys = []
         gazeInput.orderedKeys = []
-        advanceGaze(frames: 25)
+        advanceGaze(frames: 54)
+        checkSharedGaze(during: "pointer tracking after typing")
+        precondition(gazePhysics.eyeGaze.y.value < -0.5, "Pupils stay on the keyboard after typing")
     }
-    checkSharedGaze(during: "keyboard-only input")
-    precondition(gazePhysics.eyeGaze.y.value > 0.55, "Typing alone should look down toward the keyboard")
-
-    gazeInput.lastMouseMoveTime = gazeInput.now
-    advanceGaze(frames: 8)
-    checkSharedGaze(during: "simultaneous keyboard and mouse input")
-    let mixedY = gazePhysics.eyeGaze.y.target
-    precondition(mixedY < -0.05 && mixedY > mouseOnly.y + 0.08, "Mixed input should blend the keyboard and cursor")
-
-    gazeInput.activeKeys = []
-    gazeInput.orderedKeys = []
-    advanceGaze(frames: 54)
-    checkSharedGaze(during: "pointer tracking after typing")
-    precondition(gazePhysics.eyeGaze.y.value < -0.5, "Pupils stay on the keyboard after typing")
 }
 KeyboardLayout.levelKeyboard = true
 
@@ -484,5 +488,5 @@ print("PASS: 90 Swift/C++ pose matches; constant arm width, lighting, hit testin
 print("PASS: Each pressing arm is straight and full width from its fixed shoulder to every key on both layouts")
 print("PASS: Idle and mouse arms stay relaxed during F, H and staggered H + G press and release")
 print("PASS: The F-key arm has smooth edge shading and full opacity across the torso boundary")
-print("PASS: Gengar and the classic skin share keyboard-only, mixed-input and pointer gaze. Both pupils render in all eight directions")
+print("PASS: Dimo, Gengar and the classic skin share keyboard-only, mixed-input and pointer gaze. Both Gengar pupils render in all eight directions")
 print("PASS: Gengar smoothly closes the mouth in a blink, during petting and in sleep, and restores its open grin")

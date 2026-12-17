@@ -25,10 +25,11 @@ enum class CatCoatTheme : int {
     Pikachu = 7,
     Gengar = 8,
     Mimikyu = 9,
-    Umbreon = 10
+    Umbreon = 10,
+    Miao = 11
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Umbreon) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Miao) + 1;
 
 enum class CatHitZone {
     None,
@@ -120,7 +121,7 @@ struct CatSettings {
     bool supportsFootEasterEgg() const {
         return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) &&
                !usesBuiltInCoat(CatCoatTheme::Gengar) && !usesBuiltInCoat(CatCoatTheme::Mimikyu) &&
-               !usesBuiltInCoat(CatCoatTheme::Umbreon);
+               !usesBuiltInCoat(CatCoatTheme::Umbreon) && !usesBuiltInCoat(CatCoatTheme::Miao);
     }
 
     void loadFromRegistry() {

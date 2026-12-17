@@ -25,10 +25,11 @@ enum class CatCoatTheme : int {
     OrangeWhite = 3,
     Gengar = 4,
     Mimikyu = 5,
-    Umbreon = 6
+    Umbreon = 6,
+    Miao = 7
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Umbreon) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Miao) + 1;
 
 enum class KeyboardTheme : int {
     ClassicMilk = 0,
@@ -1057,7 +1058,8 @@ public:
 
         if (settings.footEasterEgg && !((settings.coatTheme == CatCoatTheme::Gengar ||
                                           settings.coatTheme == CatCoatTheme::Mimikyu ||
-                                          settings.coatTheme == CatCoatTheme::Umbreon) && settings.customSkin.empty())) {
+                                          settings.coatTheme == CatCoatTheme::Umbreon ||
+                                          settings.coatTheme == CatCoatTheme::Miao) && settings.customSkin.empty())) {
             if (orderedKeys.size() >= 3) {
                 for (PhysicalKey k : orderedKeys) {
                     if (k != leftKey && k != rightKey) { footKey = k; break; }

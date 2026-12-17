@@ -61,6 +61,14 @@
 
 | 优先级 | 状态 | 问题描述与明确要求 | 涉及端 | 备注 |
 |---|---|---|---|---|
+| **P2** | 🟢 已完成（本地） | **增强迪莫视线跟随**。固定虹膜底色，增大瞳孔和高光位移，低头看键位更明显。 | macOS / Windows / Linux | 沿用共用键鼠视线输入与过渡。 |
+| **P2** | 🟢 已完成（本地） | **角色更名为迪莫**。三端菜单和设置使用新名称，原有皮肤选择继续生效。 | macOS / Windows / Linux | 保留 `builtin:miao`。 |
+| **P1** | 🟢 已修复（本地） | **迪莫腕部横线、尾巴下方后腿白缝**。腕部沿臂长方向补齐颜色，左后腿轮廓与高光固定在身体上。 | macOS / Windows / Linux | [待机、打字、键鼠同用和拎起](skins/miao.png) |
+| **P1** | 🟢 已修复（本地） | **迪莫眨眼时眼底闪白**。移除静态脸部残留的睁眼轮廓，眼框、高光和虹膜由活动眼睛统一绘制。 | macOS / Windows / Linux | [眨眼过程](screenshots/miao-blink.png) |
+| **P1** | 🟢 已修复（本地） | **迪莫转头时下巴和胸毛分离、脸侧悬空残线**。按参考图还原下颌弧线与胸毛上缘，转头时下巴与两侧短线随头移动。 | macOS / Windows / Linux | [左转、正面、右转](screenshots/miao-neck-turn.png) |
+| **P1** | 🟢 已修复（本地） | **迪莫折耳时耳根和头顶分离**。让耳根在头顶轮廓后方转动，去掉白缝与悬空线条。 | macOS / Windows / Linux | [关闭贴纸描边检查耳根](screenshots/miao-ear-fold.png) |
+| **P1** | 🟢 已修复（本地） | **迪莫伸展前肢时腹部出现透明缺口**。补齐前肢后方的躯干并清除原前臂残线，保留后爪位置和前肢宽度。 | macOS / Windows / Linux | [待机、打字、键鼠同用与拎起](skins/miao.png) |
+| **P2** | 🟢 已完成（本地，视觉待验收） | **新增内置自绘角色「迪莫」**：按用户提供的坐姿参考图，以内置自绘角色方式新增蓝色小猫「迪莫」（洛克王国，三语名 迪莫 / Dimo / Димо）。黄色耳尖与额头 V 字纹、白色锯齿脸罩与胸毛、棕色大眼、张嘴尖牙与星形尾巴；待机四爪外露，敲键盘/握鼠标时前臂保持原宽伸长、后爪留在原地，支持转头、眨眼/隐私闭眼、睡眠、折耳、拎起携带键鼠、贴纸白边与自定义描边色、共用键鼠视线。 | macOS / Windows / Linux | 美术单源 `shared/miao-art.json`（68 条路径，由 `scripts/build-miao-art.py` 描摹、`scripts/gen-miao.py` 生成三端），参数在 `shared/rig.json` 的 `miao` 段；[动作表](screenshots/miao-self-drawn-poses.png) · [参考对比](screenshots/miao-reference-vs-native.png) · [四格实图](skins/miao.png) |
 | **P1** | 🟢 已修复（2026-12-17） | **合并上游后重新出现更新提醒**。移除应用更新器，保留菜单内的本地日志。 | macOS / Windows / Linux | 见第一节第 5 条及 `scripts/check-no-updater.py`。 |
 | **P1** | 🟢 已合并（2026-12-14，本机已覆盖安装） | **从原版工程（`upstream/chanke17`）拉取 v1.8.0 → v1.8.2 最新代码并解决冲突**：合入插件市场（`.kuroplugin` v1）、统一资产拖放路由、Windows/Linux 圆角键盘与三端可选描边色、SHA-256SUMS 更新回退通道、Linux udev 权限规则与 X11/AT-SPI 加固等 33 个上游提交；逐处解决 11 个冲突，**严格保留本地自定义皮肤与红线**：耿鬼 / 谜拟丘 / 哆啦 A 梦 / 皮卡丘 / 月亮伊布造型、谜拟丘直臂打字与握鼠标、原位跟手拖拽的 scruff 跟手逻辑（Windows `main.cpp` 保留本地拖拽块，不回退到上游 helper）、哆啦 A 梦 `faceYawSqueeze` 与共享 `rig.json` 参数、`whiteOutline`。上游更新器在自动合并中丢失的状态属性（`availableUpdate*` / `isUpdating` / `suppressAutoUpdatePrompt`）、`CryptoKit/Security` 导入、`newestDownloadedCopy` / `switchToDownloadedCopy` / `testHourlyToast` 已补齐，并移除重复的 `isVersion`。 | macOS / Windows / Linux | 全部必测通过：check-rig / check-skins / check-eye-closure / parse_test / update_verify_test / music-players / `./build.sh`（Universal 双架构 + 签名）。 |
 | **P2** | 🟢 已修复并覆盖安装 | **哆啦 A 梦转头显得扁、脸部中间平**：按官方设定图与多视角侧脸参考，头壳轮廓为正圆不压窄，白脸应随转头收拢、露出蓝色头壳。新增共享 `faceYawSqueeze: 0.4`（极限保留约 60% 宽度）。2026-12-09 修正深度计算顺序：深度改用**未收窄**的球面坐标（中央保持最深），收窄只作用于横向位置，`faceDepth` 调为 30，使中央与边缘的位移差不再被收窄抹平、五官视差明显增强。**不使用阴影 / 明暗渐变**；2026-12-09 进一步去除白脸原有的淡蓝边缘渐变（径向渐变外缘改为纯白），脸部为均匀纯白。正面帧造型不变。蓝壳（位图）随转头做轻微横向收窄（极限 12%，`yaw=0` 时为 1），增加球体转动感。 | macOS / Windows（Linux 尚无该角色） | 参数单源 `shared/rig.json` 并生成三端；转头预览 `docs/screenshots/doraemon-turn-squeeze.png`；深度修复对比 `docs/screenshots/doraemon-turn-bulge-fix.png`；蓝壳收窄对比 `docs/screenshots/doraemon-shell-narrow.png`；纯白对比 `docs/screenshots/doraemon-face-pure-white.png`；参考图见 `docs/screenshots/doraemon-ref-*.png`。 |
@@ -143,6 +151,59 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### 迪莫视线跟随（2026-12-17，未发布）
+
+- 补全瞳孔后方的棕色虹膜，瞳孔和高光在眼眶内移动，眨眼时仍由眼睑裁剪。见[左视、正视、右视、上视和下视对比](screenshots/dimo-gaze.png)。
+- 三端共用水平 3.8、向上 2.2、向下 4.0 的位移参数，高光跟随瞳孔位移的 85%。将迪莫加入仅打字、键鼠同时操作和停打后恢复跟随光标的视线测试。
+- 基于当前 1.8.2 生成 Windows x64 和 macOS 通用本地安装包。已核对 Windows 解包文件与 macOS 两个架构中的内置皮肤，尚未在 Windows 真机试装。
+
+### 内置皮肤更名为迪莫（2026-12-17，未发布）
+
+- 「喵喵」更名为「迪莫」，英文和俄文显示为 Dimo 和 Димо。保留内置 ID、枚举顺序及美术文件名，macOS 兼容旧名称偏好。角色造型和动作不变。
+- 新旧名称读取、内置 ID、项目必测与 macOS 通用版构建通过。已备份、安装并重启，签名与二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 迪莫前爪与尾根接缝（2026-12-17，未发布）
+
+- 上臂和前爪分别描摹时，腕部两侧的路径之间差了一个源像素。沿腕部原有截面向两侧延续底色、阴影和高光，覆盖爪子顶边的抗锯齿细线。保留手臂宽度、爪尖分趾线与握点。
+- 沿左后腿上方弧线分离尾根，让后腿和高光完整留在躯干层，尾根向后腿背面延伸，摆尾时不再出现横向白缝。只调整共享美术源并生成 Swift 和 C++ 路径，未修改三端动作参数。
+- 新增前爪腕部颜色采样，覆盖待机、键鼠同用、拎起、半程与极限伸展。另检查单独的躯干轮廓能否覆盖尾根下方的后腿。[原生动作预览](skins/miao.png)。
+- 接缝、135 组迪莫姿势、坐标、皮肤、闭眼、格式、更新入口和 macOS 通用版构建检查通过。本机已备份、安装并重启，签名与二进制一致性校验通过。独立工坊仓库缺失，跳过同步检查。Windows / Linux 未实机运行。
+
+### 迪莫眨眼时眼底闪白（2026-12-17，未发布）
+
+- 原描摹把睁眼墨线同时写入静态面部和活动眼睛。眼睛收窄时，固定下眼框把白色脸毛圈在眼睛底部，完全闭眼时也留下睁眼残影。共享美术源现在只在静态脸部铺设连续的白色底毛，清除眼框和抗锯齿边缘。生成路径只改变 `headWhite` 和 `headInk`，保留原有视线、高光、眨眼节奏与闭眼曲线。
+- 在原有虹膜检查之外，新增半眨眼及隐私闭眼时两侧下眼缘的像素检查。[五阶段眨眼预览](screenshots/miao-blink.png)。半眨眼和完全闭眼每帧的残留眼框采样点均由 21 降至 0。
+- 皮肤、坐标、闭眼、格式、更新入口检查和 macOS 通用版构建通过。本机已备份、安装并重启，签名与二进制一致性校验通过。独立工坊仓库缺失，跳过同步检查。Windows / Linux 未实机运行。
+
+### 迪莫下巴与胸毛衔接（2026-12-17，未发布）
+
+- 原头部切线穿过脸颊，把两段脸侧轮廓留在躯干上。改为沿参考图的下颌弧线分层，脸颊、下巴阴影与两侧收细的暖色短线跟随头部转动。胸毛上缘向后延伸成圆弧，遮住原先的矩形颈部。保留耳根、前肢和腹部动作。三端共用 68 条路径。查看[无贴纸描边转头预览](screenshots/miao-neck-turn.png)和[动作图](screenshots/miao-self-drawn-poses.png)。
+- 新增 27 组偏转、俯仰与歪头组合，检查脸侧残片、下巴命中和头颈连续性。原生像素检查覆盖四种左右转头与抬头、低头组合。
+- 头颈检查、135 组迪莫跨端姿势、坐标、皮肤、闭眼、格式、更新入口和 macOS 通用版构建通过。已备份旧版、覆盖安装并重启，签名和二进制一致性校验通过。独立工坊仓库缺失，跳过工坊同步检查。Windows / Linux 未实机运行。
+
+### 迪莫折耳时的耳根衔接（2026-12-17，未发布）
+
+- 旧版按正面静止图切分耳朵，折耳时耳根离开头部切口，右耳上沿还残留在头顶。现在把耳根延伸到头部后方，补全头顶弧面，将耳缘线条归入随耳转动的图层。耳朵保留原有转轴与折叠幅度，头部命中区和白边沿用修正后的轮廓。前肢与躯干美术不变。
+- 移除原有两块耳根补丁，三端共享 67 条路径。新增 21 个折耳阶段与三种摆动状态下的耳根命中检查，以及竖耳、半折、完全折耳时关闭白边的像素检查。查看[耳根特写](screenshots/miao-ear-fold.png)与[原生动作图](screenshots/miao-self-drawn-poses.png)。
+- 耳根检查、135 组迪莫 Swift/C++ 姿势、坐标、皮肤、闭眼、格式、更新入口及 macOS 通用版构建通过。已备份并覆盖安装，重启后签名与二进制一致性校验通过。独立工坊仓库缺失，跳过工坊同步检查。Windows / Linux 未实机运行。
+
+### 迪莫伸展前肢时的躯干缺口（2026-12-17，未发布）
+
+- 从参考图分离前肢时，上臂留下的缺口与肩部外缘相连，轮廓填洞无法封闭。现在先在躯干层补全两侧上臂遮住的区域，沿用腹部中央的蓝色阴影，清除前臂残留墨线。腕线以下保留原腹部曲线和后爪。三端共享美术源只改变躯干的四条路径，前肢与关节变换不变。
+- 新增无贴纸描边的腹部不透明度检查，覆盖键鼠伸爪、半程和极限伸展。已查看[原生动作图](screenshots/miao-self-drawn-poses.png)与键鼠四格图。135 组迪莫 Swift/C++ 姿势、坐标、皮肤、闭眼、格式和更新入口检查通过。描摹检查分别使用 OpenCV 4.10（月亮伊布）和 5.1（迪莫）。macOS 通用版已备份旧版后覆盖安装并重启，签名与二进制一致性校验通过。Windows / Linux 未实机运行。
+
+### 新增内置自绘角色「迪莫」（2026-12-17，未发布）
+
+- 用户提供一张坐姿正面蓝色小猫图片（白底 JPG），按月亮伊布模式实现为内置自绘角色 `builtin:miao`：角色名三语「迪莫 / Dimo / Димо」，菜单、设置下拉框、托盘与右键皮肤菜单均已接入，并归入角色皮肤（不参与普通皮肤换肤/手柄/脚部彩蛋逻辑）。
+- 参考图抠图为 `assets/references/miao-sitting-front.png`（1024×1024 RGBA，alpha 二值），映射到 200×210 美术空间（`S=204/833`、`CX=525`、`TOP=112`）。`scripts/build-miao-art.py` 用 OpenCV 调色板分类 + 几何分区描摹出 69 条路径（尾 6、躯干/胸毛 7、双耳各 6 + 耳根补丁 2、头 14、双眼 9 + 闭眼线 1、左右前肢上下段各 4、左右后爪并入躯干），写入 `shared/miao-art.json`（8590 条命令，约 158 KiB）；`--preview` 与参考图平均差 2.79/255、>40 像素差 1.30%。
+- 腕线以下前爪、后爪与躯干底部在参考图中连成一片：改为按种子点取前爪填充连通域再向墨线外扩 1.5 单位且不越过相邻填充区，保证左右前肢下段只含各自前爪、后爪与躯干保持刚性。四爪全程外露，后爪恒用躯干变换。
+- 伸爪帧躯干底部修正（用户反馈「暴露的躯干底部形状需要修改，后肢不动，前肢应随动作移动而非固定显示」）：原躯干底部桥接使用了含前爪的 `body_full`，把前爪像素并入躯干剪影，导致前肢伸出时前爪仍固定在中央、底部呈平板加缺口并带参考图手臂墨线。现改为仅在左右前爪掩膜范围内按 `BELLY_BOTTOM` 曲线补全躯干底部（中央贴合参考图拱线 197.5、两侧平滑下探到 203.6 并汇入后爪，待机前爪间缝隙不变），被前爪遮挡区域与原上臂走廊统一绘制干净底色、1.6 单位底部描边带与 4.5 单位下缘阴影，不再带入参考图手臂线条；后爪保持在原位，前爪只随前肢移动。
+- `scripts/gen-miao.py` 生成 `Sources/MiaoArt.swift` 与 `shared/MiaoArt.hpp`（路径、颜色、左右肩部轮廓）；`shared/rig.json` 新增 `miao` 段并由 `scripts/gen-rig.py` 同步到 `shared/Rig.hpp`、`Sources/CatPhysics.swift`、`homepage/pet/renderer.js`、`homepage/pet/spec.js`（scale 1.08、outlineWidth 2.5、seatOffsetY 20、canvasGripY 140、头/眼/耳/尾枢轴、左右臂根/腕/爪、armMinStretch 0.85、armMaxStretch 3.6、armShoulderZone 14、armBendLimit 8、armShoulderBlend 4、reachDistance 9、keyboardGripU 0.67 等）。
+- `shared/MiaoScene.hpp`（命名空间 `kuroumiao`）与 `Sources/MiaoRenderer.swift` 同构实现：`State::from(physics)` 读取共用键鼠视线/闭眼/睡眠/折耳/拎起状态；前臂为上段轴向分片等宽拉伸 + 下段爪部刚性的闭式解，静止时与描摹逐像素一致；`scene(pose, rimColor)` 输出 `whiteBack` 9 层、`whiteOnKeys` 4 层、睁眼 back 51 层 / 闭眼 42 层、front 16 层；贴纸白边先变换轮廓再恒等描边（宽度 `2*outlineWidth`），遵循 `whiteOutline` 与 `outlineColor`；眨眼按闭眼程度压缩眼裂并裁剪虹膜/瞳孔/高光，完全闭眼使用闭眼线，高光按 `glintTravelGain` 跟随视线。
+- 三端接入：macOS `CatPhysics.swift`（枚举、名称、内置皮肤、`SkinSpec`）、`CatRenderer.swift`（握点、命中、拖拽手、指针/键盘变换、绘制分支、道具前景）、`AppDelegate.swift` / `OverlayWindow.swift` 眼睛配色；Windows `CatPhysics.hpp`（`Miao=11`、彩蛋排除）、`CatRenderer.hpp`（内置皮肤、`drawMiaoScene`、命中、握点、绘制分支）、`MiaoPainter.hpp`、`main.cpp`（名称、下拉框、菜单命令 `CMD_COAT_MIAO`、手臂伸展重绘判定）；Linux `CatPhysics.hpp`（`Miao=7`、彩蛋排除）、`CatRenderer.hpp`、`MiaoPainter.hpp`、`main.cpp`（名称、下拉框、菜单、脏检查）；共享 `shared/SkinSpec.hpp` 的 `isCharacterSkin()` 加入 `builtin:miao`。
+- 测试与预览：新增 `tests/skins/miao_scene_test.cpp`（135 组姿势 TSV、层数、白边层与描边宽度、命中区、画布边界）；`tests/skins/main.swift` 新增迪莫渲染段（九状态帧、黄色耳尖/额纹像素、隐私闭眼时虹膜为 0、高光随视线偏移、白边新增 8540 像素与自定义描边色 +8782 琥珀像素、Swift/C++ 135 组变换与命中/握点比对）；`scripts/check-skins.sh` 接入迪莫生成与测试，`scripts/check-rig.sh` / `check-eye-closure.sh` / `check-gengar.sh` / `build.sh` 加入 Miao 源文件；生成 `docs/screenshots/miao-self-drawn-poses.png`、`miao-reference-vs-native.png`、`docs/skins/miao.png`，`docs/skins/lineup.png` 扩为六人，README 三语同步。
+- 校验：`check-rig.sh`（1056 组 × C++/JS/Swift）、`check-eye-closure.sh`、`check-gengar.sh`、`check-no-updater.py`、`gen-rig.py --check`、`parse_test`、`update_verify_test`、`music_players_test`、`./build.sh`（Universal 双架构 + 签名）全部通过；`check-skins.sh` 的迪莫相关步骤全部 PASS（本机 OpenCV 5.1.0 对既有月亮伊布描摹有两处 1 条命令差异导致脚本第一步 `build-umbreon-art.py --check` 报陈旧，属既有环境差异，未改动 `shared/umbreon-art.json`）。Windows / Linux 未实机运行。**视觉验收仍需用户确认，不提前宣称达标。**
 
 ### 定制版恢复手动安装（2026-12-17，未发布）
 

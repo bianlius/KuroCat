@@ -42,6 +42,8 @@ def load(rig):
                for key, value in rig['mimikyu'].items()]
     consts += [('umbreon' + key[0].upper() + key[1:], value)
                for key, value in rig['umbreon'].items() if key != '_doc']
+    consts += [('miao' + key[0].upper() + key[1:], value)
+               for key, value in rig['miao'].items() if key != '_doc']
     character_drag = rig['characterDrag']
     desktop = [
         (part + key[0].upper() + key[1:], value)

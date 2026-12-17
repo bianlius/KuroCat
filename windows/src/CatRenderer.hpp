@@ -26,6 +26,7 @@
 #include "../../shared/BeagleAtlas.hpp"
 #include "GengarPainter.hpp"
 #include "UmbreonPainter.hpp"
+#include "MiaoPainter.hpp"
 #include "../../shared/MimikyuScene.hpp"
 #include "../../shared/AssetDrop.hpp"
 
@@ -122,6 +123,9 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         SkinSpec& umbreon = v[static_cast<size_t>(CatCoatTheme::Umbreon)];
         umbreon = v[0]; umbreon.id = "builtin:umbreon"; umbreon.name = "月亮伊布";
         umbreon.palette.body = SkinColor::hex(0x49565C);
+        SkinSpec& miao = v[static_cast<size_t>(CatCoatTheme::Miao)];
+        miao = v[0]; miao.id = "builtin:miao"; miao.name = "迪莫";
+        miao.palette.body = SkinColor::hex(0x5896F4);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
@@ -245,6 +249,43 @@ public:
         if (rim) UmbreonPainter::draw(g,scene.whiteOnKeys);
         g.Restore(keysState);
         UmbreonPainter::draw(g,scene.front);
+    }
+
+    static void drawMiaoScene(Gdiplus::Graphics& g, const CatPhysics& physics,
+                              const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        using namespace Gdiplus;
+        const kuroumiao::Pose pose(kuroumiao::State::from(physics));
+        const auto scene = kuroumiao::scene(pose, kuro_outline::rgb24OrDefault(settings.outlineColor));
+        const bool rim = settings.whiteOutline;
+        const bool carrying = pose.state.lift > 0;
+        const auto pointer = [&] {
+            const auto state = g.Save();
+            const Pt offset = physics.mouseOffset.point();
+            const Pt desk = physics.isTabletActive ? CatPhysics::tabletQuadPoint(0.62f,0.12f)
+                : Pt{CatPhysics::MouseBaseCenter.x+offset.x,CatPhysics::MouseBaseCenter.y+offset.y-10};
+            const auto matrix = MiaoPainter::matrix(pose.pointerTransform({desk.x,desk.y}));
+            g.MultiplyTransform(&matrix);
+            if (physics.isTabletActive) {
+                drawTablet(g,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(g,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(g,physics,kbSkin);
+            g.Restore(state);
+        };
+        if (!carrying) pointer();
+        const Pt grip = KeyboardLayout::screenQuadPoint(kurorig::MiaoKeyboardGripU,kurorig::KeyboardGripV);
+        const auto matrix = MiaoPainter::matrix(pose.keyboardTransform({grip.x,grip.y}));
+        GraphicsPath deck;
+        const auto keyboardState = g.Save();g.MultiplyTransform(&matrix);
+        drawKeyboard(g,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal,&deck);
+        g.Restore(keyboardState);deck.Transform(&matrix);
+        const auto backState = g.Save();g.SetClip(&deck,CombineModeExclude);
+        if (rim) MiaoPainter::draw(g,scene.whiteBack);
+        MiaoPainter::draw(g,scene.back);g.Restore(backState);
+        if (carrying) pointer();
+        const auto keysState=g.Save();g.SetClip(&deck,CombineModeIntersect);
+        if (rim) MiaoPainter::draw(g,scene.whiteOnKeys);
+        g.Restore(keysState);
+        MiaoPainter::draw(g,scene.front);
     }
 
     struct GdiplusCachePool {
@@ -459,6 +500,11 @@ public:
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
             return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
         }
+        if (skin.builtIn && skin.id == "builtin:miao") {
+            const int zone = kuroumiao::hitZone({p.x,p.y}, kuroumiao::Pose(kuroumiao::State::from(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
+            return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
+        }
         if (skin.builtIn && skin.id == "builtin:gengar") {
             const int zone = kurogengar::hitZone({p.x,p.y}, kurogengar::Pose(kurogengar::State::from(physics)));
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
@@ -602,6 +648,8 @@ public:
             pt = {kurorig::SeatX, kurorig::MimikyuCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:umbreon") {
             pt = {kurorig::SeatX, kurorig::UmbreonCanvasGripY};
+        } else if (skin.builtIn && skin.id == "builtin:miao") {
+            pt = {kurorig::SeatX, kurorig::MiaoCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:gengar") {
             pt = {kurorig::SeatX, kurorig::GengarCanvasGripY};
         } else if (skin.renderStyle != SkinRenderStyle::Beagle) {
@@ -717,6 +765,13 @@ public:
         }
         if (skin.builtIn && skin.id == "builtin:umbreon") {
             drawUmbreonScene(g, physics, settings, kbSkin);
+            drawSceneEffects(g, physics, settings);
+            g.Restore(flipState);
+            if (settings.isEditMode) drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+            return;
+        }
+        if (skin.builtIn && skin.id == "builtin:miao") {
+            drawMiaoScene(g, physics, settings, kbSkin);
             drawSceneEffects(g, physics, settings);
             g.Restore(flipState);
             if (settings.isEditMode) drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
