@@ -23,7 +23,6 @@ using std::max;
 #include <ole2.h>
 #include <gdiplus.h>
 #include <wtsapi32.h>
-#include <winhttp.h>
 #include <mmdeviceapi.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
@@ -63,7 +62,6 @@ __CRT_UUID_DECL(IAudioMeterInformation, 0xc02216f6, 0x8c67, 0x4b5b,
 #include "KeySoundPlayer.hpp"
 #include "PasswordFocus.hpp"
 #include "../../shared/MusicPlayers.hpp"
-#include "../../shared/UpdateVerify.hpp"
 #include "../../shared/PluginRuntime.hpp"
 #include "../../shared/AssetDrop.hpp"
 #include "PluginOverlay.hpp"
@@ -105,22 +103,11 @@ constexpr const wchar_t* VERSION_PROP = L"KuroCatVersion"; // set on the tray ow
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"KuroCatTrayOwnerClass";
 constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatOverlayWindowClass";
 constexpr double FRAME_INTERVAL = 1.0 / 60.0;
-// Release page shown when an update cannot be installed automatically. The in-app updater only
-// installs an exe whose SHA-256 matches the digest GitHub publishes for the release asset
-// (see shared/UpdateVerify.hpp); the kurocat.cc mirror is just a faster place to fetch the same bytes.
-constexpr const wchar_t* UPDATE_PAGE_URL = L"https://github.com/chanke17/KuroCat/releases/latest";
-constexpr const wchar_t* UPDATE_MIRROR_PAGE_URL = L"https://kurocat.cc/download/";
-constexpr const char* UPDATE_ASSET_NAME = "KuroCat-Windows-x64.exe";
-constexpr size_t UPDATE_MAX_SHA256SUMS_BYTES = 64u * 1024u;
-constexpr size_t UPDATE_MAX_DOWNLOAD_BYTES = 256u * 1024u * 1024u;
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT WM_WAKE_EXISTING = WM_APP + 2;
 constexpr UINT WM_REQUEST_QUIT = WM_APP + 5; // posted by a newer / elevated instance that is taking over
 constexpr UINT WM_RECOVER_DRAG_CAPTURE = WM_APP + 6; // deferred capture recovery during cross-monitor drag
-constexpr UINT WM_UPDATE_CHECK_DONE = WM_APP + 7;
-constexpr UINT WM_UPDATE_DOWNLOAD_DONE = WM_APP + 8;
 constexpr UINT_PTR TIMER_RENDER = 1;
-constexpr UINT_PTR TIMER_CHANGELOG = 2;
 constexpr int HOTKEY_CLICKTHROUGH_ID = 101;
 UINT g_msgTaskbarCreated = 0;
 
@@ -167,34 +154,6 @@ enum MenuCmd : UINT {
 constexpr const wchar_t* DRESSING_ROOM_CLASS = L"KuroCatDressingRoomClass";
 constexpr const wchar_t* SETTINGS_WINDOW_CLASS = L"KuroCatSettingsWindowClass";
 constexpr int IDC_DRESSING_CHOOSE = 11;
-
-struct UpdateCheckResult {
-    bool ok = false;
-    bool manual = false;
-    bool hasUpdate = false;
-    std::wstring latestTag;
-    std::wstring releaseUrl;
-    std::wstring notesZh;
-    std::wstring notesEn;
-    std::wstring notes;
-    std::string sha256;     // GitHub-published SHA-256 of UPDATE_ASSET_NAME; empty = notify only
-    std::string githubPath; // path on github.com
-    std::string mirrorPath; // path on the kurocat.cc mirror
-};
-
-struct UpdateDownloadResult {
-    bool ok = false;
-    std::wstring newExePath;
-    std::wstring targetExePath;
-};
-
-enum class UpdateDialogKind {
-    None,
-    UpdateAvailable,
-    UpToDate,
-    CheckFailed,
-    DownloadFailed
-};
 
 struct RenderedPoseSnapshot {
     int w = 0, h = 0;
@@ -267,7 +226,6 @@ struct AppState {
     std::unique_ptr<PikachuRenderer> pikachu;
     HWND hwnd = nullptr;
     bool isRecreatingHwnd = false;
-    bool changelogPending = false;
     HWND menuOwnerHwnd = nullptr; // Non-NOACTIVATE helper window so TrackPopupMenu from tray NEVER fails!
     HICON trayIcon = nullptr;
     NOTIFYICONDATAW nid = {};
@@ -305,13 +263,6 @@ struct AppState {
     HBRUSH settingsBgBrush = nullptr;
     bool settingsDark = false;
     bool settingsUpdating = false;
-    std::wstring availableUpdateVersion;
-    std::wstring availableUpdateUrl;
-    std::string availableUpdateSha256;
-    std::string availableUpdateGithubPath;
-    std::string availableUpdateMirrorPath;
-    bool isUpdating = false;
-    bool isManualUpdateCheck = false;
     int settingsTab = 0;            // 0 = Appearance, 1 = Interaction, 2 = System
     float settingsScale = 1.0f;
     std::vector<HWND> settingsTabCtrls[3];
@@ -592,198 +543,6 @@ int versionToNumber(const std::wstring& v) {
     return parts[0] * 10000 + parts[1] * 100 + parts[2];
 }
 
-std::wstring currentExePath() {
-    wchar_t buf[MAX_PATH * 2] = {};
-    DWORD len = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0]) - 1));
-    return std::wstring(buf, len);
-}
-
-std::string extractVersionFromHtml(const std::string& html) {
-    auto isWs = [](char c) {
-        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-    };
-    auto parseVerAt = [&](size_t pos) -> std::string {
-        while (pos < html.size() && isWs(html[pos])) ++pos;
-        if (pos >= html.size()) return "";
-        size_t i = pos;
-        if (html[i] == 'v' || html[i] == 'V') ++i;
-        std::string ver = "v";
-        while (i < html.size()) {
-            char c = html[i];
-            if ((c >= '0' && c <= '9') || c == '.') {
-                ver.push_back(c);
-            } else {
-                break;
-            }
-            ++i;
-        }
-        return kuro_update::isSafeVersionTag(ver) ? ver : "";
-    };
-
-    const std::string tagAttr = "data-manifest-tag";
-    for (size_t pos = html.find(tagAttr); pos != std::string::npos; pos = html.find(tagAttr, pos + tagAttr.size())) {
-        size_t gt = html.find('>', pos + tagAttr.size());
-        if (gt != std::string::npos && gt - pos < 128) {
-            std::string v = parseVerAt(gt + 1);
-            if (!v.empty()) return v;
-        }
-    }
-
-    const std::string swKey = "\"softwareVersion\"";
-    for (size_t pos = html.find(swKey); pos != std::string::npos; pos = html.find(swKey, pos + swKey.size())) {
-        size_t i = pos + swKey.size();
-        while (i < html.size() && isWs(html[i])) ++i;
-        if (i < html.size() && html[i] == ':') {
-            ++i;
-            while (i < html.size() && isWs(html[i])) ++i;
-            if (i < html.size() && html[i] == '"') {
-                std::string v = parseVerAt(i + 1);
-                if (!v.empty()) return v;
-            }
-        }
-    }
-
-    const char* marker = "\xE5\xB7\xB2\xE5\x8F\x91\xE5\xB8\x83"; // "已发布" in UTF-8
-    size_t mPos = html.find(marker);
-    if (mPos != std::string::npos) {
-        size_t searchStart = (mPos > 32) ? (mPos - 32) : 0;
-        for (size_t i = mPos; i > searchStart; --i) {
-            if (html[i - 1] == 'v' || html[i - 1] == 'V') {
-                std::string v = parseVerAt(i - 1);
-                if (!v.empty()) return v;
-            }
-        }
-    }
-
-    const char* verPrefix = "\xE7\x89\x88\xE6\x9C\xAC "; // "版本 " in UTF-8
-    size_t vPos = html.find(verPrefix);
-    if (vPos != std::string::npos) {
-        std::string v = parseVerAt(vPos + 7);
-        if (!v.empty()) return v;
-    }
-    return "";
-}
-
-static bool isSemVerNewer(const std::string& lhs, const std::string& rhs) {
-    auto parse = [](const std::string& v) {
-        std::vector<int> parts;
-        size_t i = 0;
-        while (i < v.size() && (v[i] == 'v' || v[i] == 'V' || v[i] == ' ')) ++i;
-        int cur = 0; bool inNum = false;
-        for (; i < v.size(); ++i) {
-            if (v[i] >= '0' && v[i] <= '9') { cur = cur * 10 + (v[i] - '0'); inNum = true; }
-            else if (v[i] == '.') { parts.push_back(inNum ? cur : 0); cur = 0; inNum = false; }
-            else break;
-        }
-        if (inNum) parts.push_back(cur);
-        return parts;
-    };
-    auto a = parse(lhs), b = parse(rhs);
-    const size_t n = std::max(a.size(), b.size());
-    for (size_t i = 0; i < n; ++i) {
-        const int va = i < a.size() ? a[i] : 0;
-        const int vb = i < b.size() ? b[i] : 0;
-        if (va != vb) return va > vb;
-    }
-    return false;
-}
-
-static bool isSemVerNewer(const std::wstring& lhs, const wchar_t* rhs) {
-    return isSemVerNewer(wideToUtf8(lhs), wideToUtf8(std::wstring(rhs)));
-}
-
-static std::string extractFirstJsonStringField(const std::string& body, std::initializer_list<const char*> keys) {
-    kuro_update::JsonValue root;
-    if (!kuro_update::JsonParser(body).parse(root) || root.kind != kuro_update::JsonValue::Kind::JObject) return "";
-    for (const char* key : keys) {
-        const std::string value = root.getString(key);
-        if (!value.empty()) return value;
-    }
-    return "";
-}
-
-/// GET over HTTPS on an existing connection. Returns "" on any non-2xx status or when the body
-/// exceeds maxBytes. WinHTTP follows HTTPS->HTTPS redirects by default (GitHub release downloads
-/// redirect to release-assets.githubusercontent.com) and refuses HTTPS->HTTP.
-std::string fetchHttpsPath(HINTERNET hConnect, const std::wstring& path, bool acceptGitHubJson = false,
-                           size_t maxBytes = UPDATE_MAX_DOWNLOAD_BYTES) {
-    std::string body;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (hRequest) {
-        const wchar_t* headers = acceptGitHubJson ? L"Accept: application/vnd.github+json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
-        DWORD headersLen = acceptGitHubJson ? (DWORD)-1L : 0;
-        if (WinHttpSendRequest(hRequest, headers, headersLen, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD statusCode = 0, statusSize = sizeof(statusCode);
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
-            if (statusCode >= 200 && statusCode < 300) {
-                DWORD avail = 0;
-                while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-                    std::vector<char> buf(avail);
-                    DWORD readBytes = 0;
-                    if (WinHttpReadData(hRequest, buf.data(), avail, &readBytes) && readBytes > 0) {
-                        if (body.size() + readBytes > maxBytes) { body.clear(); break; }
-                        body.append(buf.data(), readBytes);
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-        WinHttpCloseHandle(hRequest);
-    }
-    return body;
-}
-
-/// Issues a non-redirecting HTTPS GET and returns the raw Location header for HTTP 301/302.
-/// Uses a compact 5s timeout so offline/blocked users do not wait through double long timeouts.
-std::string fetchHttpsRedirectLocation(HINTERNET hConnect, const std::wstring& path) {
-    std::string location;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (hRequest) {
-        WinHttpSetTimeouts(hRequest, 5000, 5000, 5000, 5000);
-        DWORD disableFlag = WINHTTP_DISABLE_REDIRECTS;
-        if (WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disableFlag, sizeof(disableFlag)) &&
-            WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD statusCode = 0, statusSize = sizeof(statusCode);
-            if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                    WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX) &&
-                (statusCode == 301 || statusCode == 302)) {
-                DWORD locBytes = 0;
-                WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                                    WINHTTP_NO_OUTPUT_BUFFER, &locBytes, WINHTTP_NO_HEADER_INDEX);
-                if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && locBytes >= sizeof(wchar_t) && locBytes <= 4096) {
-                    std::wstring locW(locBytes / sizeof(wchar_t), L'\0');
-                    if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
-                                            &locW[0], &locBytes, WINHTTP_NO_HEADER_INDEX)) {
-                        size_t wlen = locBytes / sizeof(wchar_t);
-                        if (wlen < locW.size()) locW.resize(wlen);
-                        while (!locW.empty() && locW.back() == L'\0') locW.pop_back();
-                        location = wideToUtf8(locW);
-                    }
-                }
-            }
-        }
-        WinHttpCloseHandle(hRequest);
-    }
-    return location;
-}
-
-HINTERNET openWinHttpSession(const std::wstring& ua) {
-    // Windows 8.1+ supports AUTOMATIC_PROXY; Windows 7 requires DEFAULT_PROXY.
-    HINTERNET hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
-        hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    }
-    if (hSession) {
-        // Enable TLS 1.2 explicitly for Windows 7 SP1 (KB3140245) compatibility
-        DWORD protos = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1;
-        WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof(protos));
-    }
-    return hSession;
-}
-
 void enableBestDpiAwareness() {
     // 1. Windows 10 1703+: Per-Monitor V2 DPI Awareness (dynamically loaded so Win7/8 won't fail to launch)
     if (HMODULE hUser32 = GetModuleHandleW(L"user32.dll")) {
@@ -806,250 +565,6 @@ void enableBestDpiAwareness() {
         using SetSysDpiFn = BOOL(WINAPI*)();
         auto fn = reinterpret_cast<SetSysDpiFn>(GetProcAddress(hUser32, "SetProcessDPIAware"));
         if (fn) fn();
-    }
-}
-
-struct UpdateCheckThreadParams {
-    HWND notifyHwnd;
-    bool manual;
-    int delayMs;
-};
-
-DWORD WINAPI updateCheckThreadProc(LPVOID param) {
-    auto* p = static_cast<UpdateCheckThreadParams*>(param);
-    HWND notifyHwnd = p->notifyHwnd;
-    bool manual = p->manual;
-    int delayMs = p->delayMs;
-    delete p;
-
-    if (delayMs > 0) Sleep((DWORD)delayMs);
-    auto* res = new UpdateCheckResult();
-    res->manual = manual;
-
-    std::wstring ua = std::wstring(L"KuroCat/") + APP_VERSION;
-    HINTERNET hSession = openWinHttpSession(ua);
-    if (hSession) {
-        WinHttpSetTimeouts(hSession, 8000, 8000, 8000, 8000);
-        // Release notes are display-only text from the mirror's download-manifest.json (they never decide what
-        // gets installed), so they are shown whichever source supplied the version below.
-        std::string mirrorBody;
-        HINTERNET hMirror = WinHttpConnect(hSession, utf8ToWide(kuro_update::MIRROR_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        if (hMirror) {
-            mirrorBody = fetchHttpsPath(hMirror, utf8ToWide(kuro_update::MIRROR_MANIFEST_PATH));
-            res->notesZh = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog_zh", "notes_zh" }));
-            res->notesEn = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog_en", "notes_en" }));
-            res->notes = utf8ToWide(extractFirstJsonStringField(mirrorBody, { "changelog", "notes", "release_notes", "body" }));
-        }
-        // 1) GitHub Releases API: version + the SHA-256 digest GitHub computed for our asset.
-        kuro_update::ReleaseAsset rel;
-        if (HINTERNET hConnect = WinHttpConnect(hSession, utf8ToWide(kuro_update::GITHUB_API_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
-            std::string body = fetchHttpsPath(hConnect, utf8ToWide(kuro_update::GITHUB_API_LATEST_PATH), true);
-            rel = kuro_update::parseGitHubRelease(body, UPDATE_ASSET_NAME);
-            WinHttpCloseHandle(hConnect);
-        }
-        // 1b) Rate-limit-proof authoritative fallback when api.github.com fails (403/429/5xx) or
-        //     lacks a verifiable digest: resolve latest tag via github.com 302 Location, then
-        //     verify via the official SHA256SUMS.txt uploaded to the GitHub Release.
-        std::string webTag;
-        if (!rel.verifiable) {
-            if (HINTERNET hGitHub = WinHttpConnect(hSession, utf8ToWide(kuro_update::GITHUB_HOST).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
-                std::string loc = fetchHttpsRedirectLocation(hGitHub, utf8ToWide(kuro_update::GITHUB_RELEASES_LATEST_PATH));
-                webTag = kuro_update::parseReleaseTagFromLocation(loc);
-                if (!webTag.empty()) {
-                    std::string sumsPath = std::string("/") + kuro_update::GITHUB_OWNER_REPO +
-                        "/releases/download/" + webTag + "/" + kuro_update::SHA256SUMS_FILENAME;
-                    std::string sumsBody = fetchHttpsPath(hGitHub, utf8ToWide(sumsPath), false, UPDATE_MAX_SHA256SUMS_BYTES);
-                    kuro_update::ReleaseAsset webRel = kuro_update::buildReleaseAssetFromSha256Sums(webTag, sumsBody, UPDATE_ASSET_NAME);
-                    if (webRel.verifiable) {
-                        rel = webRel;
-                    }
-                }
-                WinHttpCloseHandle(hGitHub);
-            }
-        }
-        if (rel.ok) {
-            res->ok = true;
-            res->latestTag = utf8ToWide(rel.tag);
-            res->releaseUrl = utf8ToWide(rel.pageUrl);
-            // Notes in the mirror's download-manifest.json may describe a different release than GitHub's latest.
-            if (kuro_update::extractMirrorTag(mirrorBody) != rel.tag) {
-                res->notesZh.clear();
-                res->notesEn.clear();
-                res->notes.clear();
-            }
-            res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-            if (rel.verifiable) {
-                res->sha256 = rel.sha256;
-                res->githubPath = rel.githubPath;
-                res->mirrorPath = rel.mirrorPath;
-            }
-        }
-        // 2) GitHub API & SHA256SUMS.txt unavailable: the mirror may still tell us a newer
-        //    version exists, but without an official GitHub digest we only offer the download page.
-        if (!res->ok && hMirror) {
-            std::string tag = kuro_update::extractMirrorTag(mirrorBody);
-            if (tag.empty()) {
-                tag = extractVersionFromHtml(fetchHttpsPath(hMirror, L"/download/"));
-                res->notesZh.clear();
-                res->notesEn.clear();
-                res->notes.clear();
-            }
-            if (kuro_update::isSafeVersionTag(tag)) {
-                res->ok = true;
-                res->latestTag = utf8ToWide(tag);
-                res->releaseUrl = UPDATE_MIRROR_PAGE_URL;
-                res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-            }
-        }
-        if (!res->ok && !webTag.empty()) {
-            res->notesZh.clear();
-            res->notesEn.clear();
-            res->notes.clear();
-            res->ok = true;
-            res->latestTag = utf8ToWide(webTag);
-            res->releaseUrl = utf8ToWide(std::string("https://") + kuro_update::GITHUB_HOST + "/" +
-                kuro_update::GITHUB_OWNER_REPO + "/releases/tag/" + webTag);
-            res->hasUpdate = isSemVerNewer(res->latestTag, APP_VERSION);
-        }
-        if (hMirror) WinHttpCloseHandle(hMirror);
-        WinHttpCloseHandle(hSession);
-    }
-
-    if (!PostMessageW(notifyHwnd, WM_UPDATE_CHECK_DONE, 0, reinterpret_cast<LPARAM>(res))) {
-        delete res;
-    }
-    return 0;
-}
-
-bool startAsyncUpdateCheck(HWND notifyHwnd, bool manual, int delayMs = 0) {
-    auto* params = new UpdateCheckThreadParams{ notifyHwnd, manual, delayMs };
-    HANDLE hThread = CreateThread(nullptr, 0, updateCheckThreadProc, params, 0, nullptr);
-    if (hThread) {
-        CloseHandle(hThread);
-        return true;
-    }
-    delete params;
-    return false;
-}
-
-bool launchProcessArgs(const std::wstring& exePath, const std::wstring& args) {
-    std::wstring cmdLine = L"\"" + exePath + L"\"";
-    if (!args.empty()) {
-        cmdLine += L" ";
-        cmdLine += args;
-    }
-    std::vector<wchar_t> cmdBuf(cmdLine.begin(), cmdLine.end());
-    cmdBuf.push_back(L'\0');
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi = {};
-    BOOL ok = CreateProcessW(
-        exePath.c_str(),
-        cmdBuf.data(),
-        nullptr, nullptr, FALSE,
-        0, nullptr, nullptr,
-        &si, &pi
-    );
-    if (ok) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        return true;
-    }
-    return false;
-}
-
-struct UpdateDownloadThreadParams {
-    HWND notifyHwnd;
-    std::string expectedSha256;
-    std::string githubPath;
-    std::string mirrorPath;
-};
-
-DWORD WINAPI updateDownloadThreadProc(LPVOID param) {
-    auto* p = static_cast<UpdateDownloadThreadParams*>(param);
-    HWND notifyHwnd = p->notifyHwnd;
-    const std::string expectedSha = p->expectedSha256;
-    const std::pair<const char*, std::string> sources[] = {
-        { kuro_update::MIRROR_HOST, p->mirrorPath },
-        { kuro_update::GITHUB_HOST, p->githubPath },
-    };
-    delete p;
-    auto* res = new UpdateDownloadResult();
-    std::string exeBytes;
-
-    std::wstring ua = std::wstring(L"KuroCat/") + APP_VERSION;
-    HINTERNET hSession = openWinHttpSession(ua);
-    if (hSession) {
-        WinHttpSetTimeouts(hSession, 10000, 10000, 30000, 60000);
-        // Try the kurocat.cc mirror first, then fall back to GitHub; accept whichever download matches GitHub's SHA-256.
-        for (const auto& src : sources) {
-            if (src.second.empty()) continue;
-            HINTERNET hConnect = WinHttpConnect(hSession, utf8ToWide(src.first).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (!hConnect) continue;
-            std::string bytes = fetchHttpsPath(hConnect, utf8ToWide(src.second));
-            WinHttpCloseHandle(hConnect);
-            if (!bytes.empty() && kuro_update::digestsMatch(kuro_update::sha256Hex(bytes), expectedSha)) {
-                exeBytes.swap(bytes);
-                break;
-            }
-            if (!bytes.empty()) {
-                OutputDebugStringW((L"[KuroCat] Update from " + utf8ToWide(src.first) + L" rejected: SHA-256 mismatch\n").c_str());
-            }
-        }
-        WinHttpCloseHandle(hSession);
-    }
-
-    // exeBytes is non-empty only when it matched the GitHub digest.
-    if (exeBytes.size() > 50000 && exeBytes[0] == 'M' && exeBytes[1] == 'Z') {
-        wchar_t curExe[MAX_PATH] = {};
-        GetModuleFileNameW(nullptr, curExe, MAX_PATH);
-        wchar_t tempDir[MAX_PATH] = {};
-        GetTempPathW(MAX_PATH, tempDir);
-
-        std::wstring curExeStr(curExe);
-        std::wstring newExePath = (curExeStr.size() > 4 && _wcsicmp(curExeStr.c_str() + curExeStr.size() - 4, L".exe") == 0)
-            ? curExeStr.substr(0, curExeStr.size() - 4) + L".update.exe"
-            : curExeStr + L".update.exe";
-        HANDLE hNew = CreateFileW(newExePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (hNew == INVALID_HANDLE_VALUE) {
-            newExePath = std::wstring(tempDir) + L"KuroCat_update.exe";
-            hNew = CreateFileW(newExePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        }
-        if (hNew != INVALID_HANDLE_VALUE) {
-            DWORD written = 0;
-            BOOL okWrite = WriteFile(hNew, exeBytes.data(), (DWORD)exeBytes.size(), &written, nullptr);
-            CloseHandle(hNew);
-            if (okWrite && written == (DWORD)exeBytes.size()) {
-                res->ok = true;
-                res->newExePath = newExePath;
-                res->targetExePath = curExeStr;
-            }
-        }
-    }
-
-    if (!PostMessageW(notifyHwnd, WM_UPDATE_DOWNLOAD_DONE, 0, reinterpret_cast<LPARAM>(res))) {
-        delete res;
-    }
-    return 0;
-}
-
-void startInAppUpdate(AppState& app) {
-    if (app.isUpdating || !app.menuOwnerHwnd) return;
-    if (!kuro_update::isLowerHex64(app.availableUpdateSha256) || app.availableUpdateGithubPath.empty()) {
-        // No GitHub-published checksum for this release: never install unverified bytes.
-        std::wstring url = !app.availableUpdateUrl.empty() ? app.availableUpdateUrl : UPDATE_PAGE_URL;
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        return;
-    }
-    app.isUpdating = true;
-    auto* params = new UpdateDownloadThreadParams{
-        app.menuOwnerHwnd, app.availableUpdateSha256, app.availableUpdateGithubPath, app.availableUpdateMirrorPath };
-    HANDLE hThread = CreateThread(nullptr, 0, updateDownloadThreadProc, params, 0, nullptr);
-    if (hThread) {
-        CloseHandle(hThread);
-    } else {
-        delete params;
-        app.isUpdating = false;
     }
 }
 
@@ -1675,7 +1190,6 @@ bool recreateCatWindow(AppState& app) {
         return false; // Keep the old, still live HWND if allocation fails.
     }
     KillTimer(old, TIMER_RENDER);
-    KillTimer(old, TIMER_CHANGELOG);
     if (app.sessionNotifyRegistered) WTSUnRegisterSessionNotification(old);
     app.sessionNotifyRegistered = false;
     app.input.resetAllState();
@@ -1721,7 +1235,6 @@ bool recreateCatWindow(AppState& app) {
     if (app.isVisible)
         ShowWindow(replacement, app.settings.obsCaptureMode == 2 ? SW_SHOW : SW_SHOWNOACTIVATE);
     SetTimer(replacement, TIMER_RENDER, 16, nullptr);
-    if (app.changelogPending) SetTimer(replacement, TIMER_CHANGELOG, 1200, nullptr);
     return true;
 }
 
@@ -5367,13 +4880,13 @@ void showChangelogWindow(AppState& app) {
         ? (L"Добро пожаловать в KuroCat v" + std::wstring(APP_VERSION))
         : (L"\u6B22\u8FCE\u4F7F\u7528 KuroCat v" + std::wstring(APP_VERSION) + L"\uFF01\u672C\u6B21\u6838\u5FC3\u5347\u7EA7\uFF1A");
     std::wstring body = pickLang(lang,
-        L"• 端内更新彻底摆脱 GitHub API 限流：新增不限流的 GitHub 官方 `releases/latest` 302 跳转 + `SHA256SUMS.txt` 官方哈希校验回退通道，即使 `api.github.com` 返回 403/429 仍可优先走 `kurocat.cc` 国内高速源完成完整哈希验签并原地升级。\n\n"
+        L"• 定制版仅支持手动安装，不检查应用更新。\n\n"
         L"• NTFS 大小写不敏感卷插件覆盖升级防误删：覆盖升级仅大小写不同的 `.kuroplugin` 插件时，先隔离备份并基于文件句柄索引（`GetFileInformationByHandle`）校验底层文件同一性，确保新写入插件绝不被清理逻辑误删。\n\n"
         L"• 跨端隐私与稳定性加固：同步补齐三端校验契约与回归测试，进一步提升日常稳定性。",
-        L"• Rate-Limit-Proof In-App Updates: Added a GitHub web `releases/latest` 302 redirect + `SHA256SUMS.txt` fallback so in-app updates keep working with full GitHub SHA-256 verification and `kurocat.cc` mirror-first downloads even when `api.github.com` returns 403/429 rate limits.\n\n"
+        L"• This custom build requires manual installation and never checks for app updates.\n\n"
         L"• NTFS Case-Insensitive Plugin Upgrade Protection: Safely stages case-only alias `.kuroplugin` bundles and verifies underlying file identity via `GetFileInformationByHandle` before stale-file cleanup so upgraded plugins are never deleted.\n\n"
         L"• Cross-Platform Stability Hardening: Aligned cross-platform verification contracts and regression tests for improved day-to-day reliability.",
-        L"• Обновления без лимитов GitHub API: добавлен резервный канал через редирект 302 `releases/latest` и `SHA256SUMS.txt`, позволяющий безопасно обновляться через `kurocat.cc` с полной проверкой SHA-256 даже при ошибках 403/429 от `api.github.com`.\n\n"
+        L"• Эта сборка устанавливается вручную и не проверяет наличие обновлений.\n\n"
         L"• Защита обновлений плагинов на NTFS: при замене `.kuroplugin` с тем же именем в другом регистре старый файл безопасно изолируется, а перед очисткой проверяется идентичность файла через `GetFileInformationByHandle`.\n\n"
         L"• Повышение стабильности на всех платформах: синхронизированы проверки обновлений и регрессионные тесты."
     );
@@ -6227,11 +5740,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_TIMER:
             if (wParam == TIMER_RENDER && app && hwnd == app->hwnd) renderIfDue(*app);
-            else if (wParam == TIMER_CHANGELOG && app && hwnd == app->hwnd) {
-                KillTimer(hwnd, TIMER_CHANGELOG);
-                app->changelogPending = false;
-                showChangelogWindow(*app);
-            }
             return 0;
 
         case WM_WTSSESSION_CHANGE:
@@ -7235,14 +6743,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     ShowWindow(app.hwnd, app.settings.obsCaptureMode == 2 ? SW_SHOW : SW_SHOWNOACTIVATE);
     app.nextFrameTime = nowSeconds() + FRAME_INTERVAL;
     SetTimer(app.hwnd, TIMER_RENDER, 16, nullptr);
-    {
-        std::string curVerUtf8;
-        for (wchar_t ch : std::wstring(APP_VERSION)) curVerUtf8.push_back((char)ch);
-        if (app.settings.lastSeenChangelogVersion != curVerUtf8) {
-            app.changelogPending = true;
-            SetTimer(app.hwnd, TIMER_CHANGELOG, 1200, nullptr);
-        }
-    }
+    // Custom builds never check for updates. The changelog is menu-only.
 
     app.audioPollingEnabled.store(app.settings.autoHeadphonesOnMusic, std::memory_order_relaxed);
     app.audioThread = std::thread([&app]() {

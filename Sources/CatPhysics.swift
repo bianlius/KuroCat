@@ -296,10 +296,6 @@ final class CatSettings {
     var autoHeadphonesOnMusic: Bool {
         didSet { UserDefaults.standard.set(autoHeadphonesOnMusic, forKey: "KuroCat.AutoHeadphonesOnMusic") }
     }
-    /// When true, automatic startup update checks stay silent (user clicked "暂不更新"); manual check still works
-    var suppressAutoUpdatePrompt: Bool {
-        didSet { UserDefaults.standard.set(suppressAutoUpdatePrompt, forKey: "KuroCat.SuppressAutoUpdatePrompt") }
-    }
     /// Last app version whose What's New / changelog dialog has been shown to the user
     var lastSeenChangelogVersion: String {
         didSet { UserDefaults.standard.set(lastSeenChangelogVersion, forKey: "KuroCat.LastSeenChangelogVersion") }
@@ -452,7 +448,6 @@ final class CatSettings {
         obsHideDesktop = d.object(forKey: "KuroCat.OBSHideDesktop") as? Bool ?? false
         autoHideFullscreen = d.object(forKey: "KuroCat.AutoHideFullscreen") as? Bool ?? false
         autoHeadphonesOnMusic = d.object(forKey: "KuroCat.AutoHeadphonesOnMusic") as? Bool ?? true
-        suppressAutoUpdatePrompt = d.object(forKey: "KuroCat.SuppressAutoUpdatePrompt") as? Bool ?? false
         lastSeenChangelogVersion = d.string(forKey: "KuroCat.LastSeenChangelogVersion") ?? ""
         tabletMode = d.object(forKey: "KuroCat.TabletMode") as? Int ?? 0
         trackpadMode = d.object(forKey: "KuroCat.TrackpadMode") as? Int ?? 0

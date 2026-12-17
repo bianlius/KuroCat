@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-12-16（当前最新线上版本：`v1.8.2`）
+最后更新：2026-12-17（当前最新线上版本：`v1.8.2`）
 
 ---
 
@@ -39,7 +39,12 @@
    - 任何核心修复与交互改动必须同步覆盖 **macOS (`Sources/`)、Windows (`windows/src/`)、Linux (`linux/src/`)** 三端；修改版本号必须同步更新 6 处：`Resources/Info.plist`、`Sources/AppDelegate.swift`、`windows/resource.rc`、`windows/app.manifest`、`windows/src/main.cpp`、`linux/src/main.cpp`。
    - 若皮肤格式或上限升级（如 `formatVersion 2`、`minAppVersion`），必须**先发布桌宠新版本，再上线皮肤工坊**。
 
-5. **【红线 · 安全】自动更新必须校验后才能安装**
+5. **【红线 · 定制版】三端彻底屏蔽应用更新**
+   - macOS、Windows、Linux 仅允许用户自行安装定制包。禁止启动、定时或后台请求上游版本信息，禁止手动检查入口、更新提示、下载、安装或通过更新器切换到其他副本。不得依赖「暂不更新」、已读状态或用户偏好来屏蔽。
+   - 本地更新日志仅由用户从菜单打开，首次运行与版本变化均不弹窗。插件市场和皮肤导入功能不受影响。
+   - 合并上游、回退或发版时，核对三端启动流程、菜单及新增联网路径，运行 `python3 scripts/check-no-updater.py`。即使 Git 自动合并没有冲突，也要检查。
+
+   **历史上游更新器的安全要求（仅供维护共享校验测试，定制版禁止启用更新器）**
    - 唯一可信来源是 GitHub Release（`chanke17/KuroCat`）：`/repos/chanke17/KuroCat/releases/latest` 为每个资源返回 `"digest": "sha256:<hex>"`。
    - 安装包优先从 `kurocat.cc` 国内镜像下载，失败或校验不通过时自动回退 GitHub；**只有 SHA-256 与 GitHub 公布的 digest 一致时才允许安装**；下载地址由常量 + 校验过的版本号拼出，**绝不使用 JSON 里返回的 URL**。
    - GitHub 不可达时，镜像 `https://kurocat.cc/download/download-manifest.json` 只能「提示有新版」，点击更新只打开下载页，**绝不安装未校验的文件**。
@@ -56,6 +61,7 @@
 
 | 优先级 | 状态 | 问题描述与明确要求 | 涉及端 | 备注 |
 |---|---|---|---|---|
+| **P1** | 🟢 已修复（2026-12-17） | **合并上游后重新出现更新提醒**。移除应用更新器，保留菜单内的本地日志。 | macOS / Windows / Linux | 见第一节第 5 条及 `scripts/check-no-updater.py`。 |
 | **P1** | 🟢 已合并（2026-12-14，本机已覆盖安装） | **从原版工程（`upstream/chanke17`）拉取 v1.8.0 → v1.8.2 最新代码并解决冲突**：合入插件市场（`.kuroplugin` v1）、统一资产拖放路由、Windows/Linux 圆角键盘与三端可选描边色、SHA-256SUMS 更新回退通道、Linux udev 权限规则与 X11/AT-SPI 加固等 33 个上游提交；逐处解决 11 个冲突，**严格保留本地自定义皮肤与红线**：耿鬼 / 谜拟丘 / 哆啦 A 梦 / 皮卡丘 / 月亮伊布造型、谜拟丘直臂打字与握鼠标、原位跟手拖拽的 scruff 跟手逻辑（Windows `main.cpp` 保留本地拖拽块，不回退到上游 helper）、哆啦 A 梦 `faceYawSqueeze` 与共享 `rig.json` 参数、`whiteOutline`。上游更新器在自动合并中丢失的状态属性（`availableUpdate*` / `isUpdating` / `suppressAutoUpdatePrompt`）、`CryptoKit/Security` 导入、`newestDownloadedCopy` / `switchToDownloadedCopy` / `testHourlyToast` 已补齐，并移除重复的 `isVersion`。 | macOS / Windows / Linux | 全部必测通过：check-rig / check-skins / check-eye-closure / parse_test / update_verify_test / music-players / `./build.sh`（Universal 双架构 + 签名）。 |
 | **P2** | 🟢 已修复并覆盖安装 | **哆啦 A 梦转头显得扁、脸部中间平**：按官方设定图与多视角侧脸参考，头壳轮廓为正圆不压窄，白脸应随转头收拢、露出蓝色头壳。新增共享 `faceYawSqueeze: 0.4`（极限保留约 60% 宽度）。2026-12-09 修正深度计算顺序：深度改用**未收窄**的球面坐标（中央保持最深），收窄只作用于横向位置，`faceDepth` 调为 30，使中央与边缘的位移差不再被收窄抹平、五官视差明显增强。**不使用阴影 / 明暗渐变**；2026-12-09 进一步去除白脸原有的淡蓝边缘渐变（径向渐变外缘改为纯白），脸部为均匀纯白。正面帧造型不变。蓝壳（位图）随转头做轻微横向收窄（极限 12%，`yaw=0` 时为 1），增加球体转动感。 | macOS / Windows（Linux 尚无该角色） | 参数单源 `shared/rig.json` 并生成三端；转头预览 `docs/screenshots/doraemon-turn-squeeze.png`；深度修复对比 `docs/screenshots/doraemon-turn-bulge-fix.png`；蓝壳收窄对比 `docs/screenshots/doraemon-shell-narrow.png`；纯白对比 `docs/screenshots/doraemon-face-pure-white.png`；参考图见 `docs/screenshots/doraemon-ref-*.png`。 |
 | **P2** | 🟢 已完成（本地） | **谜拟丘眼神跟随不够明显**：设定上只有布身真眼是真眼睛，因此仅放大这组眼睛跟随共用键鼠视线的位移；脸部涂鸦眼、腮红、嘴和轮廓只随头部转动，头深保持原值。未改共用输入、弹簧和转头逻辑。 | macOS / Windows / Linux | `shared/rig.json` 提高 `bellyGazeX/Y`，新增 `bellyGazeDownY` 加大向下（尤其打字看键盘）位移，并生成三端；前后对照见 `docs/screenshots/mimikyu-gaze-comparison.png`。 |
@@ -137,6 +143,13 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### 定制版恢复手动安装（2026-12-17，未发布）
+
+- 12 月 14 日合并上游时恢复了 macOS 启动查版。此次移除 macOS 与 Linux 的启动检查、Linux 菜单检查入口，以及三端的更新器代码（含 Windows 未接入的检查与下载线程）。保留共享校验库和测试。
+- 取消三端首次启动或版本变化时自动展示的本地日志，保留菜单入口。macOS 日志窗口标题改为「更新日志」。保留旧版窗口位置修复。
+- 将定制版规则写入第一节和 `AGENTS.md`，增加上游更新入口检查。
+- 三端入口扫描、坐标、皮肤（OpenCV 4.10）、闭眼、格式、更新校验测试、Windows MinGW 语法检查及 macOS 通用版构建通过。独立工坊仓库缺失，跳过工坊同步检查。macOS 已备份旧版、覆盖安装并重启，签名及二进制一致性校验通过。Windows / Linux 未实机运行。
 
 ### 月亮伊布眼睛还原（2026-12-16，未发布）
 

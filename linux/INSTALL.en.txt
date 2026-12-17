@@ -10,7 +10,7 @@ KuroCat desktop keyboard cat · Linux install notes (UOS / Kylin / Deepin / Ubun
 2. .deb package
   Installing the .deb by double-clicking asks for your login password on UOS / Kylin; that's how
   the system installs software. If you'd rather not enter a password, use the method above.
-  "Check for Updates" inside the app won't ask for a password afterwards.
+  This custom build does not check for updates. Install new custom builds manually.
 
 3. Common problems
   · Kylin says "installation failed / signature check failed / unknown source":

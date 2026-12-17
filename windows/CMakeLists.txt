@@ -33,4 +33,4 @@ else()
     target_link_options(KuroCat PRIVATE -municode -static -Wl,--major-subsystem-version,6,--minor-subsystem-version,1)
 endif()
 
-target_link_libraries(KuroCat PRIVATE user32 gdi32 gdiplus shell32 advapi32 winhttp wtsapi32 hid ole32 oleaut32 winmm)
+target_link_libraries(KuroCat PRIVATE user32 gdi32 gdiplus shell32 advapi32 wtsapi32 hid ole32 oleaut32 winmm)

@@ -63,7 +63,6 @@ struct CatSettings {
     bool obsHideDesktop = false;
     bool autoHideFullscreen = false;
     bool autoHeadphonesOnMusic = true;
-    bool suppressAutoUpdatePrompt = false;
     std::string lastSeenChangelogVersion;
     int tabletMode = 0; // 0 = auto-detect tablet/stylus, 1 = always tablet, 2 = always mouse
     bool flipHorizontal = false;
@@ -148,7 +147,6 @@ struct CatSettings {
                 else if (k == "obsHideDesktop") obsHideDesktop = (std::stoi(v) != 0);
                 else if (k == "autoHideFullscreen") autoHideFullscreen = (std::stoi(v) != 0);
                 else if (k == "autoHeadphonesOnMusic") autoHeadphonesOnMusic = (std::stoi(v) != 0);
-                else if (k == "suppressAutoUpdatePrompt") suppressAutoUpdatePrompt = (std::stoi(v) != 0);
                 else if (k == "lastSeenChangelogVersion") {
                     while (!v.empty() && (v.back() == '\r' || v.back() == ' ' || v.back() == '\t')) v.pop_back();
                     lastSeenChangelogVersion = v;
@@ -217,7 +215,6 @@ struct CatSettings {
           << "obsHideDesktop=" << (obsHideDesktop ? 1 : 0) << "\n"
           << "autoHideFullscreen=" << (autoHideFullscreen ? 1 : 0) << "\n"
           << "autoHeadphonesOnMusic=" << (autoHeadphonesOnMusic ? 1 : 0) << "\n"
-          << "suppressAutoUpdatePrompt=" << (suppressAutoUpdatePrompt ? 1 : 0) << "\n"
           << "lastSeenChangelogVersion=" << lastSeenChangelogVersion << "\n"
           << "tabletMode=" << tabletMode << "\n"
           << "flipHorizontal=" << (flipHorizontal ? 1 : 0) << "\n"
