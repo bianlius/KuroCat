@@ -27,6 +27,7 @@
 #include "GengarPainter.hpp"
 #include "UmbreonPainter.hpp"
 #include "MiaoPainter.hpp"
+#include "MausholdPainter.hpp"
 #include "../../shared/MimikyuScene.hpp"
 #include "../../shared/AssetDrop.hpp"
 
@@ -126,6 +127,9 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         SkinSpec& miao = v[static_cast<size_t>(CatCoatTheme::Miao)];
         miao = v[0]; miao.id = "builtin:miao"; miao.name = "迪莫";
         miao.palette.body = SkinColor::hex(0x5896F4);
+        SkinSpec& maushold = v[static_cast<size_t>(CatCoatTheme::Maushold)];
+        maushold = v[0]; maushold.id = "builtin:maushold"; maushold.name = "一家鼠";
+        maushold.palette.body = SkinColor::hex(0xF4F4F2);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
@@ -286,6 +290,43 @@ public:
         if (rim) MiaoPainter::draw(g,scene.whiteOnKeys);
         g.Restore(keysState);
         MiaoPainter::draw(g,scene.front);
+    }
+
+    static void drawMausholdScene(Gdiplus::Graphics& g, const CatPhysics& physics,
+                              const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        using namespace Gdiplus;
+        const kuroumaushold::Pose pose(kuroumaushold::State::from(physics));
+        const auto scene = kuroumaushold::scene(pose, kuro_outline::rgb24OrDefault(settings.outlineColor));
+        const bool rim = settings.whiteOutline;
+        const bool carrying = pose.state.lift > 0;
+        const auto pointer = [&] {
+            const auto state = g.Save();
+            const Pt offset = physics.mouseOffset.point();
+            const Pt desk = physics.isTabletActive ? CatPhysics::tabletQuadPoint(0.62f,0.12f)
+                : Pt{kurorig::MausholdPupMouseBaseX+offset.x,kurorig::MausholdPupMouseBaseY+offset.y-10};
+            const auto matrix = MausholdPainter::matrix(pose.pointerTransform({desk.x,desk.y}));
+            g.MultiplyTransform(&matrix);
+            if (physics.isTabletActive) {
+                drawTablet(g,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(g,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(g,physics,kbSkin,kurorig::MausholdPupMouseBaseX);
+            g.Restore(state);
+        };
+        if (!carrying) pointer();
+        const Pt grip = KeyboardLayout::screenQuadPoint(kurorig::MausholdKeyboardGripU,kurorig::KeyboardGripV);
+        const auto matrix = MausholdPainter::matrix(pose.keyboardTransform({grip.x,grip.y}));
+        GraphicsPath deck;
+        const auto keyboardState = g.Save();g.MultiplyTransform(&matrix);
+        drawKeyboard(g,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal,&deck);
+        g.Restore(keyboardState);deck.Transform(&matrix);
+        const auto backState = g.Save();g.SetClip(&deck,CombineModeExclude);
+        if (rim) MausholdPainter::draw(g,scene.whiteBack);
+        MausholdPainter::draw(g,scene.back);g.Restore(backState);
+        if (carrying) pointer();
+        const auto keysState=g.Save();g.SetClip(&deck,CombineModeIntersect);
+        if (rim) MausholdPainter::draw(g,scene.whiteOnKeys);
+        g.Restore(keysState);
+        MausholdPainter::draw(g,scene.front);
     }
 
     struct GdiplusCachePool {
@@ -500,6 +541,14 @@ public:
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
             return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
         }
+        if (skin.builtIn && skin.id == "builtin:maushold") {
+            const int zone = kuroumaushold::hitZone({p.x,p.y}, kuroumaushold::Pose(kuroumaushold::State::from(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : zone == 2 ? CatHitZone::Body : CatHitZone::None;
+            const bool mouse = p.x >= kurorig::MausholdPupMouseBaseX - 20 && p.x <= kurorig::MausholdPupMouseBaseX + 20
+                && p.y >= kurorig::MausholdPupMouseBaseY - 22 && p.y <= kurorig::MausholdPupMouseBaseY + 22;
+            const bool keyboard = p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296;
+            return (keyboard || mouse) ? CatHitZone::Body : CatHitZone::None;
+        }
         if (skin.builtIn && skin.id == "builtin:miao") {
             const int zone = kuroumiao::hitZone({p.x,p.y}, kuroumiao::Pose(kuroumiao::State::from(physics)));
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
@@ -648,6 +697,8 @@ public:
             pt = {kurorig::SeatX, kurorig::MimikyuCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:umbreon") {
             pt = {kurorig::SeatX, kurorig::UmbreonCanvasGripY};
+        } else if (skin.builtIn && skin.id == "builtin:maushold") {
+            pt = {kurorig::SeatX + kurorig::MausholdSeatOffsetX, kurorig::MausholdCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:miao") {
             pt = {kurorig::SeatX, kurorig::MiaoCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:gengar") {
@@ -770,7 +821,13 @@ public:
             if (settings.isEditMode) drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             return;
         }
-        if (skin.builtIn && skin.id == "builtin:miao") {
+        if (skin.builtIn && skin.id == "builtin:maushold") {
+            drawMausholdScene(g, physics, settings, kbSkin);
+            drawSceneEffects(g, physics, settings);
+            g.Restore(flipState);
+            if (settings.isEditMode) drawEditOverlay(g, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+            return;
+        } else if (skin.builtIn && skin.id == "builtin:miao") {
             drawMiaoScene(g, physics, settings, kbSkin);
             drawSceneEffects(g, physics, settings);
             g.Restore(flipState);
@@ -1950,9 +2007,10 @@ private:
 
     // MARK: - Mini White Mouse (180° facing the cat)
 
-    static void drawMouse(Gdiplus::Graphics& g, const CatPhysics& physics, const KeyboardSkinSpec& kbSkin) {
+    static void drawMouse(Gdiplus::Graphics& g, const CatPhysics& physics, const KeyboardSkinSpec& kbSkin,
+                          float baseX = CatPhysics::MouseBaseCenter.x) {
         using namespace Gdiplus;
-        Pt center = { CatPhysics::MouseBaseCenter.x + physics.mouseOffset.point().x,
+        Pt center = { baseX + physics.mouseOffset.point().x,
                       CatPhysics::MouseBaseCenter.y + physics.mouseOffset.point().y };
         float pressShift = std::max({physics.mousePressLeft.value, physics.mousePressRight.value, physics.mousePressMiddle.value}) * 1.6f;
 

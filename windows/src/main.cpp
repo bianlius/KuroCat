@@ -133,6 +133,7 @@ enum MenuCmd : UINT {
     CMD_COAT_MIMIKYU,
     CMD_COAT_UMBREON,
     CMD_COAT_MIAO,
+    CMD_COAT_MAUSHOLD,
     CMD_EYE_OLIVE_GOLD,
     CMD_TABLET_AUTO,
     CMD_TABLET_ON,
@@ -529,6 +530,7 @@ std::wstring localizedSkinName(int lang, const SkinSpec& skin) {
         if (skin.id == "builtin:gengar") return pickLang(lang, L"\u803F\u9B3C", L"Gengar", L"Генгар");
         if (skin.id == "builtin:umbreon") return pickLang(lang, L"月亮伊布", L"Umbreon", L"Амбреон");
         if (skin.id == "builtin:miao") return pickLang(lang, L"迪莫", L"Dimo", L"Димо");
+        if (skin.id == "builtin:maushold") return pickLang(lang, L"一家鼠", L"Maushold", L"Маушхолд");
     }
     return utf8ToWide(skin.name);
 }
@@ -3569,7 +3571,8 @@ void rebuildCombosAndSync(AppState& app) {
             tr(L"\u803F\u9B3C", L"Gengar", L"Генгар"),
             tr(L"谜拟丘", L"Mimikyu", L"Мимикью"),
             tr(L"月亮伊布", L"Umbreon", L"Амбреон"),
-            tr(L"迪莫", L"Dimo", L"Димо")
+            tr(L"迪莫", L"Dimo", L"Димо"),
+            tr(L"一家鼠", L"Maushold", L"Маушхолд")
         };
         for (const wchar_t* coat : builtins) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)coat);
         int sel = (int)app.settings.coatTheme;
@@ -4271,6 +4274,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                             case CatCoatTheme::Mimikyu:
                             case CatCoatTheme::Umbreon:
                             case CatCoatTheme::Miao:
+                            case CatCoatTheme::Maushold:
                             case CatCoatTheme::Gengar:
                             case CatCoatTheme::Pikachu:      app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
                             case CatCoatTheme::Dazed:        app->settings.eyeTheme = EyeColorTheme::SoftAmber; break;
@@ -4955,6 +4959,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Mimikyu), CMD_COAT_MIMIKYU, tr(L"谜拟丘", L"Mimikyu", L"Мимикью"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Umbreon), CMD_COAT_UMBREON, tr(L"月亮伊布", L"Umbreon", L"Амбреон"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Miao), CMD_COAT_MIAO, tr(L"迪莫", L"Dimo", L"Димо"));
+    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Maushold), CMD_COAT_MAUSHOLD, tr(L"一家鼠", L"Maushold", L"Маушхолд"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Dazed), CMD_COAT_DAZED, tr(L"\u5446\u732B", L"Dazed Cat", L"Растерянный кот"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Tabby), CMD_COAT_TABBY, tr(L"\u72F8\u82B1\u732B", L"Tabby Cat", L"Полосатый кот"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -5167,6 +5172,13 @@ void showContextMenu(AppState& app, POINT screenPt) {
             app.settings.overrideSkinIris = false;
             app.settings.customSkin.clear();
             app.settings.coatTheme = CatCoatTheme::Miao;
+            app.settings.eyeTheme = EyeColorTheme::WarmAmber;
+            app.settings.saveToRegistry();
+            break;
+        case CMD_COAT_MAUSHOLD:
+            app.settings.overrideSkinIris = false;
+            app.settings.customSkin.clear();
+            app.settings.coatTheme = CatCoatTheme::Maushold;
             app.settings.eyeTheme = EyeColorTheme::WarmAmber;
             app.settings.saveToRegistry();
             break;
@@ -5626,7 +5638,7 @@ void tickAndRender(AppState& app) {
     curPose.pluginOverlaySig = app.pluginRuntime.overlayVisualSignature();
     curPose.dropHoverState = app.dropHoverState;
 
-    const bool shadowHandsMoving = curSkin.builtIn && (curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao")
+    const bool shadowHandsMoving = curSkin.builtIn && (curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao" || curSkin.id == "builtin:maushold")
         && (std::abs(app.physics.leftPawReach.value-app.physics.leftPawReach.target) > .001f
             || std::abs(app.physics.rightPawReach.value-app.physics.rightPawReach.target) > .001f);
     if (!app.forceRedraw && !shadowHandsMoving && curPose == app.lastRenderedPose) {

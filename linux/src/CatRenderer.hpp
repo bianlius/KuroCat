@@ -21,6 +21,7 @@
 #include "GengarPainter.hpp"
 #include "UmbreonPainter.hpp"
 #include "MiaoPainter.hpp"
+#include "MausholdPainter.hpp"
 #include "../../shared/MimikyuScene.hpp"
 #include "../../shared/AssetDrop.hpp"
 
@@ -250,6 +251,9 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         SkinSpec& miao = v[static_cast<size_t>(CatCoatTheme::Miao)];
         miao = v[0]; miao.id = "builtin:miao"; miao.name = "迪莫";
         miao.palette.body = SkinColor::hex(0x5896F4);
+        SkinSpec& maushold = v[static_cast<size_t>(CatCoatTheme::Maushold)];
+        maushold = v[0]; maushold.id = "builtin:maushold"; maushold.name = "一家鼠";
+        maushold.palette.body = SkinColor::hex(0xF4F4F2);
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
@@ -443,6 +447,52 @@ public:
         MiaoPainter::draw(cr,scene.front);
     }
 
+    static void drawMausholdScene(cairo_t* cr, const CatPhysics& physics,
+                              const CatSettings& settings, const KeyboardSkinSpec& kbSkin) {
+        const kuroumaushold::Pose pose(kuroumaushold::State::from(physics));
+        const auto scene = kuroumaushold::scene(pose, kuro_outline::rgb24OrDefault(settings.outlineColor));
+        const bool rim = settings.whiteOutline;
+        const bool carrying = pose.state.lift > 0;
+        const auto pointer = [&] {
+            cairo_save(cr);
+            const Pt offset = physics.mouseOffset.point();
+            const Pt desk = physics.isTabletActive ? CatPhysics::tabletQuadPoint(0.62f,0.12f)
+                : Pt{kurorig::MausholdPupMouseBaseX+offset.x,kurorig::MausholdPupMouseBaseY+offset.y-10};
+            MausholdPainter::transform(cr,pose.pointerTransform({desk.x,desk.y}));
+            if (physics.isTabletActive) {
+                drawTablet(cr,physics,settings.keyboardTheme,settings.eyeTheme);
+                if (carrying || !physics.leftPawOnMouse) drawParkedStylus(cr,settings.keyboardTheme,settings.eyeTheme);
+            } else drawMouse(cr,physics,kbSkin,kurorig::MausholdPupMouseBaseX);
+            cairo_restore(cr);
+        };
+        if (!carrying) pointer();
+        const Pt grip = KeyboardLayout::screenQuadPoint(kurorig::MausholdKeyboardGripU,kurorig::KeyboardGripV);
+        const auto matrix = pose.keyboardTransform({grip.x,grip.y});
+        cairo_save(cr);MausholdPainter::transform(cr,matrix);
+        drawKeyboard(cr,physics,kbSkin,settings.eyeTheme,settings.showKeyLegends,settings.keyboardMarquee,settings.flipHorizontal);
+        cairo_restore(cr);
+        const Pt corners[] = {KeyboardLayout::screenQuadPoint(-0.012f,-0.04f),KeyboardLayout::screenQuadPoint(1.012f,-0.04f),
+                              KeyboardLayout::screenQuadPoint(1.016f,1.04f),KeyboardLayout::screenQuadPoint(-0.016f,1.04f)};
+        cairo_save(cr);cairo_new_path(cr);cairo_rectangle(cr,0,0,CatPhysics::CanvasWidth,CatPhysics::CanvasHeight);
+        for (int i=0;i<4;++i) {
+            const auto point=matrix.map({corners[i].x,corners[i].y});
+            if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+        }
+        cairo_close_path(cr);cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);cairo_clip(cr);
+        if (rim) MausholdPainter::draw(cr,scene.whiteBack);
+        MausholdPainter::draw(cr,scene.back);cairo_restore(cr);
+        if (carrying) pointer();
+        cairo_save(cr);cairo_new_path(cr);
+        for (int i=0;i<4;++i) {
+            const auto point=matrix.map({corners[i].x,corners[i].y});
+            if(i==0)cairo_move_to(cr,point.x,point.y);else cairo_line_to(cr,point.x,point.y);
+        }
+        cairo_close_path(cr);cairo_clip(cr);
+        if (rim) MausholdPainter::draw(cr,scene.whiteOnKeys);
+        cairo_restore(cr);
+        MausholdPainter::draw(cr,scene.front);
+    }
+
     static CatHitZone hitTest(Pt p, const CatPhysics& physics, const SkinSpec& skin) {
         if (skin.builtIn && skin.id == "builtin:mimikyu") {
             const int zone = kuromimikyu::hitZone({p.x,p.y}, kuromimikyu::Pose(mimikyuState(physics)));
@@ -453,6 +503,14 @@ public:
             const int zone = kuroumbreon::hitZone({p.x,p.y}, kuroumbreon::Pose(kuroumbreon::State::from(physics)));
             if (zone) return zone == 1 ? CatHitZone::Head : CatHitZone::Body;
             return (p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296) ? CatHitZone::Body : CatHitZone::None;
+        }
+        if (skin.builtIn && skin.id == "builtin:maushold") {
+            const int zone = kuroumaushold::hitZone({p.x,p.y}, kuroumaushold::Pose(kuroumaushold::State::from(physics)));
+            if (zone) return zone == 1 ? CatHitZone::Head : zone == 2 ? CatHitZone::Body : CatHitZone::None;
+            const bool mouse = p.x >= kurorig::MausholdPupMouseBaseX - 20 && p.x <= kurorig::MausholdPupMouseBaseX + 20
+                && p.y >= kurorig::MausholdPupMouseBaseY - 22 && p.y <= kurorig::MausholdPupMouseBaseY + 22;
+            const bool keyboard = p.x >= 58 && p.x <= 294 && p.y >= 232 && p.y <= 296;
+            return (keyboard || mouse) ? CatHitZone::Body : CatHitZone::None;
         }
         if (skin.builtIn && skin.id == "builtin:miao") {
             const int zone = kuroumiao::hitZone({p.x,p.y}, kuroumiao::Pose(kuroumiao::State::from(physics)));
@@ -589,6 +647,8 @@ public:
             pt = {kurorig::SeatX, kurorig::MimikyuCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:umbreon") {
             pt = {kurorig::SeatX, kurorig::UmbreonCanvasGripY};
+        } else if (skin.builtIn && skin.id == "builtin:maushold") {
+            pt = {kurorig::SeatX + kurorig::MausholdSeatOffsetX, kurorig::MausholdCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:miao") {
             pt = {kurorig::SeatX, kurorig::MiaoCanvasGripY};
         } else if (skin.builtIn && skin.id == "builtin:gengar") {
@@ -707,7 +767,14 @@ public:
             if (settings.isEditMode) drawEditOverlay(cr, settings.scale, settings.rotationDeg, settings.flipHorizontal);
             return;
         }
-        if (skin.builtIn && skin.id == "builtin:miao") {
+        if (skin.builtIn && skin.id == "builtin:maushold") {
+            drawMausholdScene(cr, physics, settings, kbSkin);
+            drawSparkles(cr, physics, settings.eyeTheme, settings.flipHorizontal);
+            if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(cr, physics, settings.flipHorizontal);
+            cairo_restore(cr);
+            if (settings.isEditMode) drawEditOverlay(cr, settings.scale, settings.rotationDeg, settings.flipHorizontal);
+            return;
+        } else if (skin.builtIn && skin.id == "builtin:miao") {
             drawMiaoScene(cr, physics, settings, kbSkin);
             drawSparkles(cr, physics, settings.eyeTheme, settings.flipHorizontal);
             if (!physics.floatingKeycaps.empty()) drawFloatingKeycaps(cr, physics, settings.flipHorizontal);
@@ -1759,8 +1826,9 @@ private:
 
     // MARK: - Mini White Mouse (180° facing the cat)
 
-    static void drawMouse(cairo_t* cr, const CatPhysics& physics, const KeyboardSkinSpec& kbSkin) {
-        Pt center = { CatPhysics::MouseBaseCenter.x + physics.mouseOffset.point().x,
+    static void drawMouse(cairo_t* cr, const CatPhysics& physics, const KeyboardSkinSpec& kbSkin,
+                          float baseX = CatPhysics::MouseBaseCenter.x) {
+        Pt center = { baseX + physics.mouseOffset.point().x,
                       CatPhysics::MouseBaseCenter.y + physics.mouseOffset.point().y };
         float pressShift = std::max({physics.mousePressLeft.value, physics.mousePressRight.value, physics.mousePressMiddle.value}) * 1.6f;
 

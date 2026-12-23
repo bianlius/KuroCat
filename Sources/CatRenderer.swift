@@ -249,6 +249,7 @@ enum CatRenderer {
         case "builtin:gengar" where skin.builtIn: grip = GengarRenderer.scruffGrip
         case "builtin:umbreon" where skin.builtIn: grip = UmbreonRenderer.scruffGrip
         case "builtin:miao" where skin.builtIn: grip = MiaoRenderer.scruffGrip
+        case "builtin:maushold" where skin.builtIn: grip = MausholdRenderer.scruffGrip
         case _ where skin.renderStyle == .beagle: grip = CGPoint(x: 180, y: 58)
         default:
             let hs = skin.shape.headScale
@@ -354,6 +355,12 @@ enum CatRenderer {
         }
         if settings.characterCoat == .miao {
             return MiaoRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
+        }
+        if settings.characterCoat == .maushold {
+            let mouseRect = CGRect(x: KuroRig.mausholdPupMouseBaseX - 20, y: KuroRig.mausholdPupMouseBaseY - 22,
+                                   width: 40, height: 44)
+            return MausholdRenderer.hitTest(point: p, physics: physics)
+                ?? ((keyboardRect.contains(p) || mouseRect.contains(p)) ? .body : .none)
         }
         if settings.characterCoat == .pikachu {
             return PikachuRenderer.hitTest(point: p, physics: physics) ?? (keyboardRect.contains(p) ? .body : .none)
@@ -603,6 +610,7 @@ enum CatRenderer {
         let isMimikyu = settings.characterCoat == .mimikyu
         let isUmbreon = settings.characterCoat == .umbreon
         let isMiao = settings.characterCoat == .miao
+        let isMaushold = settings.characterCoat == .maushold
         let doraemon = settings.characterCoat == .doraemon ? DoraemonRenderer.bundled : nil
         let scruff = max(0, min(1, physics.scruffDrag.value))
         let lie = max(0, min(1, physics.lieIntensity.value))
@@ -662,7 +670,7 @@ enum CatRenderer {
 
         // Universal Scruff-Lifted Drag Pose (ALL non-Douni cat skins keep their own authentic KuroCat face/head/ears/markings in front,
         // carrying their keyboard & mouse/tablet+stylus cleanly with 2D pendulum inertia!)
-        if scruff > 0.005, !isPikachu, !isGengar, !isMimikyu, !isUmbreon, !isMiao, doraemon == nil {
+        if scruff > 0.005, !isPikachu, !isGengar, !isMimikyu, !isUmbreon, !isMiao, !isMaushold, doraemon == nil {
             drawNativeScruffDragCat(in: ctx, physics: physics, skin: skin, eyeTheme: settings.eyeTheme, lift: scruff,
                                     kbSkin: kbSkin, keyboardTheme: settings.keyboardTheme,
                                     showKeyLegends: settings.showKeyLegends, flipped: flipped,
@@ -685,15 +693,15 @@ enum CatRenderer {
         let holdingGamepad = skin.supportsGamepad && physics.holdsGamepad
         let characterDrag = CharacterDragPose(physics)
         let hands = characterDrag.lift > 0
-            ? (isMimikyu ? MimikyuRenderer.dragHands(physics) : (isGengar ? GengarRenderer.dragHands(physics) : (isMiao ? MiaoRenderer.dragHands(physics) : (isUmbreon ? UmbreonRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) })))))
+            ? (isMimikyu ? MimikyuRenderer.dragHands(physics) : (isGengar ? GengarRenderer.dragHands(physics) : (isMiao ? MiaoRenderer.dragHands(physics) : (isMaushold ? MausholdRenderer.dragHands(physics) : (isUmbreon ? UmbreonRenderer.dragHands(physics) : (isPikachu ? PikachuRenderer.dragHands(physics) : doraemon.map { _ in DoraemonRenderer.dragHands(physics) }))))))
             : nil
         let propsCarried = hands != nil && (!isMimikyu || MimikyuRenderer.Pose(physics).carry > 0)
-        let pointerInFrontOfFeet = (doraemon != nil || isGengar || isMimikyu || isUmbreon || isMiao) && propsCarried
+        let pointerInFrontOfFeet = (doraemon != nil || isGengar || isMimikyu || isUmbreon || isMiao || isMaushold) && propsCarried
         // 1. Mini White Mouse OR Graphics Tablet (when drawing tablet/stylus is connected!)
         func drawPointer() {
             if let hands {
                 ctx.saveGState()
-                ctx.concatenate(isMimikyu ? MimikyuRenderer.Pose(physics).pointerTransform : (isMiao ? MiaoRenderer.pointerTransform(physics) : (isUmbreon ? UmbreonRenderer.pointerTransform(physics) : characterDrag.pointerTransform(physics: physics, to: hands.left))))
+                ctx.concatenate(isMimikyu ? MimikyuRenderer.Pose(physics).pointerTransform : (isMiao ? MiaoRenderer.pointerTransform(physics) : (isMaushold ? MausholdRenderer.pointerTransform(physics) : (isUmbreon ? UmbreonRenderer.pointerTransform(physics) : characterDrag.pointerTransform(physics: physics, to: hands.left)))))
             }
             if physics.isTabletActive {
                 drawTablet(in: ctx, physics: physics, theme: settings.keyboardTheme, eyeTheme: settings.eyeTheme)
@@ -707,7 +715,8 @@ enum CatRenderer {
             } else if physics.isTrackpadActive {
                 drawTrackpad(in: ctx, kbSkin: kbSkin)
             } else {
-                drawMouse(in: ctx, physics: physics, kbSkin: kbSkin)
+                drawMouse(in: ctx, physics: physics, kbSkin: kbSkin,
+                          baseX: isMaushold ? KuroRig.mausholdPupMouseBaseX : CatPhysics.mouseBaseCenter.x)
             }
             if hands != nil { ctx.restoreGState() }
         }
@@ -716,7 +725,7 @@ enum CatRenderer {
         // 2. Mini Angled 65% Mechanical Keyboard + Dynamic Keycap Glow
         var keyboardDeck: CGPath = CGMutablePath()
         if !holdingGamepad {
-            var keyboardTransform = hands.map { isMimikyu ? MimikyuRenderer.Pose(physics).keyboardTransform : (isMiao ? MiaoRenderer.keyboardTransform(physics) : (isUmbreon ? UmbreonRenderer.keyboardTransform(physics) : characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar))) } ?? .identity
+            var keyboardTransform = hands.map { isMimikyu ? MimikyuRenderer.Pose(physics).keyboardTransform : (isMiao ? MiaoRenderer.keyboardTransform(physics) : (isMaushold ? MausholdRenderer.keyboardTransform(physics) : (isUmbreon ? UmbreonRenderer.keyboardTransform(physics) : characterDrag.keyboardTransform(to: $0.right, isPikachu: isPikachu, isGengar: isGengar)))) } ?? .identity
             if hands != nil {
                 ctx.saveGState()
                 ctx.concatenate(keyboardTransform)
@@ -745,6 +754,12 @@ enum CatRenderer {
                               whiteOutline: settings.whiteOutline,
                               outlineColor: OutlineColor.nsColor(settings.outlineColor, alpha: 1.0).cgColor,
                               drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
+        } else if isMaushold {
+            MausholdRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
+                              keyboardDeck: keyboardDeck,
+                              whiteOutline: settings.whiteOutline,
+                              outlineColor: OutlineColor.nsColor(settings.outlineColor, alpha: 1.0).cgColor,
+                              drawHeldPointer: pointerInFrontOfFeet ? drawPointer : nil)
         } else if isPikachu {
             PikachuRenderer.draw(in: ctx, physics: physics, eyeColor: settings.eyeTheme.primaryColor.cgColor,
                                  keyboardDeck: keyboardDeck)
@@ -765,7 +780,7 @@ enum CatRenderer {
                                       whiteOutline: settings.whiteOutline, flipped: flipped,
                                       overrideSkinIris: settings.overrideSkinIris)
         }
-        if isGengar || isPikachu || isMimikyu || isUmbreon || isMiao || doraemon != nil {
+        if isGengar || isPikachu || isMimikyu || isUmbreon || isMiao || isMaushold || doraemon != nil {
             drawSceneEffects(in: ctx, physics: physics, eyeTheme: settings.eyeTheme, flipped: flipped)
         }
 
@@ -1652,9 +1667,10 @@ enum CatRenderer {
                       height: rasterScale(hypot(transform.c, transform.d)))
     }
 
-    private static func drawMouse(in ctx: CGContext, physics: CatPhysics, kbSkin: KeyboardSkinSpec) {
+    private static func drawMouse(in ctx: CGContext, physics: CatPhysics, kbSkin: KeyboardSkinSpec,
+                                  baseX: CGFloat = CatPhysics.mouseBaseCenter.x) {
         let center = CGPoint(
-            x: CatPhysics.mouseBaseCenter.x + physics.mouseOffset.point.x,
+            x: baseX + physics.mouseOffset.point.x,
             y: CatPhysics.mouseBaseCenter.y + physics.mouseOffset.point.y
         )
         let pressShift = max(physics.mousePressLeft.value, max(physics.mousePressRight.value, physics.mousePressMiddle.value)) * 1.6

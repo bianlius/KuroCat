@@ -716,6 +716,7 @@ static std::string localizedSkinName(const SkinSpec& skin) {
         if (skin.id == "builtin:gengar") return T("耿鬼", "Gengar", "Генгар");
         if (skin.id == "builtin:umbreon") return T("月亮伊布", "Umbreon", "Амбреон");
         if (skin.id == "builtin:miao") return T("迪莫", "Dimo", "Димо");
+        if (skin.id == "builtin:maushold") return T("一家鼠", "Maushold", "Маушхолд");
     }
     return skin.name;
 }
@@ -1746,6 +1747,7 @@ static void refreshSettingsWindow(LinuxApp& app) {
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("谜拟丘", "Mimikyu", "Мимикью"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("月亮伊布", "Umbreon", "Амбреон"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("迪莫", "Dimo", "Димо"));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("一家鼠", "Maushold", "Маушхолд"));
         int sel = (int)app.settings.coatTheme;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), app.skins.skins[i].name.c_str());
@@ -2873,6 +2875,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         addCoat(tr("谜拟丘", "Mimikyu", "Мимикью"), CatCoatTheme::Mimikyu);
         addCoat(tr("月亮伊布", "Umbreon", "Амбреон"), CatCoatTheme::Umbreon);
         addCoat(tr("迪莫", "Dimo", "Димо"), CatCoatTheme::Miao);
+        addCoat(tr("一家鼠", "Maushold", "Маушхолд"), CatCoatTheme::Maushold);
         if (!app.skins.skins.empty()) gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
         for (const SkinSpec& s : app.skins.skins) {
             GtkWidget* it = gtk_check_menu_item_new_with_label(s.name.c_str());
@@ -3852,11 +3855,11 @@ static gboolean onFrameTick(gpointer) {
     auto nearEq = [](float a, float b) { return std::fabs(a - b) <= 0.001f; };
 
     const bool gengarHeadMoved = curSkin.builtIn && (curSkin.id == "builtin:gengar" ||
-        curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao")
+        curSkin.id == "builtin:mimikyu" || curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao" || curSkin.id == "builtin:maushold")
         && (!nearEq(s_lastDrawn.headYaw, ph.headYaw.value) || !nearEq(s_lastDrawn.headPitch, ph.headPitch.value)
             || !nearEq(s_lastDrawn.headTilt, ph.headTilt.value));
     const bool shadowHandsMoved = curSkin.builtIn && (curSkin.id == "builtin:mimikyu" ||
-        curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao")
+        curSkin.id == "builtin:umbreon" || curSkin.id == "builtin:miao" || curSkin.id == "builtin:maushold")
         && (!nearEq(s_lastDrawn.leftPawReach,ph.leftPawReach.value) || !nearEq(s_lastDrawn.rightPawReach,ph.rightPawReach.value));
     const uint32_t curOutlineRgb = kuro_outline::rgb24OrDefault(st.outlineColor);
     const uint64_t curPluginOverlaySig = g_app->pluginRuntime.overlayVisualSignature();

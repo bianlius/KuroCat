@@ -1,8 +1,8 @@
 # KuroCat · 编译与运行
 
-[← 返回六款皮肤图鉴](README.md)
+[← 返回七款皮肤图鉴](README.md)
 
-![六款内置角色皮肤](docs/skins/lineup.png)
+![内置角色皮肤；一家鼠见动作图](docs/skins/lineup.png)
 
 想使用图中的新增角色，请从本分支获取源码。已经运行本分支的用户可以直接右键点击桌宠，打开 **猫咪皮肤 🐱** 选择角色。
 
@@ -36,7 +36,7 @@ KuroCat.exe
 
 ## Linux
 
-Linux 版内置了月亮伊布、谜拟丘、耿鬼和迪莫。在 Debian 或 Ubuntu 上，可以用以下命令安装依赖、编译并启动。
+Linux 版内置了月亮伊布、谜拟丘、耿鬼、迪莫和一家鼠。在 Debian 或 Ubuntu 上，可以用以下命令安装依赖、编译并启动。
 
 ```sh
 sudo apt install g++ pkg-config libgtk-3-dev libcairo2-dev libx11-dev libxi-dev

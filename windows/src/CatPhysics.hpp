@@ -1,4 +1,5 @@
 #pragma once
+#include "../../shared/Rig.hpp"
 #define NOMINMAX
 #include <windows.h>
 #include <cmath>
@@ -26,10 +27,11 @@ enum class CatCoatTheme : int {
     Gengar = 8,
     Mimikyu = 9,
     Umbreon = 10,
-    Miao = 11
+    Miao = 11,
+    Maushold = 12
 };
 
-inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Miao) + 1;
+inline constexpr int BuiltInCoatCount = static_cast<int>(CatCoatTheme::Maushold) + 1;
 
 enum class CatHitZone {
     None,
@@ -121,7 +123,8 @@ struct CatSettings {
     bool supportsFootEasterEgg() const {
         return !usesBuiltInCoat(CatCoatTheme::Doraemon) && !usesBuiltInCoat(CatCoatTheme::Pikachu) &&
                !usesBuiltInCoat(CatCoatTheme::Gengar) && !usesBuiltInCoat(CatCoatTheme::Mimikyu) &&
-               !usesBuiltInCoat(CatCoatTheme::Umbreon) && !usesBuiltInCoat(CatCoatTheme::Miao);
+               !usesBuiltInCoat(CatCoatTheme::Umbreon) && !usesBuiltInCoat(CatCoatTheme::Miao) &&
+               !usesBuiltInCoat(CatCoatTheme::Maushold);
     }
 
     void loadFromRegistry() {
@@ -469,6 +472,7 @@ public:
     Spring1D earFold{0.0f};
     Spring1D earTwitch{0.0f};
 
+    Spring2D mausholdLookDelta[3];
     Spring2D eyeGaze{{0.0f, 0.0f}};
     Spring1D pupilScale{1.0f};
     Spring1D huntIntensity{0.0f};
@@ -535,6 +539,20 @@ public:
     std::vector<TabletStrokePoint> tabletTrail;
 
     bool leftPawOnMouse = false;
+    struct MausholdKey {
+        Pt point{}, target{};
+        Spring1D reach;
+        double lastTap = -1e9;
+    };
+    // Outer paws in slots 0/1, inner paws in 2/3.
+    MausholdKey mausholdKeys[4];
+    static int mausholdHand(float x) {
+        using namespace kurorig;
+        const float local = (x - kurorig::SeatX - MausholdSeatOffsetX) / MausholdScale + MausholdArtCenterX;
+        if (local < MausholdMouse1X) return 0;
+        if (local > MausholdMouse2X) return 1;
+        return 2 * local < MausholdMouse1X + MausholdMouse2X ? 2 : 3;
+    }
     bool leftPawTyping = false;
     bool rightPawTyping = false;
 
@@ -634,6 +652,11 @@ public:
         Pt pt = KeyboardLayout::canvasPointForKey(vk);
         hasLastTypedPoint_ = true;
         lastTypedPoint_ = pt;
+        if (settings.coatTheme == CatCoatTheme::Maushold && settings.customSkin.empty() && !passwordFieldFocused) {
+            auto& zone = mausholdKeys[mausholdHand(pt.x)];
+            zone.target = pt;
+            zone.lastTap = now;
+        }
 
         (void)activeKeys;
 
@@ -1146,6 +1169,52 @@ public:
             rightKey = recentRightKey_;
         }
 
+        const bool isMaushold = settings.coatTheme == CatCoatTheme::Maushold && settings.customSkin.empty();
+        if (isMaushold) {
+            bool held[4]{}, paired[4]{};
+            Pt spare[4]{};
+            for (auto key : orderedKeys) {
+                const Pt pt = KeyboardLayout::canvasPointForKey(visualKeyOf(key));
+                const int zone = mausholdHand(pt.x);
+                if (held[zone]) {
+                    spare[zone] = mausholdKeys[zone].target;
+                    paired[zone] = true;
+                }
+                mausholdKeys[zone].target = pt;
+                held[zone] = true;
+            }
+            for (int zone = 0; zone < 4; ++zone) {
+                const int other = zone ^ 2;
+                if (!paired[zone] || held[other]) continue;
+                const Pt current = mausholdKeys[zone].target, previous = spare[zone];
+                const bool left = zone == 0 || zone == 3;
+                const bool swap = left ? current.x > previous.x : current.x < previous.x;
+                const Pt extra = swap ? current : previous;
+                const float center = zone % 2 == 0 ? kurorig::MausholdMouse1X : kurorig::MausholdMouse2X;
+                const float local = (extra.x - kurorig::SeatX - kurorig::MausholdSeatOffsetX)/kurorig::MausholdScale + kurorig::MausholdArtCenterX;
+                if (std::abs(local-center) <= kurorig::MausholdTypingSharedRange) {
+                    mausholdKeys[other].target = extra;
+                    if (swap) mausholdKeys[zone].target = previous;
+                    held[other] = true;
+                }
+            }
+            for (int i = 0; i < 4; ++i) {
+                auto& zone = mausholdKeys[i];
+                if (passwordFieldFocused) zone = MausholdKey();
+                const bool active = held[i] || now - zone.lastTap < tapHoldWindow;
+                if (active) {
+                    const float blend = zone.reach.value < .01f ? 1.f : 1.f - std::exp(-dt*40.f);
+                    zone.point.x += (zone.target.x - zone.point.x)*blend;
+                    zone.point.y += (zone.target.y - zone.point.y)*blend;
+                }
+                zone.reach.target = active ? 1.f : 0.f;
+                zone.reach.step(dt, active ? 520.f : 245.f, 32.f);
+            }
+            if (!orderedKeys.empty()) rightKey = orderedKeys.back();
+            else if (rightKey == PhysicalKey::None) rightKey = leftKey;
+            leftKey = PhysicalKey::None;
+        }
+
         // Subtle mini-mouse movement
         bool hasRot = std::fabs(settings.rotationDeg) > 0.05f;
         float rotRad = hasRot ? (settings.rotationDeg * 3.14159265f / 180.0f) : 0.0f;
@@ -1376,9 +1445,10 @@ public:
         tailCurl.step(dt, 135.0f, 10.5f);
         tailAgility.step(dt, 40.0f, 10.0f);
 
-        leftPawReach.target = (leftPawTyping || leftPawOnMouse) ? 1.0f : 0.0f;
+        const bool pupMouse = isMaushold && !isTabletActive;
+        leftPawReach.target = (leftPawOnMouse || (!pupMouse && leftPawTyping)) ? 1.0f : 0.0f;
         rightPawReach.target = rightPawTyping ? 1.0f : 0.0f;
-        leftPawReach.step(dt, 360.0f, 24.0f);
+        leftPawReach.step(dt, pupMouse ? 185.0f : 360.0f, 24.0f);
         rightPawReach.step(dt, 360.0f, 24.0f);
         leftPaw.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
@@ -1387,16 +1457,19 @@ public:
 
         // 4. Body lean, squash & ear motion
         float targetShiftX = 0.0f, targetBodyTilt = 0.0f;
-        if (leftPawOnMouse && !rightPawTyping) {
-            targetShiftX = -10.0f;
-            targetBodyTilt = -0.075f;
-        } else if (leftPawOnMouse && rightPawTyping) {
-            targetShiftX = -3.0f;
-            targetBodyTilt = (rightPaw.point().x - 196.0f) * 0.0008f;
-        } else if (leftPawTyping || rightPawTyping) {
-            float avgX = ((leftPawTyping ? leftPaw.point().x : 184.0f) + (rightPawTyping ? rightPaw.point().x : 184.0f)) * 0.5f;
-            targetShiftX = (avgX - 184.0f) * 0.14f;
-            targetBodyTilt = (avgX - 184.0f) * 0.0011f;
+        // Maushold solves each adult's keyboard lean independently of the pup's mouse.
+        if (!isMaushold) {
+            if (leftPawOnMouse && !rightPawTyping) {
+                targetShiftX = -10.0f;
+                targetBodyTilt = -0.075f;
+            } else if (leftPawOnMouse && rightPawTyping) {
+                targetShiftX = -3.0f;
+                targetBodyTilt = (rightPaw.point().x - 196.0f) * 0.0008f;
+            } else if (leftPawTyping || rightPawTyping) {
+                float avgX = ((leftPawTyping ? leftPaw.point().x : 184.0f) + (rightPawTyping ? rightPaw.point().x : 184.0f)) * 0.5f;
+                targetShiftX = (avgX - 184.0f) * 0.14f;
+                targetBodyTilt = (avgX - 184.0f) * 0.0011f;
+            }
         }
         bodyShiftX.target = std::clamp(targetShiftX, -16.0f, 16.0f);
         bodyTilt.target = std::clamp(targetBodyTilt, -0.12f, 0.12f) + scruffSwing.value * scruff;
@@ -1434,37 +1507,60 @@ public:
 
         float winW = std::max(1.0f, (float)(windowRect.right - windowRect.left));
         float winScale = std::max(0.2f, winW / CanvasWidth);
-        float headCanvasX = settings.flipHorizontal ? (CanvasWidth - eyeOrigin.x) : eyeOrigin.x;
-        float headCanvasY = eyeOrigin.y;
-        if (hasRot) {
-            float fitScale = 1.0f - std::fabs(std::sin(rotRad)) * 0.14f;
-            float dx = headCanvasX - CanvasWidth * 0.5f;
-            float dy = headCanvasY - CanvasHeight * 0.5f;
-            headCanvasX = CanvasWidth * 0.5f + (dx * std::cos(rotRad) - dy * std::sin(rotRad)) * fitScale;
-            headCanvasY = CanvasHeight * 0.5f + (dx * std::sin(rotRad) + dy * std::cos(rotRad)) * fitScale;
-        }
-        float headScreenX = (float)windowRect.left + headCanvasX * winScale;
-        float headScreenY = (float)windowRect.top  + headCanvasY * winScale;
+        auto lookTarget = [&](Pt eyeOrigin) -> Pt {
+            float headCanvasX = settings.flipHorizontal ? (CanvasWidth - eyeOrigin.x) : eyeOrigin.x;
+            float headCanvasY = eyeOrigin.y;
+            if (hasRot) {
+                float fitScale = 1.0f - std::fabs(std::sin(rotRad)) * 0.14f;
+                float dx = headCanvasX - CanvasWidth * 0.5f;
+                float dy = headCanvasY - CanvasHeight * 0.5f;
+                headCanvasX = CanvasWidth * 0.5f + (dx * std::cos(rotRad) - dy * std::sin(rotRad)) * fitScale;
+                headCanvasY = CanvasHeight * 0.5f + (dx * std::sin(rotRad) + dy * std::cos(rotRad)) * fitScale;
+            }
+            float headScreenX = (float)windowRect.left + headCanvasX * winScale;
+            float headScreenY = (float)windowRect.top  + headCanvasY * winScale;
 
-        float rawWorldDx = (float)engine.lastCursorPos.x - headScreenX;
-        float rawWorldDy = (float)engine.lastCursorPos.y - headScreenY;
-        float localWorldDx = hasRot ? (rawWorldDx * std::cos(-rotRad) - rawWorldDy * std::sin(-rotRad)) : rawWorldDx;
-        float localWorldDy = hasRot ? (rawWorldDx * std::sin(-rotRad) + rawWorldDy * std::cos(-rotRad)) : rawWorldDy;
-        float curDx = (localWorldDx / 290.0f) * flipSign;
-        float curDy = localWorldDy / 260.0f;
-        float curMag = std::hypot(curDx, curDy);
-        float clampedCur = std::min(1.0f, curMag);
-        float cursorNX = curMag > 0.001f ? (curDx / curMag) * clampedCur : 0.0f;
-        float cursorNY = curMag > 0.001f ? (curDy / curMag) * clampedCur : 0.0f;
+            float rawWorldDx = (float)engine.lastCursorPos.x - headScreenX;
+            float rawWorldDy = (float)engine.lastCursorPos.y - headScreenY;
+            float localWorldDx = hasRot ? (rawWorldDx * std::cos(-rotRad) - rawWorldDy * std::sin(-rotRad)) : rawWorldDx;
+            float localWorldDy = hasRot ? (rawWorldDx * std::sin(-rotRad) + rawWorldDy * std::cos(-rotRad)) : rawWorldDy;
+            float curDx = (localWorldDx / 290.0f) * flipSign;
+            float curDy = localWorldDy / 260.0f;
+            float curMag = std::hypot(curDx, curDy);
+            float clampedCur = std::min(1.0f, curMag);
+            float cursorNX = curMag > 0.001f ? (curDx / curMag) * clampedCur : 0.0f;
+            float cursorNY = curMag > 0.001f ? (curDy / curMag) * clampedCur : 0.0f;
 
-        float lookX = cursorNX, lookY = cursorNY;
-        if (typingRecently && !mouseMovedRecently && hasLastTypedPoint_) {
-            lookX = std::clamp((lastTypedPoint_.x - eyeOrigin.x) / 95.0f, -0.85f, 0.85f);
-            lookY = std::clamp((lastTypedPoint_.y - eyeOrigin.y) / 125.0f, -0.3f, 0.92f);
-        } else if (typingRecently && mouseMovedRecently && hasLastTypedPoint_) {
-            float kdx = std::clamp((lastTypedPoint_.x - eyeOrigin.x) / 95.0f, -0.85f, 0.85f);
-            lookX = cursorNX * 0.72f + kdx * 0.28f;
-            lookY = cursorNY * 0.72f + 0.25f;
+            float lookX = cursorNX, lookY = cursorNY;
+            if (typingRecently && !mouseMovedRecently && hasLastTypedPoint_) {
+                lookX = std::clamp((lastTypedPoint_.x - eyeOrigin.x) / 95.0f, -0.85f, 0.85f);
+                lookY = std::clamp((lastTypedPoint_.y - eyeOrigin.y) / 125.0f, -0.3f, 0.92f);
+            } else if (typingRecently && mouseMovedRecently && hasLastTypedPoint_) {
+                float kdx = std::clamp((lastTypedPoint_.x - eyeOrigin.x) / 95.0f, -0.85f, 0.85f);
+                lookX = cursorNX * 0.72f + kdx * 0.28f;
+                lookY = cursorNY * 0.72f + 0.25f;
+            }
+            return {lookX, lookY};
+        };
+        const Pt look = lookTarget(eyeOrigin);
+        float lookX = look.x, lookY = look.y;
+        if (isMaushold) {
+            using namespace kurorig;
+            constexpr float xs[] = {MausholdMouse0X, MausholdMouse1X, MausholdMouse2X};
+            for (int i = 0; i < 3; ++i) {
+                const float y = i == 0 ? MausholdPupEyeY : MausholdAdultEyeY;
+                Pt origin = {
+                    eyeOrigin.x + MausholdSeatOffsetX + (xs[i] - MausholdArtCenterX) * MausholdScale,
+                    SeatAnchor.y + MausholdSeatOffsetY + (y - MausholdArtSeatY) * MausholdScale};
+                if (i == 0 && pupMouse) {
+                    origin = {MausholdPupMouseBaseX + MausholdPupSideX,
+                              MausholdPupMouseBaseY + MausholdPupSideY};
+                }
+                const Pt local = lookTarget(origin);
+                mausholdLookDelta[i].setTarget(holdsGamepad() || sleepiness > 0.45f ? Pt{0,0} :
+                                               Pt{local.x - look.x, local.y - look.y});
+                mausholdLookDelta[i].step(dt, 210.0f + hunt * 80.0f, 21.0f);
+            }
         }
 
         float wantMusic = (isMusicPlaying && settings.autoHeadphonesOnMusic) ? 1.0f : 0.0f;

@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-12-17（当前最新线上版本：`v1.8.2`）
+最后更新：2026-12-23（当前最新线上版本：`v1.8.2`）
 
 ---
 
@@ -61,6 +61,23 @@
 
 | 优先级 | 状态 | 问题描述与明确要求 | 涉及端 | 备注 |
 |---|---|---|---|---|
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **滑动鼠标时两只大鼠一起左移**。一家鼠跳过通用键鼠侧倾，保留整头追踪、小鼠操作和大鼠各自的按键前倾。 | macOS / Windows / Linux | 逐帧对比静止与左右滑鼠，覆盖无按键、A 键和回车键。 |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠两只大鼠打字时手臂过长**。四只手优先就近按键，远键由各自的身体前倾和侧移补偿，限制伸长并保持臂宽。 | macOS / Windows / Linux | [过渡](screenshots/maushold-typing-7.png) · [四键](screenshots/maushold-typing-12.png) · [远键](screenshots/maushold-typing-18.png) · [跨排](screenshots/maushold-typing-19.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠头身画风不一致**。收浅下巴阴影，统一耳缘、爪尖和脚底的明暗，保留整头跟随。 | macOS / Windows / Linux | [待机](screenshots/maushold-style-desk-0.png) · [转头](screenshots/maushold-style-look-left.png) · [低头](screenshots/maushold-style-look-down.png) · [伸手](screenshots/maushold-style-desk-15.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠跟随光标时只有五官移动**。三只鼠各自转动整个头部，颈肩连接点固定，保留原有双手动作。 | macOS / Windows / Linux | [左](screenshots/maushold-head-left.png) · [右](screenshots/maushold-head-right.png) · [上](screenshots/maushold-head-up.png) · [下](screenshots/maushold-head-down.png) · [近处](screenshots/maushold-head-near.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **幼鼠直立伸手操作鼠标**。正脸侧身，站位不随鼠标改变，双臂等宽伸出并随鼠标移动和点击。 | macOS / Windows / Linux | [待机](screenshots/maushold-upright-idle.png) · [中段](screenshots/maushold-upright-mid.png) · [左上](screenshots/maushold-upright-left.png) · [右下](screenshots/maushold-upright-right.png) · [点击](screenshots/maushold-upright-press.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠幼鼠改为正脸、侧身**。站立和趴在鼠标上时均露出双眼，保留两只手的操作和身体朝向。 | macOS / Windows / Linux | [站姿](screenshots/maushold-front-face-idle.png) · [趴姿](screenshots/maushold-front-face-prone.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠幼鼠站着推鼠标，手伸得过长**。改为胸腹趴在鼠标上，后腿向后舒展，双手短距离滑动。 | macOS / Windows / Linux | [过渡](screenshots/maushold-prone-mid.png) · [左上](screenshots/maushold-prone-left.png) · [右下](screenshots/maushold-prone-right.png) · [点击](screenshots/maushold-prone-press.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠幼鼠侧身时五官和手臂仍像正面**。侧脸露出近眼，鼻口转向鼠标，远臂藏在胸后，近臂屈肘向前。 | macOS / Windows / Linux | [待机](screenshots/maushold-profile-idle.png) · [中段](screenshots/maushold-profile-mid.png) · [推鼠标](screenshots/maushold-profile-push.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠幼鼠侧身时整身歪斜**。独立绘制侧身轮廓，双脚站稳，双手向前推。 | macOS / Windows / Linux | [待机](screenshots/maushold-turn-idle.png) · [中段](screenshots/maushold-turn-mid.png) · [左上](screenshots/maushold-turn-left.png) · [右下](screenshots/maushold-turn-right.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠幼鼠侧身双手推鼠标**。幼鼠在鼠标左侧随动，双手分握上沿和侧边。 | macOS / Windows / Linux | [待机](screenshots/maushold-push-idle.png) · [中段](screenshots/maushold-push-mid.png) · [左上](screenshots/maushold-push-left.png) · [右下](screenshots/maushold-push-right.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠三只鼠视线跟随不明显**。按各自眼位追踪，黑眼睛带动高光，鼻口随转头移动。 | macOS / Windows / Linux | [左看](screenshots/maushold-look-left.png) · [右看](screenshots/maushold-look-right.png) · [近处](screenshots/maushold-look-near.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠伸手僵硬、肩部间隙过大**。大鼠按键就近换手，肩根内收，手腕沿弧线落下。 | macOS / Windows / Linux | [中间键](screenshots/maushold-soft-center.png) · [四键](screenshots/maushold-soft-four.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠双臂还原和伸爪**。同一只鼠的双臂共用轮廓、爪尖阴影和指缝。待机左右镜像，活动臂沿曲线等宽伸出。 | macOS / Windows / Linux | [待机](screenshots/maushold-arms-idle.png) · [伸手](screenshots/maushold-arms-keys.png) |
+| **P1** | 🟢 已覆盖安装（macOS，视觉待验收） | **一家鼠改为三口之家，消除活动手臂肩部封口线**。去掉右幼鼠，左幼鼠操作鼠标，两只大鼠就近分管键盘，支持同时伸手。下方四鼠记录为历史版本。 | macOS / Windows / Linux | [待机](screenshots/maushold-three-idle.png) · [键鼠同用](screenshots/maushold-three-keys.png) |
+| **P2** | 🟢 已覆盖安装（macOS） | **一家鼠卷尾归属与形状**。两只大鼠的卷尾有较宽的尾根和白色圆尾尖，两只幼鼠保留短尾。 | macOS / Windows / Linux | [待机](screenshots/maushold-front-idle.png) |
+| **P2** | 🟢 已完成（本地，视觉待验收） | **一家鼠正面并排，四只分工**。左幼鼠操作鼠标，左大鼠、右大鼠、右幼鼠按就近原则分别负责键盘左、中、右区。跨区按键可同时伸爪。 | macOS / Windows / Linux | [待机](screenshots/maushold-front-idle.png) · [键鼠同用](screenshots/maushold-front-keys.png) |
+| **P1** | 🟢 已修复（本地，视觉待验收） | **一家鼠轮廓锯齿、幼鼠前臂缺口与灰块**。按参考图重描四只鼠，补齐遮挡处，修正右幼鼠够不到左侧键位的问题。 | macOS / Windows / Linux | [待机实图](screenshots/maushold-curves-idle.png) · [伸手实图](screenshots/maushold-curves-reach.png) |
 | **P2** | 🟢 已完成（本地） | **增强迪莫视线跟随**。固定虹膜底色，增大瞳孔和高光位移，低头看键位更明显。 | macOS / Windows / Linux | 沿用共用键鼠视线输入与过渡。 |
 | **P2** | 🟢 已完成（本地） | **角色更名为迪莫**。三端菜单和设置使用新名称，原有皮肤选择继续生效。 | macOS / Windows / Linux | 保留 `builtin:miao`。 |
 | **P1** | 🟢 已修复（本地） | **迪莫腕部横线、尾巴下方后腿白缝**。腕部沿臂长方向补齐颜色，左后腿轮廓与高光固定在身体上。 | macOS / Windows / Linux | [待机、打字、键鼠同用和拎起](skins/miao.png) |
@@ -69,6 +86,9 @@
 | **P1** | 🟢 已修复（本地） | **迪莫折耳时耳根和头顶分离**。让耳根在头顶轮廓后方转动，去掉白缝与悬空线条。 | macOS / Windows / Linux | [关闭贴纸描边检查耳根](screenshots/miao-ear-fold.png) |
 | **P1** | 🟢 已修复（本地） | **迪莫伸展前肢时腹部出现透明缺口**。补齐前肢后方的躯干并清除原前臂残线，保留后爪位置和前肢宽度。 | macOS / Windows / Linux | [待机、打字、键鼠同用与拎起](skins/miao.png) |
 | **P2** | 🟢 已完成（本地，视觉待验收） | **新增内置自绘角色「迪莫」**：按用户提供的坐姿参考图，以内置自绘角色方式新增蓝色小猫「迪莫」（洛克王国，三语名 迪莫 / Dimo / Димо）。黄色耳尖与额头 V 字纹、白色锯齿脸罩与胸毛、棕色大眼、张嘴尖牙与星形尾巴；待机四爪外露，敲键盘/握鼠标时前臂保持原宽伸长、后爪留在原地，支持转头、眨眼/隐私闭眼、睡眠、折耳、拎起携带键鼠、贴纸白边与自定义描边色、共用键鼠视线。 | macOS / Windows / Linux | 美术单源 `shared/miao-art.json`（68 条路径，由 `scripts/build-miao-art.py` 描摹、`scripts/gen-miao.py` 生成三端），参数在 `shared/rig.json` 的 `miao` 段；[动作表](screenshots/miao-self-drawn-poses.png) · [参考对比](screenshots/miao-reference-vs-native.png) · [四格实图](skins/miao.png) |
+| **P1** | 🟢 已修复（本地，视觉待验收） | **一家鼠鼠标位置与八眼异常**。鼠标由四鼠右侧（x=328）改回画布左侧默认位（x=78），并改为左小鼠握鼠标、右小鼠敲键盘；左幼鼠臂根/爪美术移到身体左缘，握鼠标与打字时手臂都从身体自然伸出、不再穿模。八眼 `eyeX/eyeY` 数组顺序与眼路径错位（前 6 只偏 45–104 美术单位）已修正，高光不再被裁掉、眨眼不再把眼睛推离原位。 | macOS / Windows / Linux | [眼睛修复对比](screenshots/maushold-eyes-fix-comparison.png) · [键鼠场景](screenshots/maushold-mouse-eye-fix.png) · [十一动作图](screenshots/maushold-self-drawn-poses.png) |
+| **P1** | 🔴 旧方案已撤回 → 🟢 已重做（本地，视觉待验收） | **一家鼠四鼠改为参考图逐只描摹的独立精灵**。此前「切割连体图」与「参数化圆形重绘」两版均被用户否定；现按官方参考图真实轮廓、色块、眼睛高光、阴影和遮挡关系逐只描摹成四套独立路径，按参考图原位叠放，静止时不露外伸手臂，描边减薄。视觉还原度大幅提升，仍需用户确认。 | macOS / Windows / Linux | [还原对比](screenshots/maushold-redrawn-vs-reference.png) · [十一动作图](screenshots/maushold-redrawn-poses.png) |
+| **P2** | 🟢 已完成（本地，视觉待验收） | **新增内置自绘角色「一家鼠 · 四口之家」**：按官方 Family of Four 立绘，把两只大鼠和两只小鼠作为一个整体桌宠描摹为内置自绘角色（中 / 英 / 俄：一家鼠 / Maushold / Маушхолд）。八只眼共用眨眼与键鼠视线；四只鼠牵手成队并整体轻微摆动，左小鼠伸爪敲键盘、右小鼠伸爪握鼠标（该皮肤鼠标实际绘制在四鼠右侧，四鼠整体略左移留位、脚底与迪莫对齐不裁切）；两只大鼠不做操作臂；整体支持转头、睡眠、拎起携带键鼠、贴纸白边与自定义描边色。三端菜单、设置、命中、握点、绘制与脏检查已接入。 | macOS / Windows / Linux | 美术源 `assets/references/maushold-family-of-four-official.png` 与平涂 `maushold-sitting-front.png`；单源 `shared/maushold-art.json`（42 条路径）、`scripts/build-maushold-art.py` / `scripts/gen-maushold.py`、`shared/rig.json` 的 `maushold` 段；[十一动作图](screenshots/maushold-self-drawn-poses.png) · [参考对比](screenshots/maushold-reference-vs-native.png) |
 | **P1** | 🟢 已修复（2026-12-17） | **合并上游后重新出现更新提醒**。移除应用更新器，保留菜单内的本地日志。 | macOS / Windows / Linux | 见第一节第 5 条及 `scripts/check-no-updater.py`。 |
 | **P1** | 🟢 已合并（2026-12-14，本机已覆盖安装） | **从原版工程（`upstream/chanke17`）拉取 v1.8.0 → v1.8.2 最新代码并解决冲突**：合入插件市场（`.kuroplugin` v1）、统一资产拖放路由、Windows/Linux 圆角键盘与三端可选描边色、SHA-256SUMS 更新回退通道、Linux udev 权限规则与 X11/AT-SPI 加固等 33 个上游提交；逐处解决 11 个冲突，**严格保留本地自定义皮肤与红线**：耿鬼 / 谜拟丘 / 哆啦 A 梦 / 皮卡丘 / 月亮伊布造型、谜拟丘直臂打字与握鼠标、原位跟手拖拽的 scruff 跟手逻辑（Windows `main.cpp` 保留本地拖拽块，不回退到上游 helper）、哆啦 A 梦 `faceYawSqueeze` 与共享 `rig.json` 参数、`whiteOutline`。上游更新器在自动合并中丢失的状态属性（`availableUpdate*` / `isUpdating` / `suppressAutoUpdatePrompt`）、`CryptoKit/Security` 导入、`newestDownloadedCopy` / `switchToDownloadedCopy` / `testHourlyToast` 已补齐，并移除重复的 `isVersion`。 | macOS / Windows / Linux | 全部必测通过：check-rig / check-skins / check-eye-closure / parse_test / update_verify_test / music-players / `./build.sh`（Universal 双架构 + 签名）。 |
 | **P2** | 🟢 已修复并覆盖安装 | **哆啦 A 梦转头显得扁、脸部中间平**：按官方设定图与多视角侧脸参考，头壳轮廓为正圆不压窄，白脸应随转头收拢、露出蓝色头壳。新增共享 `faceYawSqueeze: 0.4`（极限保留约 60% 宽度）。2026-12-09 修正深度计算顺序：深度改用**未收窄**的球面坐标（中央保持最深），收窄只作用于横向位置，`faceDepth` 调为 30，使中央与边缘的位移差不再被收窄抹平、五官视差明显增强。**不使用阴影 / 明暗渐变**；2026-12-09 进一步去除白脸原有的淡蓝边缘渐变（径向渐变外缘改为纯白），脸部为均匀纯白。正面帧造型不变。蓝壳（位图）随转头做轻微横向收窄（极限 12%，`yaw=0` 时为 1），增加球体转动感。 | macOS / Windows（Linux 尚无该角色） | 参数单源 `shared/rig.json` 并生成三端；转头预览 `docs/screenshots/doraemon-turn-squeeze.png`；深度修复对比 `docs/screenshots/doraemon-turn-bulge-fix.png`；蓝壳收窄对比 `docs/screenshots/doraemon-shell-narrow.png`；纯白对比 `docs/screenshots/doraemon-face-pure-white.png`；参考图见 `docs/screenshots/doraemon-ref-*.png`。 |
@@ -151,6 +171,180 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### 一家鼠滑动鼠标时固定大鼠站位（2026-12-23，未发布）
+
+- 一家鼠停用通用键鼠动作带来的整组横移和侧倾，保留拎起摆动、待机呼吸、独立转头与各自的打字前倾。其他皮肤继续使用原逻辑。
+- 同步模拟有无滑鼠的两组输入，在无按键、按 A、按回车三种场景下各比较 36 帧。两只大鼠的位置和身体角度逐帧一致，小鼠正常伸手。键盘、键鼠同用与停打后恢复跟随的视线检查通过。
+- 项目必测和 macOS 通用版签名验证通过。已备份旧版至 `backups/KuroCat-20261223-202348.app`，覆盖安装并重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠大鼠打字前倾与手臂长度限制（2026-12-23，未发布）
+
+- 每只大鼠按两手所需距离决定前倾和侧移，侧移最多 5.5 个原画单位，前倾投影最多约 10°。双脚先固定，超过屈身余量后随身体下沉到键盘后方。手掌中心至肩颈连接点的直线距离上限取待机肩颈至掌心距离加掌半径之和的 1.7 倍。拎起携带道具沿用原有轨迹。
+- 每半边键盘优先分配给最近的手。同区双键靠近分界时由空闲手分担，按左右顺序分配。松键放缓回位，跨排组合键让近侧手臂收肘。保留小鼠、键盘布局、臂宽和整头跟随。
+- 逐键落点、同区双键、135 组跨端姿势与项目必测通过。已核对跨排与最远键预览，验证 macOS 通用版签名，备份旧版至 `backups/KuroCat-20261223-201834.app` 后覆盖安装并重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠头身配色与阴影（2026-12-23，未发布）
+
+- 收窄并调浅下巴阴影，沿脸颊轮廓过渡到肩部。耳缘、爪尖、脚底使用同一灰度，蓝色衣裤沿身体弧线收边，裤脚增加同色系阴影。
+- 减轻转头时的横向压缩和眼睛相对脸部的位移。保留三只鼠各自转头、小鼠直立和双手操作。检查待机、转头、低头、伸手预览和 135 组跨端姿势。
+- 项目必测和 macOS 通用版签名验证通过。旧版备份于 `backups/KuroCat-20261223-200941.app`，已覆盖安装并重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠三只鼠整头跟随光标（2026-12-23，未发布）
+
+- 每只鼠根据自身到目标的方向转头。耳朵、脸颊、五官和阴影同步移动，轮廓在颈部平滑过渡到固定的肩膀。白边和点击判定沿用转动后的轮廓。幼鼠继续直立伸手操作鼠标。
+- 对照 135 组 Swift 与 C++ 姿势，检查头顶随动和脚部固定，并核对四向及近距离预览。打字、键鼠同用和停打后恢复跟随均通过检查。
+- 项目必测与 macOS 通用版签名验证通过。旧版已备份至 `backups/KuroCat-20261223-200256.app`，已覆盖安装并重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠直立伸手操作鼠标（2026-12-23，未发布）
+
+- 按最新要求，幼鼠操作鼠标时沿用待机的正脸、直立侧身和尾巴位置。滑动、按压和收手只改变双臂与手掌，保留双眼独立跟随键鼠的行为。此前趴姿不再使用，鞠躬方案已撤下。
+- 固定两只手在鼠标上沿和近侧的落点，保留前后遮挡。检查待机、过渡与完全伸手时的站位、臂宽和双手落点。
+- 项目必测、135 组姿态对照和 macOS 通用版签名验证通过。已核对旧版备份 `backups/KuroCat-20261223-195320.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠正脸与侧身（2026-12-23，未发布）
+
+- 按最新要求，幼鼠站立、趴下、拎起共用正面耳朵、脸颊和鼻口，双眼同步眨眼并跟随键鼠。保留侧身站位、趴姿、尾巴和前后手遮挡。此前侧脸与远眼隐藏的记录仅供追溯。
+- 检查各个姿势的六眼图层数量，并验证四个方向追踪时幼鼠双眼留在轮廓内。滑到最右时右耳略遮大鼠卷尾边缘。
+- 项目必测、135 组姿态对照和 macOS 通用版签名验证通过。已备份至 `backups/KuroCat-20261223-194813.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠趴在鼠标上滑动（2026-12-23，未发布）
+
+- 普通鼠标模式下，从侧身站姿平滑过渡到趴姿，胸腹贴住鼠标上部，后腿、短尾向后伸展，保留朝右的侧脸。操作结束后恢复站立，拎起、数位板和触控板保持各自的动作。
+- 身体跟随鼠标位移的 84%，双手跟随各自的落点补足其余位移。按下鼠标时胸腹与手腕一起下沉。视线起点跟随姿态。增加中段和完全趴下时的肩腕距离检查，并核对臂宽、双手接触点与点击效果。
+- 项目必测、135 组姿态对照和 macOS 通用版签名验证通过。已备份至 `backups/KuroCat-20261223-194511.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠侧脸与双臂遮挡（2026-12-23，未发布）
+
+- 幼鼠使用朝右的轮廓，远耳在额头后方，鼻尖与单侧嘴线贴合脸颊。侧面只露出近侧眼睛，保留视线追踪和眨眼，拎起转正时远眼逐渐显露。
+- 远肩由躯干遮挡，近肩连接下弯的前臂。双手沿不同弧线搭在鼠标上沿及侧边。按曲线切线的法线计算手臂轮廓，保持整个动作的臂宽。
+- 修正[转身中段](screenshots/maushold-profile-turn.png)鼻口轮廓方向，增加鼻尖宽度、可见眼数和远臂遮挡检查。项目必测、135 组姿态对照和 macOS 签名验证通过。已备份至 `backups/KuroCat-20261223-193657.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠侧身轮廓与站姿（2026-12-23，未发布）
+
+- 幼鼠朝右侧身时，近耳较圆、远耳略窄，脸颊、背部、前后脚和短尾沿同一方向转动。待机取消整体倾斜，推鼠标时略微前倾。近侧手臂从肩头自然弯向前方，保留双手握点、臂宽和[向右看的眼部间距](screenshots/maushold-turn-gaze.png)。
+- 拎起和放下时按对应曲线在正面与侧身间连续过渡，描边和点击范围共用当前轮廓。两只大鼠、触控板和数位板保持原有动作。
+- 项目必测、135 组 Swift/C++ 姿态对照及 macOS 通用版签名验证通过。已备份至 `backups/KuroCat-20261223-191814.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠幼鼠侧身双手推鼠标（2026-12-23，未发布）
+
+- 普通鼠标模式下，幼鼠移到鼠标左侧并向右转身，移动时身体跟随鼠标位移的 90%，两手分别搭在上沿和近侧。双臂保持固定宽度，停下后一起收手。拎起时渐变回正面携带姿势，数位板和触控板保留原有操作。
+- 幼鼠视线起点随站位调整，两只大鼠继续按原分区操作键盘。新增双手接触点、近侧手腕与幼鼠站位跨端对照。限制侧身向右看的幅度，保留[眼睛与脸颊的间距](screenshots/maushold-push-gaze.png)。
+- 项目必测、135 组姿态对照及 macOS 通用版签名验证通过。已备份至 `backups/KuroCat-20261223-191130.app` 并覆盖安装、重启。Windows 和 Linux 未实机运行。
+
+### 一家鼠独立视线追踪（2026-12-23，未发布）
+
+- 沿用通用键鼠视线输入，按三只鼠各自坐姿眼位修正方向。眼睛先行，鼻口随后，幼鼠按脸型缩小位移。闭眼线与高光跟随眼睛，点击区域仍以身体轮廓为准。
+- 已检查左右、[上看](screenshots/maushold-look-up.png)、[下看](screenshots/maushold-look-down.png)及两只大鼠之间的近距目标。纯打字、键鼠并用、停打恢复追踪和 135 组 Swift/C++ 姿态对照通过。
+- 项目必测与 macOS 通用版签名验证通过，已备份至 `backups/KuroCat-20261223-181755.app` 并覆盖安装、重启。Windows 和 Linux 已同步，未实机运行。
+
+### 一家鼠就近换手与肩腕弧度（2026-12-23，未发布）
+
+- 项目必测、macOS 通用版构建及签名验证通过。已备份至 `backups/KuroCat-20261223-174128.app` 并覆盖安装、重启。Windows 和 Linux 已同步，未实机运行。
+
+- 对照宝可梦官网[三口之家](https://www.pokemon.com/static-assets/content-assets/cms2/img/pokedex/full/925_f2.png)和[四口之家](https://www.pokemon.com/static-assets/content-assets/cms2/img/pokedex/full/925.png)的肩部与手掌，保留三只正面站位、卷尾与左幼鼠操作鼠标。伸手时肩根靠近身体，肘部和手腕分别控制曲线起止方向。爪尖增加拇指轮廓，阴影与指缝跟随手腕转动。
+- 两只大鼠继续按站位分管左右键区，每只按键帽中心选择更近的手。四只手独立伸出和收回，同手换键平滑移动，中途略微抬腕。跨端场景检查五个活动爪位、待机镜像、臂宽与键位命中。
+- [待机](screenshots/maushold-soft-idle.png) · [半程](screenshots/maushold-soft-mid.png) · [外侧键](screenshots/maushold-soft-keys.png) · [中间键](screenshots/maushold-soft-center.png) · [四键同按](screenshots/maushold-soft-four.png) · [拎起](screenshots/maushold-soft-lift.png)
+
+### 一家鼠双臂还原与活动（2026-12-23，未发布）
+
+- 项目必测、macOS 通用版构建及签名验证通过，已备份到 `backups/KuroCat-20261223-173225.app` 并覆盖安装、重启。Windows 和 Linux 共用场景通过姿势检查，未实机运行。
+
+- 对照[正面参考图](../assets/references/maushold-front-row.png)，保留三口之家、双卷尾和原键鼠分工。去掉身体轮廓中的固定臂和爪尖残线，两臂从颈下自然垂落，使用相同的肩线、手腕、阴影和指缝。伸手时改变爪位，肩线沿前臂方向接入，爪尖细节随手腕转动。
+- 检查待机左右镜像、每条手臂从肩至腕 13 个截面的宽度及按键落点。[待机](screenshots/maushold-arms-idle.png) · [半程](screenshots/maushold-arms-mid.png) · [键鼠同用](screenshots/maushold-arms-keys.png) · [向内伸手](screenshots/maushold-arms-center.png) · [拎起](screenshots/maushold-arms-lift.png)
+
+### 一家鼠三口之家与肩部接缝（2026-12-23，未发布）
+
+- 项目必测和 macOS 通用版构建通过，已备份至 `backups/KuroCat-20261223-172321.app`，覆盖安装并重启，签名与可执行文件一致性校验通过。Windows 和 Linux 已同步，未实机运行。
+
+- 保留内置标识。移除右幼鼠的美术、眼睛、命中与第三键区，两只大鼠移到各自键区中央，按键帽横向位置就近分配，右大鼠接手拎起时的键盘。保留双卷尾、左幼鼠的短尾和鼠标操作。
+- 活动手臂的两侧轮廓从躯干内部起笔，仅填色层向肩内延伸出圆弧。蓝上衣处由衣色过渡到前臂毛色。测试覆盖臂根两端均在身体内、肩部无封口描边、肩腕等宽及两键区同时伸爪。
+- [待机](screenshots/maushold-three-idle.png) · [伸手中段](screenshots/maushold-three-mid.png) · [鼠标与左右键区](screenshots/maushold-three-keys.png) · [拎起](screenshots/maushold-three-lift.png)
+
+### 一家鼠卷尾轮廓修正（2026-12-23，未发布）
+
+- 项目必测、macOS 通用版构建及签名验证通过，已覆盖安装并重启。旧版备份为 `backups/KuroCat-20261223-170721.app`。
+
+- 对照[官方立绘](../assets/references/maushold-family-of-four-official.png)，按右侧可见的尾巴重绘两只大鼠的卷尾，改用闭合轮廓表现根部、细弧与白色圆尾尖。左侧尾巴因参考图存在遮挡，沿用右侧形状并向身体内侧收拢。保留两只幼鼠的短尾和键鼠分工。[待机](screenshots/maushold-front-idle.png) · [键鼠同用](screenshots/maushold-front-keys.png)
+
+### 一家鼠双卷尾（2026-12-23，未发布）
+
+- 三端共用美术已更新，项目必测和 macOS 通用版构建通过。已备份旧版至 `backups/KuroCat-20261223-165850.app`，覆盖安装并重启，签名和可执行文件一致性已验证。
+
+- 给穿浅蓝裤子的左大鼠补上卷尾。两只大鼠共用同一条曲线路径，分别向左、向右卷起，各自随身体摆动。幼鼠短尾和键鼠分工保持不变。[待机](screenshots/maushold-front-idle.png) · [同时操作键鼠](screenshots/maushold-front-keys.png)
+
+### 一家鼠卷尾归属修正（2026-12-23，未发布）
+
+- 正面参考图误把卷尾画在右幼鼠身上。按用户纠正，将卷尾连到穿浅蓝上衣的右大鼠身后，随大鼠独立摆动。两只幼鼠使用对称短尾，键鼠分工不变。
+
+### 一家鼠正面站姿与三个键区（2026-12-23，未发布）
+
+- 以仓库里的原图生成[正面参考图](../assets/references/maushold-front-row.png)，依图绘制独立矢量轮廓，沿用内置标识、浅蓝衣裤、独立待机摆动和共用键鼠视线。以下历史记录中的牵手姿势及旧分工已被本版取代。
+- 左幼鼠专管指针。其余三只按键帽中心与各自站位的横向距离分区，待机摆动不改变归属。每区独立保留短按和伸爪进度，同区优先响应最后按下且仍按住的键，跨区可以同时按。固定臂宽，携带键盘时降低握点并与身体同步摆动。
+- [原生待机](screenshots/maushold-front-idle.png) · [伸爪中段](screenshots/maushold-front-mid.png) · [鼠标与三个键区](screenshots/maushold-front-keys.png) · [拎起](screenshots/maushold-front-lift.png)。在共享场景测试中检查四只鼠的落点、臂宽和命中，Swift 与 C++ 对照四个爪位及道具变换。Windows、Linux 未实机运行。
+
+### 一家鼠轮廓和前爪修复（2026-12-22，未发布）
+
+- 对照仓库内的 `maushold-sitting-front.png` 手工描绘贝塞尔曲线。每只鼠先铺完整底色，再叠加耳朵、衣服和阴影。眼睛和高光改用椭圆，鼻子、胡须与眼睛一起转动。右侧大鼠的前爪单独盖在幼鼠耳前。四只鼠各自的贴纸轮廓随独立呼吸同步移动。
+- 待机前臂改为画在毛色上的弧线，伸手时隐藏这条线，肩部和腕部不再画封口。保留左幼鼠握鼠标、右幼鼠打字，按固定宽度延长可达距离。三端共用 `shared/rig.json` 的线宽和伸长上限。
+- 在一家鼠场景测试中检查两侧臂根、远端按键落点及曲线控制点边界。用 `python3 scripts/build-maushold-art.py --preview` 生成参考图与静态曲线的 SVG 对照。
+
+### 一家鼠整家一起摇修复：改为分鼠独立闲置摆动（2026-12-22，未发布）
+
+- 用户反馈「现在 4 只老鼠一起摇啊摇是怎么回事」。根因：`Pose` 的 `holdSway` / `holdDrift` 对整家 `body` 做绕抓取点旋转和水平漂移，四只鼠必然同步晃动。
+- 修复：删除整家 `holdSway/holdDrift`，`body` 只跟随拖拽/拎起摆动；在 `mouseTransform(i)` 中为每只鼠增加独立相位与幅度的轻微上下呼吸 + 自身中心微摆（rig 新增 `idleBobGain=0.35`、`idleBobSpeed=1.7`、`idleSwayGain=0.012`、`idleSwaySpeed=1.2`，四鼠相位 `[0,1.9,3.4,5.1]`、幅度系数 `[0.9,0.7,0.75,1.0]`，睡觉/拎起时衰减）。前肢与命中改用同一 `mouseTransform`。
+- 校验：C++/Swift 135 组一致、白边测试、check-rig、eye-closure、格式/更新/音乐/无更新器全过；`./build.sh` Universal + 签名通过。备份 `backups/KuroCat-20261222-152108.app`，覆盖安装重启，新 SHA-256 `115c55acf909ec0e884a35d804521b55bc0c9528ed6320651c9b78393c29dffc`。视觉仍需用户验收。
+
+### 一家鼠白边偏移到画布左上角修复（2026-12-22，未发布）
+
+- 用户反馈「怎么有白色边框展示到左上边？」根因：整家白边 `bodySilhouette` 只在美术坐标 (0..200, 0..113.5) 直接描边，没有套用角色世界变换，所以白色轮廓留在画布左上角，与角色分离。
+- 修复：C++ `addRim(out.whiteBack, art::bodySilhouette, p.body * p.torso)`；Swift `rimmed(MausholdArt.bodySilhouette, pose.world)`。白边现在跟随角色移动/拎起/摆动，不再出现左上角残留。
+- 校验：135 组 C++/Swift 姿势一致、白边像素测试通过；`./build.sh` Universal + 签名通过。备份 `backups/KuroCat-20261222-151204.app`，覆盖安装重启，新 SHA-256 `6f089fb52d06e9850d15c71bc7912894647afbc5232e99e1e3eb91902a09810c`。视觉仍需用户验收。
+
+### 一家鼠还原度修正：改为参考图逐只描摹（2026-12-22，未发布）
+
+- 用户反馈「现在是重新绘制了，但是每一只都不还原」。参数化圆形角色方案作废；`scripts/build-maushold-art.py` 再次重写为**参考图逐只描摹**：以 `assets/references/maushold-sitting-front.png` 为唯一美术源，按墨线把可见像素归属四鼠，逐鼠输出真实轮廓与色层（line / earShade / ear / bodyShade / body / cloth / clothShade / ink），八眼与高光也来自参考图。四套精灵独立，按参考图坐标叠放，遮挡关系由叠放顺序还原；无切割硬边、无灰色不透明块。
+- 白边改为整家一次外轮廓描边（避免鼠间白缝），`outlineWidth` 2.4→1.2；两只幼鼠静止时不画前肢，只有伸手/拎起时才出现，避免参考图没有的外露手臂。
+- 校验：build/gen --check、check-rig 1056、eye-closure、135 组 C++/Swift 一致、parse/update/music/no-updater 全过；`./build.sh` Universal + 签名过。备份 `backups/KuroCat-20261222-145626.app`，覆盖安装重启，新 SHA-256 `e7af7f07d90ecd5172825875ad6af19f899ef7b44c4f8aa505ef22a7d179317a`。Windows / Linux 共用场景头文件已同步但未实机运行；视觉仍需用户验收。
+
+### 一家鼠改为四只完整老鼠分别绘制（2026-12-22，未发布）
+
+- 用户明确纠正：「不应该研究怎么切割，而是把每只老鼠都绘制出来，然后按照参考图位置摆放」。此前「墨线约束区域生长 / Voronoi 分区 / CutCover / 视觉拉开」整套切割方案作废，不再作为交付方案。
+- **美术重做**：`scripts/build-maushold-art.py` 完全重写为参数化角色绘制——四只鼠各自拥有完整双耳、头、身体、衣服、静态手臂、脚、尾巴、鼻子和五官线；白色前耳与灰色后耳按参考图区分，耳内阴影、衣服高光和脚部分缝独立成层。四鼠按官方参考坐标摆放（左幼鼠 / 左大鼠 / 右大鼠 / 右幼鼠），叠放顺序为大鼠在后、幼鼠在前，与参考图一致。生成 57 条路径（含每层独立完整鼠轮廓、层色、八眼与两只动态前爪），不再有 `CutCover`、Voronoi 或墨线分割。
+- **交互**：动态前肢仍只属于两只幼鼠；左幼鼠臂根改到身体左缘（22/95.2），握左侧鼠标不再横穿身体；右幼鼠臂根改到身体左缘（162/95.2），敲键盘更自然。八眼顺序、高光、眨眼和大/小眼判断沿用已确认修复。三端绘制均改为按参考叠放顺序逐只绘制完整鼠，白边仍逐鼠生成。
+- **校验**：`build-maushold-art.py --check`、`gen-maushold.py --check`、`gen-rig.py --check`、`check-rig.sh`（1056 组）、`check-eye-closure.sh`、135 组一家鼠 C++ 姿势、Swift/C++ 变换一致、皮肤格式 / 更新校验 / 音乐播放器 / `check-no-updater.py` 全部通过。`check-skins.sh` 整段仍受历史 OpenCV 环境差异（月亮伊布 stale）影响，已单独完成一家鼠相关全部步骤。
+- `./build.sh`（Universal 双架构 + 签名）通过，签名校验通过。本机已备份 `backups/KuroCat-20261222-144413.app`（切割方案旧包）后覆盖安装并重启，新主二进制 SHA-256 为 `a3a5e100fdd32abd285e64e51c13f41fa566d33a0b61443926f978370bd7e799`。Windows / Linux 共用场景头文件已同步但未实机运行；视觉仍需用户验收，不提前宣称达标。[重绘对比](screenshots/maushold-redrawn-vs-reference.png) · [十一动作图](screenshots/maushold-redrawn-poses.png)。
+
+### 一家鼠四鼠拆成独立个体、清除灰色不透明块（2026-12-22，未发布）（方案已被用户否定，仅作历史记录）
+
+- 用户反馈「现在 4 只老鼠为一个整体，这是错误的，应该一只一只分开，且有不透明的地方没处理干净」。经确认选择「视觉拉开、各自独立」且缝隙「完全透明」。
+- **根因**：初版把四鼠描成一整张连通 `bodySilhouette`，`fill_holes` 只取外轮廓、把四鼠牵手形成的鼠间缝隙全部填成实心，再用 `lineColor` 打底，于是两大鼠之间、大鼠与小鼠之间露出灰色不透明块；四鼠共用同一个 `body/world` 变换，视觉上挤成一团。
+- **美术重做**：`scripts/build-maushold-art.py` 改为「墨线约束的区域生长」——先用参考图的深色墨线把 figure 切成闭合连通域，按每只鼠的头/身体/双耳种子把区域归属到四只鼠，墨线像素按邻近区域归还，边界因此沿原图墨线（自然曲线）而非直线切过耳朵/脸。曾尝试 Voronoi 直线分区，会在耳朵和脸颊留下切平硬边，已废弃。现在生成 `mouse0..3Silhouette` + 各鼠的 `bodyFill/Shade/Ear/Cloth/ClothShade`（共 65 条路径），鼠间缝隙不再填实、保持透明；另生成 `mouse{i}CutCover` 层，用 bodyColor 覆盖切边斜面。
+- **渲染**：`MausholdScene.hpp` / `MausholdRenderer.swift` 改为四只鼠各自独立绘制——每只鼠用自己的 `mouseTransform(i)`（art 空间 `mouse{i}SpreadX/Y` 位移后接 body），眼睛按 `eye2i/2i+1` 归属各鼠、随各自头部变换；前肢跟随各自小鼠的 mount，`keyboardTransform`/`pointerTransform`/`dragHands`/命中检测全部按所属鼠的 mount 换算。`rig.json` 新增 8 个 spread 参数由 `gen-rig.py` 单源生成三端。四鼠视觉拉开后彼此有透明缝隙、仍保持完整轮廓。
+- **校验**：`check-rig`（1056 组）、`check-eye-closure`、135 组一家鼠 C++ 姿势、Swift/C++ 变换一致、美术/生成一致性、皮肤格式/更新校验/音乐播放器/`check-no-updater.py` 全部通过；`check-skins.sh` 整段仍被历史 OpenCV 环境差异（月亮伊布 stale）卡住，已单独跑完一家鼠相关步骤。
+- `./build.sh`（Universal 双架构 + 签名）通过，`codesign --verify --deep --strict` 通过。本机已备份 `backups/KuroCat-20261222-142150.app`（拆分前）后覆盖安装并重启，新主二进制 SHA-256 为 `d283b4b8e99dc2b2576e431c805f211ff4d697acf19164da4a5cd73ebe672d17`。Windows / Linux 场景共用 `MausholdScene.hpp`，源码已同步但未实机运行；视觉仍需用户验收，不提前宣称达标。[拆分前后对比](screenshots/maushold-split-comparison.png)。
+
+### 一家鼠鼠标位置与八眼异常（2026-12-22，未发布）
+
+- 用户反馈「一家鼠鼠标位置错误，应该在左侧，同时眼睛也异常」。确认并修复两个问题：
+- **眼睛异常（根因）**：`MausholdScene.hpp` 与 `MausholdRenderer.swift` 的 `eyeX/eyeY` 数组顺序写成 `{左大鼠2眼, 右大鼠2眼, 左小鼠2眼, 右小鼠2眼}`，但 `eye0..eye7` 路径顺序是 `{左小鼠2眼, 左大鼠2眼, 右大鼠2眼, 右小鼠2眼}`。前 6 只眼睛的眨眼中轴与合成高光落点错位 45–104 美术单位：高光被 aperture 裁掉（待机呈纯黑点），眨眼时眼睛被推离原位。已把两处数组顺序改为与路径一致，并把大/小眼判断从 `i<4` 改为 `i∈[2,5]`（大鼠眼才是大眼）。修复后八只眼睛都有清晰内部高光，半眨眼位置正确。[前后对比](screenshots/maushold-eyes-fix-comparison.png)。
+- **鼠标位置 + 分工**：`shared/rig.json` 的 `maushold.pupMouseBaseX` 由 328 改回 78（画布左侧默认位，与其他桌宠一致）；经用户确认改为「左小鼠握鼠标、右小鼠敲键盘」。同步交换 `State::from` / `Pose.init` 的左右目标与 reach、`keyboardTransform`/`pointerTransform` 的跟随手、命中区鼠标矩形；三端 `drawMouse` 与网页常量由 `gen-rig.py` 单源生成。
+- **臂美术**：左幼鼠原本为「向右伸敲键盘」设计，臂根/爪在身体右缘（art x=42.3/49），改握左侧鼠标会让手臂横穿身体成细长杆。`scripts/build-maushold-art.py` 把 `PUP_LEFT_ROOT/WRIST/PAW` 镜像到身体左缘（22/16/13.5），同步 `rig.json` 的 `pupLeftArm*` 并重新生成 `shared/maushold-art.json` 与三端美术代码。现在握鼠标、打字时两条手臂都从各自身体外缘自然伸出，无穿模、无断臂、无悬空爪。[键鼠场景](screenshots/maushold-mouse-eye-fix.png)。
+- 测试同步：`maushold_scene_test.cpp` 与 `tests/skins/main.swift` 的鼠标目标随基准改为 78/90。校验：`check-rig`（1056 组）、`check-eye-closure`、135 组一家鼠 C++ 姿势、Swift/C++ 变换一致、`build-maushold-art --check`、`gen-maushold --check`、皮肤格式/更新校验/音乐播放器/`check-no-updater.py` 全部通过；`check-skins.sh` 整段仍被历史 OpenCV 环境差异（月亮伊布 stale）卡住，已单独跑完一家鼠相关步骤。
+- `./build.sh`（Universal 双架构 + 签名）通过，`codesign --verify --deep --strict` 通过。本机已备份 `backups/KuroCat-20261222-113552.app`（修复前）后覆盖安装并重启，新主二进制 SHA-256 为 `fc2fb0757811a22e97450e80f971afbaa487b03f58b311c5b5a76fed9e10217a`。Windows / Linux 源码已同步但未实机运行；视觉仍需用户验收，不提前宣称达标。
+
+### 新增内置自绘角色「一家鼠 · 四口之家」（2026-12-18，未发布）
+
+- 用户反馈初版「没有任何动作」，并明确设想：两只大鼠和两只小鼠牵手，左小鼠敲键盘、右小鼠握鼠标。已按此重做交互：取消中间大鼠的操作臂，改为左右小鼠各一条等宽前爪，并把鼠标绘制位置移到四鼠右侧；待机加入整队牵手摆动。
+- 用户随后反馈皮肤过大，已将 `maushold.scale` 从 1.9 降到 1.3（画布宽度从 380 降到 260），并把本皮肤鼠标位置从 x=300 调到 x=292、牵手摆动幅度相应提高，缩小后动作仍清楚可见。
+- 用户再反馈「一家鼠的位置不对」，已定位并修复：① 原 `seatOffsetY=96` 让四鼠脚底落到画布 y=322，超出 320 高画布被裁切且压在键盘上；改为 `seatOffsetY=22`（脚底 y=248，与迪莫 / 月亮伊布一致），新增 `seatOffsetX=-16` 让四鼠略左移、为右侧鼠标留位，拎起锚点同步偏移。② 鼠标图形原本仍画在默认左侧 x=78，右小鼠却伸向右侧 x=292 的空处；现三端 `drawMouse` 支持按角色指定基准 x，一家鼠实际把鼠标画在 `pupMouseBaseX=328`，场景鼠标目标同步为「右侧基准 + mouseOffset」，命中区域也覆盖右侧鼠标。③ 修复 Windows / Linux 一家鼠绘制分支缺少 `drawSceneEffects` / `drawSparkles`、恢复翻转状态与 `return`，导致继续落入通用猫分支重复绘制的问题。
+
+- 用官方 Family of Four 立绘作为唯一美术源：高清原图保存为 `assets/references/maushold-family-of-four-official.png`，平涂量化图保存为 `assets/references/maushold-sitting-front.png`；`scripts/build-maushold-art.py` 描摹出 42 条路径写入 `shared/maushold-art.json`，`scripts/gen-maushold.py` 同步生成 `Sources/MausholdArt.swift` 与 `shared/MausholdArt.hpp`。四只鼠作为 rigid cluster，不做整图平移或 `.kurocat` 皮肤。
+- `shared/rig.json` 新增 `maushold` 段并生成 Swift / C++ / 网页常量；`Sources/MausholdRenderer.swift` 与 `shared/MausholdScene.hpp` 实现统一姿态、八眼眨眼与视线、整队牵手摆动，以及左右小鼠一对固定宽度前爪：左小鼠敲键盘、右小鼠握鼠标，鼠标绘制位置在本皮肤中移到四鼠右侧。手绘层顺序与迪莫 / 月亮伊布一致：整体轮廓与填色在 back，两只小鼠前爪在 front，上臂每帧按根点到腕点重建等宽胶囊，白边先变换再恒等描边。
+- 三端接入：`builtin:maushold` 内置 ID、中 / 英 / 俄名称、角色枚举、菜单、设置下拉、命中检测、抓握点、绘制分支和 dirty check 全部到位；Windows MinGW 交叉语法检查先后发现并修复了一处内置皮肤数组下标括号错误，以及平台坐标类型与共享 `Point` 的隐式三元转换错误。Linux 源码已接入但本机缺少 GTK/Cairo 开发包，未能实际编译。
+- 校验：`gen-rig --check`、`check-rig.sh`（1056 组）、`check-eye-closure.sh`、皮肤格式 / 更新校验 / 音乐播放器测试、`check-no-updater.py`、`./build.sh`（Universal + 签名）以及 Windows MinGW 语法检查通过。新增 135 组 Swift/C++ 一家鼠姿态与变换一致性通过；白边增加 11336 个白色像素，自定义琥珀描边增加 11803 个像素。[十一动作图](screenshots/maushold-self-drawn-poses.png)与[官方参考对比](screenshots/maushold-reference-vs-native.png)已生成。
+- 完整 `check-skins.sh` 已通过：月亮伊布生成器使用隔离的 OpenCV 4.10，迪莫与一家鼠使用 OpenCV 5.1，避免各自描摹结果被另一版本判为 stale；其余既有回归与新增一家鼠测试全部通过。默认环境只有 OpenCV 5.1，直接运行仍会在既有月亮伊布 stale 项停下，属历史环境差异，不是本次改动引入。视觉效果仍待用户确认，不提前宣称达标；Windows / Linux 未实机运行。
+- 本机已按顺序保留备份：`backups/KuroCat-20261218-173413.app`（首版旧包）、`backups/KuroCat-20261218-175703.app`（重做动作前）、`backups/KuroCat-20261218-181758.app`（缩小前）、`backups/KuroCat-20261222-110733.app`（位置修正前）。每次均用 Universal 签名构建覆盖安装 `/Applications/KuroCat.app` 并重启；当前主二进制 SHA-256 为 `055f5d8ae3cdf9e3acd3332c10a449d8c94534f18ba67ad681283fec4295d8d1`，`codesign --verify --deep --strict` 通过。
 
 ### 迪莫视线跟随（2026-12-17，未发布）
 

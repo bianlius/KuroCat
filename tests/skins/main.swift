@@ -727,6 +727,247 @@ if let poseFile = ProcessInfo.processInfo.environment["KUROCAT_MIAO_POSES"] {
  print("PASS: \(rows.count) Swift/C++ traced seated Miao part, split-limb, pickup and device transforms match; head/ear/tail hits follow the artwork")
 }
 print("PASS: Miao renders seated open, partial-blink, closed, sleep, ear-fold and pickup previews")
+
+// Family-of-Three Maushold: three complete independently drawn mice in a front-facing row.
+precondition(CatCoatTheme.saved("一家鼠") == .maushold)
+precondition(SkinSpec.builtIn(.maushold).id == "builtin:maushold" && SkinSpec.builtIn(.maushold).name == "一家鼠")
+func mausholdPhysics(_ state: Int) -> CatPhysics {
+ let p = CatPhysics()
+ switch state {
+ case 1: p.headYaw.value = -1; p.headTilt.value = -0.25; p.headPitch.value = -0.6
+ case 2: p.headYaw.value = 1; p.headTilt.value = 0.25; p.headPitch.value = 0.6
+ case 3: p.blinkProgress = 0.5
+ case 4: p.passwordFieldFocused = true
+ case 5: p.sleepiness = 1; p.lieIntensity.value = 1; p.lieIntensity.target = 1
+ case 6: p.scruffDrag.value = 1; p.scruffSwing.value = 0.7
+ case 16: p.scruffDrag.value = 0.5
+ case 17:
+  p.leftPawOnMouse = true
+  p.leftPawReach.value = 1
+  p.mousePressLeft.value = 1
+ case 13, 14, 15:
+  p.leftPawOnMouse = true
+  p.leftPawReach.value = state == 13 ? 0.5 : 1
+  p.mouseOffset.x.value = state == 14 ? -5.5 : 5.5
+  p.mouseOffset.y.value = state == 14 ? -4.5 : 4.5
+ case 9: p.time = 1.12 // held-hands sway to one side
+ case 10: p.time = 3.25 // held-hands sway to the other side
+ case 7, 8, 11, 12, 18, 19:
+  let t: CGFloat = state == 7 ? 0.5 : 1
+  let keys: [PhysicalKey]
+  switch state {
+  case 19: keys = [.escape, .backspace, .rightCommand, .space]
+  case 18: keys = [.escape, .backspace]
+  case 11: keys = [.h, .j]
+  case 12: keys = [.h, .j, .a, .enter]
+  default: keys = [.a, .enter]
+  }
+  p.stepMausholdKeys(keys, now: 1, dt: 1/60, tapHoldWindow: 0.14)
+  for key in keys {
+   let zone = CatPhysics.mausholdHand(KeyboardLayout.canvasPoint(for: key).x)
+   precondition(p.mausholdKeys[zone].point == KeyboardLayout.canvasPoint(for: key))
+   precondition(p.mausholdKeys[zone].reach.target == 1)
+   p.mausholdKeys[zone].reach.value = t
+   p.keyGlow[key] = 1
+  }
+  if state == 11 {
+   precondition(p.mausholdKeys.map { $0.reach.target } == [0,0,1,1])
+  }
+  p.leftPawOnMouse = true
+  p.leftPawReach.value = t
+ default: break
+ }
+ return p
+}
+do {
+ let p = CatPhysics()
+ for key in PhysicalKey.allCases {
+  let point = KeyboardLayout.canvasPoint(for: key)
+  let zone = CatPhysics.mausholdHand(point.x), adult = zone % 2 + 1
+  p.mausholdKeys[zone].point = point
+  p.mausholdKeys[zone].reach.value = 1
+  let pose = MausholdRenderer.Pose(p)
+  let hit = pose.paws[zone+1].applying(pose.mouseTransform(adult))
+  precondition(hypot(hit.x-point.x, hit.y-point.y) < 0.01, "Missed key \(key) at \(point), hit \(hit)")
+  precondition(pose.lean[3-adult] == .zero)
+  p.mausholdKeys[zone].reach.value = 0
+ }
+ p.stepMausholdKeys([.enter, .quote], now: 1, dt: 1/60, tapHoldWindow: 0.14)
+ precondition(p.mausholdKeys[0].target == KeyboardLayout.canvasPoint(for: .enter))
+ precondition(p.mausholdKeys[2].target == KeyboardLayout.canvasPoint(for: .quote))
+ print("PASS: Maushold reaches each keyboard target without moving the other adult")
+}
+func mausholdFrame(_ state: Int, desk: Bool = false, whiteOutline: Bool = true, outlineColor: String = "#FFFFFF") -> CGContext {
+ let p = mausholdPhysics(state)
+ let ctx = CGContext(data: nil, width: 720, height: 640, bitsPerComponent: 8, bytesPerRow: 720 * 4,
+                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ ctx.translateBy(x: 0, y: 640); ctx.scaleBy(x: 2, y: -2)
+ if desk {
+  let settings = RenderSettings.shared
+  let previous = (settings.coatTheme, settings.overrideSkin, settings.showKeyLegends)
+  settings.coatTheme = .maushold
+  settings.overrideSkin = nil
+  settings.showKeyLegends = true
+  CurrentRenderer.draw(in: ctx, physics: p, showPermissionPill: false)
+  (settings.coatTheme, settings.overrideSkin, settings.showKeyLegends) = previous
+  return ctx
+ }
+ MausholdRenderer.draw(in: ctx, physics: p, eyeColor: NSColor.orange.cgColor,
+                   keyboardDeck: CGMutablePath(), whiteOutline: whiteOutline,
+                   outlineColor: OutlineColor.nsColor(outlineColor, alpha: 1.0).cgColor,
+                   drawHeldPointer: nil)
+ return ctx
+}
+for state in 0...10 { save(mausholdFrame(state), "maushold-drawn-\(state).png") }
+for state in [0, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19] { save(mausholdFrame(state, desk: true), "maushold-desk-\(state).png") }
+do {
+ let settings = CatSettings.shared
+ let old = (settings.coatTheme, settings.customSkin)
+ defer { (settings.coatTheme, settings.customSkin) = old }
+ settings.customSkin = ""
+ settings.coatTheme = .maushold
+ // Compare at identical animation times so idle sway cannot mask a shared slide.
+ for keys: [PhysicalKey] in [[], [.a], [.enter]] {
+  let still = CatPhysics(), moving = CatPhysics()
+  var frame = typing
+  frame.activeKeys = Set(keys)
+  frame.orderedKeys = keys
+  if keys.isEmpty { frame.lastKeyActivityTime = 90 }
+  for tick in 0..<36 {
+   frame.now += 1/60
+   still.step(dt: 1/60, windowFrameInScreen: testFrame, scripted: frame)
+   var slide = frame
+   slide.lastMouseMoveTime = frame.now
+   slide.mouseVelocity = CGVector(dx: tick < 18 ? -900 : 900, dy: 120)
+   moving.step(dt: 1/60, windowFrameInScreen: testFrame, scripted: slide)
+   let a = MausholdRenderer.Pose(still), b = MausholdRenderer.Pose(moving)
+   precondition(moving.bodyShiftX.value == 0 && moving.bodyTilt.value == 0)
+   for i in 1...2 { precondition(a.mouseTransform(i) == b.mouseTransform(i)) }
+  }
+  precondition(moving.leftPawOnMouse && moving.leftPawReach.value > 0.9)
+  let lean = MausholdRenderer.Pose(moving).lean
+  precondition((lean[1].y > 0) == keys.contains(.enter) && (lean[2].y > 0) == keys.contains(.a))
+ }
+ print("PASS: Maushold mouse motion leaves both adult mounts unchanged, including while typing")
+ let p = CatPhysics()
+ var input = typing
+ input.activeKeys = []; input.orderedKeys = []; input.lastKeyActivityTime = 90
+ func track(_ x: CGFloat, _ y: CGFloat, _ frames: Int = 32) -> [CGPoint] {
+  input.mouseScreenPos = CGPoint(x: x, y: testFrame.height - y)
+  for _ in 0..<frames {
+   input.now += 1/60
+   p.step(dt: 1/60, windowFrameInScreen: testFrame, scripted: input)
+  }
+  let pose = MausholdRenderer.Pose(p)
+  return (0..<3).map { i in
+   let c = MausholdRenderer.Pose.headCenters[i], e = c.applying(pose.eyeTransform(i))
+   return CGPoint(x: e.x - c.x, y: e.y - c.y)
+  }
+ }
+ for (name,x,y) in [("left",-600,180),("right",900,180),("up",180,-600),("down",180,900),("near",195,170)] {
+  let d = track(CGFloat(x), CGFloat(y))
+  if name == "near" { precondition(d[0].x > 0 && d[1].x > 0 && d[2].x < 0) }
+  else {
+   for (i, delta) in d.enumerated() {
+    let projection = delta.x * CGFloat(x-180) + delta.y * CGFloat(y-180)
+    precondition(projection > 900)
+    if i == 0 {
+     let pose = MausholdRenderer.Pose(p)
+     let outline = pose.silhouette(0)
+     for eye in [MausholdArt.eye0Silhouette, MausholdArt.eye1Silhouette] {
+      let bounds = eye.boundingBoxOfPath.applying(pose.eyeTransform(0))
+      for x in [bounds.minX, bounds.maxX] {
+       precondition(outline.contains(CGPoint(x: x, y: bounds.midY)))
+      }
+     }
+    }
+   }
+  }
+  p.blinkProgress = 0
+  let ctx = mausholdFrame(0)
+  ctx.clear(testFrame)
+  MausholdRenderer.draw(in: ctx, physics: p, eyeColor: NSColor.orange.cgColor,
+      keyboardDeck: CGMutablePath(), whiteOutline: true, outlineColor: NSColor.white.cgColor, drawHeldPointer: nil)
+  save(ctx, "maushold-look-\(name).png")
+ }
+ p.triggerKeyDown(.a, at: input.now)
+ input.activeKeys = [.a]; input.orderedKeys = [.a]; input.lastKeyActivityTime = input.now
+ let key = track(900,-600)
+ input.lastMouseMoveTime = input.now
+ let mixed = track(900,-600)
+ input.activeKeys = []; input.orderedKeys = []
+ let cursor = track(900,-600,55)
+ for i in 0..<3 {
+  precondition(key[i].y > 0 && key[i].y > mixed[i].y && mixed[i].y > cursor[i].y && cursor[i].y < 0)
+ }
+ print("PASS: independent Maushold gaze, keyboard, mixed input and pointer recovery")
+}
+func mausholdTintPixels(_ context: CGContext, _ test: (Int, Int, Int) -> Bool) -> Int {
+ let data = pixels(context)
+ return stride(from: 0, to: data.count, by: 4).filter {
+  let a = Int(data[$0 + 3]); guard a > 180 else { return false }
+  return test(Int(data[$0]) * 255 / a, Int(data[$0 + 1]) * 255 / a, Int(data[$0 + 2]) * 255 / a)
+ }.count
+}
+do {
+ let plain = mausholdFrame(0, whiteOutline: false)
+ let rimmed = mausholdFrame(0)
+ let white: (Int, Int, Int) -> Bool = { $0 > 240 && $1 > 240 && $2 > 240 }
+ let amber: (Int, Int, Int) -> Bool = { $0 > 200 && $1 > 130 && $1 < 195 && $2 < 90 }
+ let whiteOff = mausholdTintPixels(plain, white), whiteOn = mausholdTintPixels(rimmed, white)
+ precondition(whiteOn > whiteOff + 500, "Maushold sticker white outline missing: \(whiteOn) vs \(whiteOff)")
+ let amberOff = mausholdTintPixels(plain, amber), amberOn = mausholdTintPixels(mausholdFrame(0, outlineColor: "#E6A23C"), amber)
+ precondition(amberOn > amberOff + 500, "Maushold configurable outlineColor not applied: \(amberOn) vs \(amberOff)")
+ print("PASS: Maushold sticker outline adds \(whiteOn - whiteOff) white rim pixels and honors custom outlineColor (+\(amberOn - amberOff) amber pixels)")
+}
+if let poseFile = ProcessInfo.processInfo.environment["KUROCAT_MAUSHOLD_POSES"] {
+ let rows = try! String(contentsOfFile: poseFile, encoding: .utf8).split(separator: "\n")
+ for row in rows {
+  let values = row.split(separator: " ").map { CGFloat(Double($0)!) }
+  let p = CatPhysics()
+  p.scruffDrag.value = values[0]; p.scruffSwing.value = values[1]
+  p.scruffSwingY.value = values[1] * 0.3
+  p.lieIntensity.value = values[2]; p.sleepiness = values[2]
+  p.headYaw.value = values[1] * 0.5; p.headPitch.value = values[2] * 0.3; p.headTilt.value = 0.25
+  if values[3] > 0 {
+   let reach: CGFloat = values[3] == 1 ? 0.5 : 1
+   p.mouseOffset.x.value = values[3] == 1 ? 0 : 12
+   p.mouseOffset.y.value = values[3] == 1 ? 0 : 8
+   p.leftPawOnMouse = true
+   p.leftPawReach.value = reach
+   for (i, point) in [CGPoint(x: 110,y: 280), CGPoint(x: 282,y: 288), CGPoint(x: 188,y: 263), CGPoint(x: 199,y: 263)].enumerated() {
+    p.mausholdKeys[i].point = point
+    p.mausholdKeys[i].reach.value = reach
+   }
+  }
+  p.eyeGaze.x.value = values[1] * 0.88
+  p.eyeGaze.y.value = values[2] - 0.5
+  p.mausholdLookDelta[0].x.value = 0.2
+  p.mausholdLookDelta[0].y.value = -0.1
+  let pose = MausholdRenderer.Pose(p)
+  let pointer = pose.pointerTransform(CGPoint(x: 72, y: 250))
+  let keyboard = pose.keyboardTransform(CGPoint(x: 216, y: 260))
+  var actual: [CGFloat] = []
+  for m in [pose.body, pose.torso, pose.head, pointer, keyboard, pose.eyeTransform(0), pose.eyeTransform(1), pose.eyeTransform(2), pose.skullTransform(0), pose.skullTransform(1), pose.skullTransform(2), pose.mouseTransform(0), pose.mouseTransform(1), pose.mouseTransform(2), pose.arm(0, primary: false).paw] {
+   actual += [m.a, m.b, m.c, m.d, m.tx, m.ty]
+  }
+  for paw in pose.paws { actual += [paw.x, paw.y] }
+  precondition(actual.count == values.count - 4, "Unexpected Maushold pose row width")
+  for (index, value) in actual.enumerated() {
+   precondition(abs(value - values[index + 4]) < 0.002, "Swift/C++ Maushold transform mismatch in row \(index): \(value) vs \(values[index + 4])")
+  }
+  for i in MausholdRenderer.Pose.headCenters.indices {
+   let centre = MausholdRenderer.Pose.headCenters[i].applying(pose.mouseTransform(i))
+   precondition(MausholdRenderer.hitTest(point: centre, physics: p) != nil)
+  }
+  if values[0] == 1 {
+   let grip = CGPoint(x: KuroRig.mausholdArtGripX, y: KuroRig.mausholdArtGripY).applying(pose.body)
+   precondition(hypot(grip.x - MausholdRenderer.scruffGrip.x, grip.y - MausholdRenderer.scruffGrip.y) < 0.002)
+  }
+ }
+ print("PASS: \(rows.count) Swift/C++ Maushold transforms match; seated/turn/blink/sleep/pickup/reach verified")
+}
+print("PASS: Maushold renders seated, turned, blinked, sleeping, picked-up and reaching previews")
 func rejects(_ json: String, _ fragment: String) {
  do { _ = try SkinSpec.parse(Data(json.utf8)); preconditionFailure("Accepted invalid skin: \(json)") }
  catch { precondition(error.localizedDescription.contains(fragment), "Unexpected error for \(json): \(error.localizedDescription)") }

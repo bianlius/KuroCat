@@ -43,6 +43,7 @@ extension CatCoatTheme {
         case .mimikyu: return L(rawValue, "Mimikyu", "Мимикью")
         case .umbreon: return L(rawValue, "Umbreon", "Амбреон")
         case .miao: return L(rawValue, "Dimo", "Димо")
+        case .maushold: return L(rawValue, "Maushold", "Маушхолд")
         }
     }
 }
@@ -92,8 +93,9 @@ enum CatCoatTheme: String, CaseIterable {
     case mimikyu = "谜拟丘"
     case umbreon = "月亮伊布"
     case miao = "迪莫"
+    case maushold = "一家鼠"
 
-    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu && self != .umbreon && self != .miao }
+    var supportsFootEasterEgg: Bool { self != .doraemon && self != .pikachu && self != .gengar && self != .mimikyu && self != .umbreon && self != .miao && self != .maushold }
 
     /// The raw value is also the persisted key, so old spellings keep working after a rename.
     static func saved(_ raw: String) -> Self {
@@ -768,6 +770,7 @@ final class CatPhysics {
     var earFold = Spring1D(0)        // 0 = alert, 1 = relaxed petting ears
     var earTwitch = Spring1D(0)
 
+    var mausholdLookDelta = Array(repeating: Spring2D(.zero), count: 3)
     var eyeGaze = Spring2D(.zero)    // normalized [-1..1, -1..1]
     var pupilScale = Spring1D(1.0)
     var huntIntensity = Spring1D(0)  // 0 = normal slit pupils, 1 = full hunting crouch + big round boba pupils!
@@ -919,6 +922,61 @@ final class CatPhysics {
     private var sleepZCooldown: CGFloat = 0
 
     // Recent key memory so fast single taps linger visibly (~140ms)
+    struct MausholdKey {
+        var target = CGPoint.zero
+        var point = CGPoint.zero
+        var reach = Spring1D(0)
+        var lastTap = -Double.infinity
+    }
+    private(set) var mausholdKeys = Array(repeating: MausholdKey(), count: 4)
+    // Outer paws in slots 0/1, inner paws in 2/3. Keep each adult's half of the keyboard.
+    static func mausholdHand(_ x: CGFloat) -> Int {
+        let local = (x - KuroRig.seatX - KuroRig.mausholdSeatOffsetX) / KuroRig.mausholdScale + KuroRig.mausholdArtCenterX
+        if local < KuroRig.mausholdMouse1X { return 0 }
+        if local > KuroRig.mausholdMouse2X { return 1 }
+        return 2 * local < KuroRig.mausholdMouse1X + KuroRig.mausholdMouse2X ? 2 : 3
+    }
+
+    func stepMausholdKeys(_ orderedKeys: [PhysicalKey], now: CFTimeInterval, dt: CGFloat, tapHoldWindow: CFTimeInterval) {
+        // Reserve the nearest hand first. A second key near the midline can use the free hand.
+        var held = Array(repeating: false, count: mausholdKeys.count)
+        var spare = Array<CGPoint?>(repeating: nil, count: 4)
+        for key in orderedKeys {
+            let pt = KeyboardLayout.canvasPoint(for: key.visualKey)
+            let zone = Self.mausholdHand(pt.x)
+            if held[zone] { spare[zone] = mausholdKeys[zone].target }
+            mausholdKeys[zone].target = pt
+            held[zone] = true
+        }
+        for zone in held.indices {
+            let other = zone ^ 2
+            guard let previous = spare[zone], !held[other] else { continue }
+            let current = mausholdKeys[zone].target
+            let left = zone == 0 || zone == 3
+            let swap = left ? current.x > previous.x : current.x < previous.x
+            let extra = swap ? current : previous
+            let center = zone % 2 == 0 ? KuroRig.mausholdMouse1X : KuroRig.mausholdMouse2X
+            let local = (extra.x - KuroRig.seatX - KuroRig.mausholdSeatOffsetX)/KuroRig.mausholdScale + KuroRig.mausholdArtCenterX
+            if abs(local-center) <= KuroRig.mausholdTypingSharedRange {
+                mausholdKeys[other].target = extra
+                if swap { mausholdKeys[zone].target = previous }
+                held[other] = true
+            }
+        }
+        for i in mausholdKeys.indices {
+            if passwordFieldFocused { mausholdKeys[i] = MausholdKey() }
+            let tapped = now - mausholdKeys[i].lastTap < tapHoldWindow
+            if held[i] || tapped {
+                let hand = mausholdKeys[i]
+                let blend = hand.reach.value < 0.01 ? 1 : 1 - exp(-dt * 40)
+                mausholdKeys[i].point = CGPoint(x: hand.point.x + (hand.target.x - hand.point.x)*blend,
+                                                y: hand.point.y + (hand.target.y - hand.point.y)*blend)
+            }
+            mausholdKeys[i].reach.target = held[i] || tapped ? 1 : 0
+            mausholdKeys[i].reach.step(dt: dt, stiffness: held[i] || tapped ? 520 : 245, damping: 32)
+        }
+    }
+
     private var recentLeftKey: (key: PhysicalKey, time: CFTimeInterval)?
     private var recentRightKey: (key: PhysicalKey, time: CFTimeInterval)?
     private var lastTypedPoint: CGPoint?
@@ -1000,6 +1058,11 @@ final class CatPhysics {
 
         let pt = KeyboardLayout.canvasPoint(for: vk)
         lastTypedPoint = pt
+        if CatSettings.shared.characterCoat == .maushold && !passwordFieldFocused {
+            let zone = Self.mausholdHand(pt.x)
+            mausholdKeys[zone].target = pt
+            mausholdKeys[zone].lastTap = now
+        }
 
         // Snap memory to the appropriate paw with lively bounce velocity
         let active = InputEngine.shared.activeKeys
@@ -1599,6 +1662,13 @@ final class CatPhysics {
             }
         }
 
+        let isMaushold = CatSettings.shared.characterCoat == .maushold
+        if isMaushold {
+            stepMausholdKeys(orderedKeys, now: now, dt: dt, tapHoldWindow: tapHoldWindow)
+            rightKey = orderedKeys.last ?? rightKey ?? leftKey
+            leftKey = nil
+        }
+
         // Subtle mini-mouse movement driven by global cursor velocity
         let flipped = CatSettings.shared.flipHorizontal
         let rotationDeg = CatSettings.shared.rotationDeg
@@ -1844,9 +1914,10 @@ final class CatPhysics {
         tailCurl.step(dt: dt, stiffness: 135, damping: 10.5)
         tailAgility.step(dt: dt, stiffness: 40, damping: 10)
 
-        leftPawReach.target = (leftPawTyping || leftPawOnMouse) ? 1 : 0
+        let pupMouse = isMaushold && !isTabletActive && !isTrackpadActive
+        leftPawReach.target = (leftPawOnMouse || (!pupMouse && leftPawTyping)) ? 1 : 0
         rightPawReach.target = rightPawTyping ? 1 : 0
-        leftPawReach.step(dt: dt, stiffness: 360, damping: 24)
+        leftPawReach.step(dt: dt, stiffness: pupMouse ? 185 : 360, damping: 24)
         rightPawReach.step(dt: dt, stiffness: 360, damping: 24)
         leftPaw.step(dt: dt, stiffness: 360, damping: 24)
         rightPaw.step(dt: dt, stiffness: 360, damping: 24)
@@ -1856,16 +1927,19 @@ final class CatPhysics {
         // 4. Expressive body lean, squash, head & ears
         var targetShiftX: CGFloat = 0
         var targetBodyTilt: CGFloat = 0
-        if leftPawOnMouse && !rightPawTyping {
-            targetShiftX = -10
-            targetBodyTilt = -0.075
-        } else if leftPawOnMouse && rightPawTyping {
-            targetShiftX = -3
-            targetBodyTilt = (rightPaw.point.x - 196) * 0.0008
-        } else if leftPawTyping || rightPawTyping {
-            let avgX = ((leftPawTyping ? leftPaw.point.x : 184) + (rightPawTyping ? rightPaw.point.x : 184)) * 0.5
-            targetShiftX = (avgX - 184) * 0.14
-            targetBodyTilt = (avgX - 184) * 0.0011
+        // Maushold solves each adult's keyboard lean independently of the pup's mouse.
+        if !isMaushold {
+            if leftPawOnMouse && !rightPawTyping {
+                targetShiftX = -10
+                targetBodyTilt = -0.075
+            } else if leftPawOnMouse && rightPawTyping {
+                targetShiftX = -3
+                targetBodyTilt = (rightPaw.point.x - 196) * 0.0008
+            } else if leftPawTyping || rightPawTyping {
+                let avgX = ((leftPawTyping ? leftPaw.point.x : 184) + (rightPawTyping ? rightPaw.point.x : 184)) * 0.5
+                targetShiftX = (avgX - 184) * 0.14
+                targetBodyTilt = (avgX - 184) * 0.0011
+            }
         }
         bodyShiftX.target = max(-16, min(16, targetShiftX))
         bodyTilt.target = max(-0.12, min(0.12, targetBodyTilt)) + scruffSwing.value * scruff
@@ -1919,44 +1993,67 @@ final class CatPhysics {
 
         // Compute normalized vector from cat head to real macOS screen cursor
         let scale = max(0.2, windowFrameInScreen.width / CatPhysics.canvasSize.width)
-        var headCanvasX = flipped ? (CatPhysics.canvasSize.width - eyeOriginCanvas.x) : eyeOriginCanvas.x
-        var headCanvasY = eyeOriginCanvas.y
-        if hasRot {
-            let fitScale = 1.0 - abs(sin(rotRad)) * 0.14
-            let dx = headCanvasX - 180.0
-            let dy = headCanvasY - 160.0
-            headCanvasX = 180.0 + (dx * cos(rotRad) - dy * sin(rotRad)) * fitScale
-            headCanvasY = 160.0 + (dx * sin(rotRad) + dy * cos(rotRad)) * fitScale
-        }
-        let headScreenX = windowFrameInScreen.minX + headCanvasX * scale
-        let headScreenY = windowFrameInScreen.maxY - headCanvasY * scale
-        let cursor = curMouseLoc
-        let rawWorldDx = cursor.x - headScreenX
-        let rawWorldDy = -(cursor.y - headScreenY)
-        let localWorldDx = hasRot ? (rawWorldDx * cos(-rotRad) - rawWorldDy * sin(-rotRad)) : rawWorldDx
-        let localWorldDy = hasRot ? (rawWorldDx * sin(-rotRad) + rawWorldDy * cos(-rotRad)) : rawWorldDy
-        let curDx = (localWorldDx / 290.0) * flipSign
-        let curDy = localWorldDy / 260.0
-        let curMag = hypot(curDx, curDy)
-        let clampedCur = min(1.0, curMag)
-        let cursorNX = curMag > 0.001 ? (curDx / curMag) * clampedCur : 0
-        let cursorNY = curMag > 0.001 ? (curDy / curMag) * clampedCur : 0
+        func lookTarget(from eyeOriginCanvas: CGPoint) -> CGPoint {
+            var headCanvasX = flipped ? (CatPhysics.canvasSize.width - eyeOriginCanvas.x) : eyeOriginCanvas.x
+            var headCanvasY = eyeOriginCanvas.y
+            if hasRot {
+                let fitScale = 1.0 - abs(sin(rotRad)) * 0.14
+                let dx = headCanvasX - 180.0
+                let dy = headCanvasY - 160.0
+                headCanvasX = 180.0 + (dx * cos(rotRad) - dy * sin(rotRad)) * fitScale
+                headCanvasY = 160.0 + (dx * sin(rotRad) + dy * cos(rotRad)) * fitScale
+            }
+            let headScreenX = windowFrameInScreen.minX + headCanvasX * scale
+            let headScreenY = windowFrameInScreen.maxY - headCanvasY * scale
+            let cursor = curMouseLoc
+            let rawWorldDx = cursor.x - headScreenX
+            let rawWorldDy = -(cursor.y - headScreenY)
+            let localWorldDx = hasRot ? (rawWorldDx * cos(-rotRad) - rawWorldDy * sin(-rotRad)) : rawWorldDx
+            let localWorldDy = hasRot ? (rawWorldDx * sin(-rotRad) + rawWorldDy * cos(-rotRad)) : rawWorldDy
+            let curDx = (localWorldDx / 290.0) * flipSign
+            let curDy = localWorldDy / 260.0
+            let curMag = hypot(curDx, curDy)
+            let clampedCur = min(1.0, curMag)
+            let cursorNX = curMag > 0.001 ? (curDx / curMag) * clampedCur : 0
+            let cursorNY = curMag > 0.001 ? (curDy / curMag) * clampedCur : 0
 
-        var lookTargetX: CGFloat
-        var lookTargetY: CGFloat
-        if typingRecently && !mouseMovedRecently, let keyPt = lastTypedPoint {
-            let kdx = max(-0.85, min(0.85, (keyPt.x - eyeOriginCanvas.x) / 95.0))
-            let kdy = max(-0.3, min(0.92, (keyPt.y - eyeOriginCanvas.y) / 125.0))
-            lookTargetX = kdx
-            lookTargetY = kdy
-        } else if typingRecently && mouseMovedRecently, let keyPt = lastTypedPoint {
-            // Blend mouse & typing naturally when gaming with mouse + keyboard!
-            let kdx = max(-0.85, min(0.85, (keyPt.x - eyeOriginCanvas.x) / 95.0))
-            lookTargetX = cursorNX * 0.72 + kdx * 0.28
-            lookTargetY = cursorNY * 0.72 + 0.25
-        } else {
-            lookTargetX = cursorNX
-            lookTargetY = cursorNY
+            var lookTargetX: CGFloat
+            var lookTargetY: CGFloat
+            if typingRecently && !mouseMovedRecently, let keyPt = lastTypedPoint {
+                let kdx = max(-0.85, min(0.85, (keyPt.x - eyeOriginCanvas.x) / 95.0))
+                let kdy = max(-0.3, min(0.92, (keyPt.y - eyeOriginCanvas.y) / 125.0))
+                lookTargetX = kdx
+                lookTargetY = kdy
+            } else if typingRecently && mouseMovedRecently, let keyPt = lastTypedPoint {
+                // Blend mouse & typing naturally when gaming with mouse + keyboard!
+                let kdx = max(-0.85, min(0.85, (keyPt.x - eyeOriginCanvas.x) / 95.0))
+                lookTargetX = cursorNX * 0.72 + kdx * 0.28
+                lookTargetY = cursorNY * 0.72 + 0.25
+            } else {
+                lookTargetX = cursorNX
+                lookTargetY = cursorNY
+            }
+            return CGPoint(x: lookTargetX, y: lookTargetY)
+        }
+        let look = lookTarget(from: eyeOriginCanvas)
+        var lookTargetX = look.x, lookTargetY = look.y
+        // Preserve the common input blend and spring motion, correcting for each face's seat.
+        if isMaushold {
+            let xs = [KuroRig.mausholdMouse0X, KuroRig.mausholdMouse1X, KuroRig.mausholdMouse2X]
+            for i in mausholdLookDelta.indices {
+                let y = i == 0 ? KuroRig.mausholdPupEyeY : KuroRig.mausholdAdultEyeY
+                var origin = CGPoint(
+                    x: eyeOriginCanvas.x + KuroRig.mausholdSeatOffsetX + (xs[i] - KuroRig.mausholdArtCenterX) * KuroRig.mausholdScale,
+                    y: Self.seatAnchor.y + KuroRig.mausholdSeatOffsetY + (y - KuroRig.mausholdArtSeatY) * KuroRig.mausholdScale)
+                if i == 0 && pupMouse {
+                    origin = CGPoint(x: KuroRig.mausholdPupMouseBaseX + KuroRig.mausholdPupSideX,
+                                     y: KuroRig.mausholdPupMouseBaseY + KuroRig.mausholdPupSideY)
+                }
+                let local = lookTarget(from: origin)
+                mausholdLookDelta[i].target = holdsGamepad || sleepiness > 0.45 ? .zero :
+                    CGPoint(x: local.x - look.x, y: local.y - look.y)
+                mausholdLookDelta[i].step(dt: dt, stiffness: 210 + hunt * 80, damping: 21)
+            }
         }
 
         // Head turns smoothly in 2.5D (yaw & pitch) — locks on faster during hunting mode!
@@ -2434,6 +2531,7 @@ extension SkinSpec {
         case "builtin:mimikyu": return CatCoatTheme.mimikyu.localizedName
         case "builtin:umbreon": return CatCoatTheme.umbreon.localizedName
         case "builtin:miao": return CatCoatTheme.miao.localizedName
+        case "builtin:maushold": return CatCoatTheme.maushold.localizedName
         default: return name
         }
     }
@@ -2481,7 +2579,7 @@ struct SkinSpec {
     }
 
     var isCharacterSkin: Bool {
-        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon" || id == "builtin:miao")
+        builtIn && (id == "builtin:doraemon" || id == "builtin:pikachu" || id == "builtin:gengar" || id == "builtin:mimikyu" || id == "builtin:umbreon" || id == "builtin:miao" || id == "builtin:maushold")
     }
     var supportsGamepad: Bool { !isCharacterSkin && renderStyle != .douni && renderStyle != .beagle }
     var supportsSkinSwap: Bool { !isCharacterSkin && renderStyle.supportsSkinSwap }
@@ -2572,9 +2670,13 @@ struct SkinSpec {
         miao.id = "builtin:miao"
         miao.name = CatCoatTheme.miao.rawValue
         miao.palette.body = .hex(0x5896F4)
+        var maushold = k
+        maushold.id = "builtin:maushold"
+        maushold.name = CatCoatTheme.maushold.rawValue
+        maushold.palette.body = .hex(0xF4F4F2)
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
                 .doraemon: doraemon, .pikachu: pikachu, .gengar: gengar, .mimikyu: mimikyu,
-                .umbreon: umbreon, .miao: miao]
+                .umbreon: umbreon, .miao: miao, .maushold: maushold]
     }()
 
     private static func skinMark(_ m: CoatMark) -> SkinMark {
@@ -3575,6 +3677,111 @@ enum KuroRig {
     static let miaoSwingGain: CGFloat = 0.16
     static let miaoLiftSwingArm: CGFloat = 0.06
     static let miaoLiftSwingTail: CGFloat = 0.08
+    static let mausholdScale: CGFloat = 1.3
+    static let mausholdOutlineWidth: CGFloat = 1.2
+    static let mausholdArtCenterX: CGFloat = 100.0
+    static let mausholdArtSeatY: CGFloat = 113.5
+    static let mausholdSeatOffsetX: CGFloat = -16.0
+    static let mausholdSeatOffsetY: CGFloat = 22.0
+    static let mausholdArtGripX: CGFloat = 100.0
+    static let mausholdArtGripY: CGFloat = 70.0
+    static let mausholdCanvasGripY: CGFloat = 150.0
+    static let mausholdHeadCenterX: CGFloat = 100.0
+    static let mausholdHeadCenterY: CGFloat = 54.0
+    static let mausholdHeadDepth: CGFloat = 4.0
+    static let mausholdHeadTiltGain: CGFloat = 0.08
+    static let mausholdHeadRoll: CGFloat = 0.08
+    static let mausholdHeadYawTravel: CGFloat = 1.6
+    static let mausholdHeadPitchTravel: CGFloat = 2.2
+    static let mausholdHeadYawForeshorten: CGFloat = 0.04
+    static let mausholdHeadPitchForeshorten: CGFloat = 0.035
+    static let mausholdNeckBlendRatio: CGFloat = 0.65
+    static let mausholdYawShiftGain: CGFloat = 3.4
+    static let mausholdPitchShiftGain: CGFloat = 2.6
+    static let mausholdPupilTravelX: CGFloat = 1.45
+    static let mausholdPupilTravelY: CGFloat = 1.35
+    static let mausholdPupilTravelDownY: CGFloat = 1.55
+    static let mausholdPupGazeScale: CGFloat = 0.48
+    static let mausholdEyeClosedAt: CGFloat = 0.82
+    static let mausholdEarSwayGain: CGFloat = 0.06
+    static let mausholdSleepBodyDrop: CGFloat = 2.5
+    static let mausholdBreathBob: CGFloat = 0.35
+    static let mausholdSwayAngle: CGFloat = 0.015
+    static let mausholdHangingSpread: CGFloat = 9.0
+    static let mausholdHangingDrop: CGFloat = 26.0
+    static let mausholdHangingSwing: CGFloat = 2.0
+    static let mausholdHangingVertical: CGFloat = 2.0
+    static let mausholdKeyboardGripU: CGFloat = 0.95
+    static let mausholdKeyboardCarryAngle: CGFloat = 0.0
+    static let mausholdPointerCarryAngle: CGFloat = 0.54
+    static let mausholdDeviceSwingGain: CGFloat = 0.2
+    static let mausholdKeyboardSwingGain: CGFloat = 0.14
+    static let mausholdBodyTiltGain: CGFloat = 0.32
+    static let mausholdSwingGain: CGFloat = 0.14
+    static let mausholdLiftSwingArm: CGFloat = 0.06
+    static let mausholdPupArmRadius: CGFloat = 2.45
+    static let mausholdLineWidth: CGFloat = 0.74
+    static let mausholdPupSideX: CGFloat = -24.0
+    static let mausholdPupSideY: CGFloat = -34.0
+    static let mausholdPupPressDrop: CGFloat = 1.6
+    static let mausholdPupNearShoulder: CGFloat = 1.3
+    static let mausholdPupFarShoulder: CGFloat = 5.0
+    static let mausholdPupNearRestX: CGFloat = 1.8
+    static let mausholdPupElbowBend: CGFloat = 0.54
+    static let mausholdPupFarElbowBend: CGFloat = 0.22
+    static let mausholdPupTopGripX: CGFloat = -4.0
+    static let mausholdPupTopGripY: CGFloat = -11.0
+    static let mausholdPupEdgeGripX: CGFloat = -10.0
+    static let mausholdPupEdgeGripY: CGFloat = -2.0
+    static let mausholdPupMouseBaseX: CGFloat = 78.0
+    static let mausholdPupMouseBaseY: CGFloat = 258.0
+    static let mausholdMouse0SpreadX: CGFloat = 0.0
+    static let mausholdMouse0SpreadY: CGFloat = 0.0
+    static let mausholdMouse1SpreadX: CGFloat = 0.0
+    static let mausholdMouse1SpreadY: CGFloat = 0.0
+    static let mausholdMouse2SpreadX: CGFloat = 0.0
+    static let mausholdMouse2SpreadY: CGFloat = 0.0
+    static let mausholdIdleBobGain: CGFloat = 0.35
+    static let mausholdIdleBobSpeed: CGFloat = 1.7
+    static let mausholdIdleSwayGain: CGFloat = 0.012
+    static let mausholdIdleSwaySpeed: CGFloat = 1.2
+    static let mausholdMouse0X: CGFloat = 26.0
+    static let mausholdMouse1X: CGFloat = 84.0
+    static let mausholdMouse2X: CGFloat = 157.0
+    static let mausholdAdultTailRootOffsetX: CGFloat = 12.0
+    static let mausholdAdultTailRootY: CGFloat = 99.0
+    static let mausholdAdultTailLeftInset: CGFloat = 1.5
+    static let mausholdAdultEyeY: CGFloat = 55.0
+    static let mausholdPupEyeY: CGFloat = 82.0
+    static let mausholdAdultEyeOffset: CGFloat = 14.0
+    static let mausholdPupEyeOffset: CGFloat = 7.0
+    static let mausholdAdultRootOffset: CGFloat = 14.15
+    static let mausholdAdultRootY: CGFloat = 82.5
+    static let mausholdAdultPawOffset: CGFloat = 18.1
+    static let mausholdAdultPawY: CGFloat = 92.7
+    static let mausholdAdultArmRadius: CGFloat = 4.35
+    static let mausholdTypingReachRatio: CGFloat = 1.7
+    static let mausholdTypingSideLimit: CGFloat = 5.5
+    static let mausholdTypingPitch: CGFloat = 0.175
+    static let mausholdTypingDropLimit: CGFloat = 36.0
+    static let mausholdTypingFootY: CGFloat = 104.0
+    static let mausholdTypingCrouch: CGFloat = 11.0
+    static let mausholdTypingSharedRange: CGFloat = 9.0
+    static let mausholdPupRootOffset: CGFloat = 8.3
+    static let mausholdPupRootY: CGFloat = 95.8
+    static let mausholdPupPawOffset: CGFloat = 10.7
+    static let mausholdPupPawY: CGFloat = 101.2
+    static let mausholdAdultHangingDrop: CGFloat = 34.0
+    static let mausholdAdultNeckOffset: CGFloat = 11.0
+    static let mausholdAdultNeckY: CGFloat = 76.0
+    static let mausholdPupNeckOffset: CGFloat = 7.0
+    static let mausholdPupNeckY: CGFloat = 92.0
+    static let mausholdArmShoulderSlope: CGFloat = 0.86
+    static let mausholdArmElbowLimit: CGFloat = 4.6
+    static let mausholdArmWristSlope: CGFloat = 0.42
+    static let mausholdArmWristLimit: CGFloat = 2.6
+    static let mausholdArmShoulderInset: CGFloat = 0.48
+    static let mausholdArmArc: CGFloat = 0.72
     static let keyboardGripV: CGFloat = 0.52
     static let doraemonArtGripY: CGFloat = 18.0
     static let doraemonCanvasGripY: CGFloat = 39.0
