@@ -79,6 +79,7 @@ struct CatSettings {
     bool petInteraction = true;
     bool alwaysHunt = false;
 
+    bool shouldAnimateDrag() const { return enableDragAnimation && (coatTheme != CatCoatTheme::Maushold || !customSkin.empty()); }
     bool showsKeyboardMarquee() const { return keyboardMarquee && obsCaptureMode != 2; }
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
@@ -951,7 +952,7 @@ public:
         dizzyIntensity.step(dt, 75.0f, 14.0f);
         float dizzy = std::clamp(dizzyIntensity.value, 0.0f, 1.0f);
 
-        if (!settings.enableDragAnimation && isScruffDragging_) {
+        if (isScruffDragging_ && !settings.shouldAnimateDrag()) {
             isScruffDragging_ = false;
         }
         if (isScruffDragging_) {
@@ -1491,8 +1492,10 @@ public:
         if (isMaushold) {
             using namespace kurorig;
             constexpr float xs[] = {MausholdMouse0X, MausholdMouse1X, MausholdMouse2X};
+            constexpr float ys[] = {MausholdPupEyeY, MausholdAdultEyeY + MausholdMouse1SpreadY,
+                                    MausholdAdultEyeY + MausholdMouse2SpreadY};
             for (int i = 0; i < 3; ++i) {
-                const float y = i == 0 ? MausholdPupEyeY : MausholdAdultEyeY;
+                const float y = ys[i];
                 Pt origin = {
                     eyeOrigin.x + MausholdSeatOffsetX + (xs[i] - MausholdArtCenterX) * MausholdScale,
                     SeatAnchor.y + MausholdSeatOffsetY + (y - MausholdArtSeatY) * MausholdScale};

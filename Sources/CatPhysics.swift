@@ -381,6 +381,8 @@ final class CatSettings {
     var overrideSkinIris: Bool {
         didSet { UserDefaults.standard.set(overrideSkinIris, forKey: "KuroCat.OverrideSkinIris") }
     }
+    var shouldAnimateDrag: Bool { enableDragAnimation && characterCoat != .maushold }
+
     var characterCoat: CatCoatTheme? {
         guard customSkin.isEmpty, !coatTheme.supportsFootEasterEgg else { return nil }
         return coatTheme
@@ -1196,7 +1198,7 @@ final class CatPhysics {
 
     /// Called by OverlayWindow when the user drags the cat window (triggers scruff-pickup posture when enabled!).
     func setDragging(_ dragging: Bool, dragDx: CGFloat = 0, dragDy: CGFloat = 0) {
-        let effectiveDragging = dragging && CatSettings.shared.enableDragAnimation
+        let effectiveDragging = dragging && CatSettings.shared.shouldAnimateDrag
         let wasDragging = isScruffDragging
         isScruffDragging = effectiveDragging
         if effectiveDragging {
@@ -1534,7 +1536,7 @@ final class CatPhysics {
         }
 
         // 2c. Scruff-drag pickup, idle lie-on-keyboard, and episodic low-frequency fast-typing anger
-        if !CatSettings.shared.enableDragAnimation && isScruffDragging {
+        if !CatSettings.shared.shouldAnimateDrag && isScruffDragging {
             isScruffDragging = false
         }
         if isScruffDragging {
@@ -2040,8 +2042,10 @@ final class CatPhysics {
         // Preserve the common input blend and spring motion, correcting for each face's seat.
         if isMaushold {
             let xs = [KuroRig.mausholdMouse0X, KuroRig.mausholdMouse1X, KuroRig.mausholdMouse2X]
+            let ys = [KuroRig.mausholdPupEyeY, KuroRig.mausholdAdultEyeY + KuroRig.mausholdMouse1SpreadY,
+                      KuroRig.mausholdAdultEyeY + KuroRig.mausholdMouse2SpreadY]
             for i in mausholdLookDelta.indices {
-                let y = i == 0 ? KuroRig.mausholdPupEyeY : KuroRig.mausholdAdultEyeY
+                let y = ys[i]
                 var origin = CGPoint(
                     x: eyeOriginCanvas.x + KuroRig.mausholdSeatOffsetX + (xs[i] - KuroRig.mausholdArtCenterX) * KuroRig.mausholdScale,
                     y: Self.seatAnchor.y + KuroRig.mausholdSeatOffsetY + (y - KuroRig.mausholdArtSeatY) * KuroRig.mausholdScale)
@@ -3724,23 +3728,25 @@ enum KuroRig {
     static let mausholdPupSideX: CGFloat = -24.0
     static let mausholdPupSideY: CGFloat = -34.0
     static let mausholdPupPressDrop: CGFloat = 1.6
-    static let mausholdPupNearShoulder: CGFloat = 1.3
-    static let mausholdPupFarShoulder: CGFloat = 5.0
+    static let mausholdPupNearShoulder: CGFloat = 0.0
+    static let mausholdPupFarShoulder: CGFloat = 5.5
     static let mausholdPupNearRestX: CGFloat = 1.8
     static let mausholdPupElbowBend: CGFloat = 0.54
     static let mausholdPupFarElbowBend: CGFloat = 0.22
-    static let mausholdPupTopGripX: CGFloat = -4.0
+    static let mausholdPupGripSlide: CGFloat = 0.55
+    static let mausholdPupGripSlideLimit: CGFloat = 3.0
+    static let mausholdPupTopGripX: CGFloat = -5.0
     static let mausholdPupTopGripY: CGFloat = -11.0
     static let mausholdPupEdgeGripX: CGFloat = -10.0
-    static let mausholdPupEdgeGripY: CGFloat = -2.0
+    static let mausholdPupEdgeGripY: CGFloat = -4.5
     static let mausholdPupMouseBaseX: CGFloat = 78.0
     static let mausholdPupMouseBaseY: CGFloat = 258.0
     static let mausholdMouse0SpreadX: CGFloat = 0.0
     static let mausholdMouse0SpreadY: CGFloat = 0.0
     static let mausholdMouse1SpreadX: CGFloat = 0.0
-    static let mausholdMouse1SpreadY: CGFloat = 0.0
+    static let mausholdMouse1SpreadY: CGFloat = 5.0
     static let mausholdMouse2SpreadX: CGFloat = 0.0
-    static let mausholdMouse2SpreadY: CGFloat = 0.0
+    static let mausholdMouse2SpreadY: CGFloat = 5.0
     static let mausholdIdleBobGain: CGFloat = 0.35
     static let mausholdIdleBobSpeed: CGFloat = 1.7
     static let mausholdIdleSwayGain: CGFloat = 0.012
@@ -3760,7 +3766,7 @@ enum KuroRig {
     static let mausholdAdultPawOffset: CGFloat = 18.1
     static let mausholdAdultPawY: CGFloat = 92.7
     static let mausholdAdultArmRadius: CGFloat = 4.35
-    static let mausholdTypingReachRatio: CGFloat = 1.7
+    static let mausholdTypingReachRatio: CGFloat = 1.52
     static let mausholdTypingSideLimit: CGFloat = 5.5
     static let mausholdTypingPitch: CGFloat = 0.175
     static let mausholdTypingDropLimit: CGFloat = 36.0

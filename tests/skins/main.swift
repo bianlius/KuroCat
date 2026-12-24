@@ -826,6 +826,17 @@ do {
  defer { (settings.coatTheme, settings.customSkin) = old }
  settings.customSkin = ""
  settings.coatTheme = .maushold
+ let oldDrag = settings.enableDragAnimation
+ defer { settings.enableDragAnimation = oldDrag }
+ settings.enableDragAnimation = true
+ let drag = CatPhysics()
+ drag.setDragging(true, dragDx: 24, dragDy: -12)
+ drag.step(dt: 1/60, windowFrameInScreen: testFrame, scripted: typing)
+ precondition(!drag.isScruffDragging && drag.scruffDrag.value == 0 && drag.scruffSwing.value == 0)
+ drag.setDragging(false)
+ settings.coatTheme = .miao
+ precondition(settings.shouldAnimateDrag)
+ settings.coatTheme = .maushold
  // Compare at identical animation times so idle sway cannot mask a shared slide.
  for keys: [PhysicalKey] in [[], [.a], [.enter]] {
   let still = CatPhysics(), moving = CatPhysics()

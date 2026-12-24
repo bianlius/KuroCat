@@ -3166,7 +3166,7 @@ static gboolean onButtonPress(GtkWidget*, GdkEventButton* evt, gpointer) {
         g_app->lastDragRootX = evt->x_root;
         g_app->lastDragRootY = evt->y_root;
         gtk_window_get_position(GTK_WINDOW(g_app->window), &g_app->dragStartWinX, &g_app->dragStartWinY);
-        if (g_app->settings.enableDragAnimation) {
+        if (g_app->settings.shouldAnimateDrag()) {
             int ww = 0, wh = 0;
             gtk_window_get_size(GTK_WINDOW(g_app->window), &ww, &wh);
             Pt pinch = CatRenderer::scruffPinchCanvasPoint(activeSkin(*g_app), g_app->settings.flipHorizontal, g_app->settings.rotationDeg);
@@ -3177,7 +3177,7 @@ static gboolean onButtonPress(GtkWidget*, GdkEventButton* evt, gpointer) {
             g_app->dragScruffDeltaX = 0.0;
             g_app->dragScruffDeltaY = 0.0;
         }
-        g_app->physics.setDragging(g_app->settings.enableDragAnimation, 0.0f, 0.0f);
+        g_app->physics.setDragging(g_app->settings.shouldAnimateDrag(), 0.0f, 0.0f);
         return TRUE;
     }
     return FALSE;
@@ -3237,7 +3237,7 @@ static gboolean onMotionNotify(GtkWidget*, GdkEventMotion* evt, gpointer) {
         float c = std::cos(rad), s = std::sin(rad);
         float localDx = dx * c - dy * s;
         float localDy = dx * s + dy * c;
-        g_app->physics.setDragging(g_app->settings.enableDragAnimation, g_app->settings.flipHorizontal ? -localDx : localDx, localDy);
+        g_app->physics.setDragging(g_app->settings.shouldAnimateDrag(), g_app->settings.flipHorizontal ? -localDx : localDx, localDy);
         gtk_window_move(GTK_WINDOW(g_app->window), nx, ny);
         return TRUE;
     }

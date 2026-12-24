@@ -320,7 +320,13 @@ enum MausholdRenderer {
             let mount0 = base.concatenating(CGAffineTransform(translationX: (standing.x-pivot.x)*side, y: (standing.y-pivot.y)*side))
             self.pupSide = side
             let press = max(p.mousePressLeft.value, p.mousePressRight.value, p.mousePressMiddle.value)
-            let gripCenter = CGPoint(x: mouseTarget.x, y: mouseTarget.y + press * KuroRig.mausholdPupPressDrop)
+            // Slide across the mouse shell to absorb part of the travel, keeping the click stroke.
+            func gripSlide(_ delta: CGFloat) -> CGFloat {
+                clamp(delta * KuroRig.mausholdPupGripSlide, KuroRig.mausholdPupGripSlideLimit)
+            }
+            let gripCenter = CGPoint(
+                x: mouseTarget.x - gripSlide(p.mouseOffset.point.x),
+                y: mouseTarget.y - gripSlide(p.mouseOffset.point.y) + press * KuroRig.mausholdPupPressDrop)
             let edge = CGPoint(x: gripCenter.x + KuroRig.mausholdPupEdgeGripX, y: gripCenter.y + KuroRig.mausholdPupEdgeGripY)
             let rest = CGPoint(x: c.x - KuroRig.mausholdPupPawOffset + side * (KuroRig.mausholdPupPawOffset + KuroRig.mausholdPupNearRestX),
                                y: KuroRig.mausholdPupPawY)

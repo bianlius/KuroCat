@@ -685,7 +685,7 @@ final class CatCanvasView: NSView {
 
     private func computeScruffAnchorDelta(window win: NSWindow, cursorScreenPt screenPt: CGPoint) -> CGPoint {
         let s = CatSettings.shared
-        guard s.enableDragAnimation else { return .zero }
+        guard s.shouldAnimateDrag else { return .zero }
         let pinchCanvas = CatRenderer.scruffPinchCanvasPoint(skin: s.activeSkin, flipped: s.flipHorizontal, rotationDeg: s.rotationDeg)
         let scale = Self.canvasScale(for: win.frame.size)
         let pinchOffsetX = pinchCanvas.x * scale

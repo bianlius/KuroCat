@@ -837,7 +837,7 @@ void applyDragCursorPosition(AppState& app, HWND hwnd) {
     float c = std::cos(rad), s = std::sin(rad);
     float localDx = stepDx * c - stepDy * s;
     float localDy = stepDx * s + stepDy * c;
-    app.physics.setDragging(app.settings.enableDragAnimation, app.settings.flipHorizontal ? -localDx : localDx, localDy);
+    app.physics.setDragging(app.settings.shouldAnimateDrag(), app.settings.flipHorizontal ? -localDx : localDx, localDy);
     setCatClientBounds(app, nx, ny, 0, 0, nullptr, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -5947,7 +5947,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 app->dragStartCursor = cur;
                 app->lastDragCursor = cur;
                 app->dragStartWinOrigin = { wr.left, wr.top };
-                if (app->settings.enableDragAnimation) {
+                if (app->settings.shouldAnimateDrag()) {
                     Pt pinch = CatRenderer::scruffPinchCanvasPoint(activeSkin(*app), app->settings.flipHorizontal, app->settings.rotationDeg);
                     float sc = (float)std::max(1L, wr.right - wr.left) / CatPhysics::CanvasWidth;
                     app->dragScruffDeltaX = (float)cur.x - pinch.x * sc - (float)wr.left;
@@ -5956,7 +5956,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     app->dragScruffDeltaX = 0.0f;
                     app->dragScruffDeltaY = 0.0f;
                 }
-                app->physics.setDragging(app->settings.enableDragAnimation, 0.0f);
+                app->physics.setDragging(app->settings.shouldAnimateDrag(), 0.0f);
                 SetCapture(hwnd);
             }
             return 0;
@@ -6028,7 +6028,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     app->dragStartCursor = app->rButtonDownCursor;
                     app->lastDragCursor = cur;
                     app->dragStartWinOrigin = { wr.left, wr.top };
-                    if (app->settings.enableDragAnimation) {
+                    if (app->settings.shouldAnimateDrag()) {
                         Pt pinch = CatRenderer::scruffPinchCanvasPoint(activeSkin(*app), app->settings.flipHorizontal, app->settings.rotationDeg);
                         float sc = (float)std::max(1L, wr.right - wr.left) / CatPhysics::CanvasWidth;
                         app->dragScruffDeltaX = (float)app->rButtonDownCursor.x - pinch.x * sc - (float)wr.left;
@@ -6037,7 +6037,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         app->dragScruffDeltaX = 0.0f;
                         app->dragScruffDeltaY = 0.0f;
                     }
-                    app->physics.setDragging(app->settings.enableDragAnimation, 0.0f);
+                    app->physics.setDragging(app->settings.shouldAnimateDrag(), 0.0f);
                 }
             }
             if (app && app->isDragging) {
@@ -6063,7 +6063,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 float c = std::cos(rad), s = std::sin(rad);
                 float localDx = stepDx * c - stepDy * s;
                 float localDy = stepDx * s + stepDy * c;
-                app->physics.setDragging(app->settings.enableDragAnimation, app->settings.flipHorizontal ? -localDx : localDx, localDy);
+                app->physics.setDragging(app->settings.shouldAnimateDrag(), app->settings.flipHorizontal ? -localDx : localDx, localDy);
                 setCatClientBounds(*app, nx, ny, 0, 0, nullptr, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
             return 0;

@@ -11,6 +11,26 @@ int main(int argc, char** argv) {
     std::ofstream out(argv[1]);
     assert(out);
     out << std::setprecision(9);
+    // Check both wrists at the corners of the actual mouse travel, including clicks.
+    for (float dx : {-5.5f, 5.5f}) for (float dy : {-4.5f, 4.5f})
+    for (float reach : {.5f, 1.f}) for (float press : {0.f, 1.f}) {
+        State s;
+        s.targets[0] = {kurorig::MausholdPupMouseBaseX + dx, kurorig::MausholdPupMouseBaseY + dy};
+        s.reaches[0] = reach;
+        s.press = press;
+        const Pose pose(s);
+        for (bool far : {true, false}) {
+            const auto arm = pose.arm(0, far);
+            const auto& a = arm.outline[1].v;
+            const auto& b = arm.outline.back().v;
+            const float span = std::hypot(arm.paw.tx - (a[4]+b[0])*.5f, arm.paw.ty - (a[5]+b[1])*.5f);
+            assert(span * kurorig::MausholdScale < (far ? 17.f : 22.f));
+            if (reach == 1) {
+                const auto wrist = pose.mouseTransform(0).map({arm.paw.tx, arm.paw.ty});
+                assert(std::hypot(wrist.x-s.targets[0].x, wrist.y-s.targets[0].y) < 16.f);
+            }
+        }
+    }
     int count = 0;
     for (float raw : {0.f, .25f, .5f, .75f, 1.f})
     for (float swing : {-1.f, 0.f, 1.f})
@@ -76,10 +96,12 @@ int main(int argc, char** argv) {
             assert(hitZone(paw, pose) != 0);
             if (i == 0 && action == 2 && raw == 0 && sleep == 0) {
                 const auto edge = pose.mouseTransform(0).map(pose.nearPaw);
-                assert(std::hypot(paw.x-s.targets[0].x-kurorig::MausholdPupTopGripX,
-                                  paw.y-s.targets[0].y-kurorig::MausholdPupTopGripY) < .002f);
-                assert(std::hypot(edge.x-s.targets[0].x-kurorig::MausholdPupEdgeGripX,
-                                  edge.y-s.targets[0].y-kurorig::MausholdPupEdgeGripY) < .002f);
+                // The exaggerated (+12,+8) excursion saturates the slide on both axes.
+                const float slide = kurorig::MausholdPupGripSlideLimit;
+                assert(std::hypot(paw.x-s.targets[0].x+slide-kurorig::MausholdPupTopGripX,
+                                  paw.y-s.targets[0].y+slide-kurorig::MausholdPupTopGripY) < .002f);
+                assert(std::hypot(edge.x-s.targets[0].x+slide-kurorig::MausholdPupEdgeGripX,
+                                  edge.y-s.targets[0].y+slide-kurorig::MausholdPupEdgeGripY) < .002f);
             }
             if (i > 0 && action == 2 && raw == 0 && sleep == 0)
                 assert(std::hypot(paw.x - s.targets[i].x, paw.y - s.targets[i].y) < .002f);

@@ -230,7 +230,13 @@ struct Pose {
         const Point pivot = base.map(c);
         const Point standing = {MausholdPupMouseBaseX+MausholdPupSideX, MausholdPupMouseBaseY+MausholdPupSideY};
         pupMount = Matrix::translate((standing.x-pivot.x)*pupSide, (standing.y-pivot.y)*pupSide) * base;
-        const Point gripCenter = {s.targets[0].x, s.targets[0].y+s.press*MausholdPupPressDrop};
+        // Slide across the mouse shell to absorb part of the travel, keeping the click stroke.
+        const auto gripSlide = [](float delta) {
+            return std::clamp(delta*MausholdPupGripSlide, -MausholdPupGripSlideLimit, MausholdPupGripSlideLimit);
+        };
+        const Point gripCenter = {
+            s.targets[0].x-gripSlide(s.targets[0].x-MausholdPupMouseBaseX),
+            s.targets[0].y-gripSlide(s.targets[0].y-MausholdPupMouseBaseY)+s.press*MausholdPupPressDrop};
         const Point edge = {gripCenter.x+MausholdPupEdgeGripX, gripCenter.y+MausholdPupEdgeGripY};
         const Point rest = {c.x-MausholdPupPawOffset+pupSide*(MausholdPupPawOffset+MausholdPupNearRestX), MausholdPupPawY};
         nearPaw = mix(rest, pupMount.inverse().map(edge), pupSide*push);
